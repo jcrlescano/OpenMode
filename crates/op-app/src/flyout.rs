@@ -577,14 +577,17 @@ pub fn render(l: &Layout) -> Pixmap {
                 }
             }
             Shape::RefreshGlyph { x, y, size, color } => {
-                // 24-unit icon: arc from the arrow tip around, plus the arrow head.
+                // The design's 24-unit icon: `M20 11 a8 8 0 1 0 -2.3 5.7` (an
+                // arc from the right edge, counter-clockwise the long way round
+                // to the lower right, leaving the gap at the lower right) plus
+                // the arrow head `M20 4 v7 h-7` at the top right.
                 let u = size / 24.0;
                 let (cx, cy, r) = (x + 12.0 * u, y + 12.0 * u, 8.0 * u);
                 let mut pb = PathBuilder::new();
-                let steps = 24;
+                let steps = 32;
+                let (start, end) = (-7.1_f32, -320.5_f32); // (20,11) -> (17.7,16.7)
                 for i in 0..=steps {
-                    // From -30° (top right) clockwise to ~285°.
-                    let a = (-40.0 + 310.0 * i as f32 / steps as f32).to_radians();
+                    let a = (start + (end - start) * i as f32 / steps as f32).to_radians();
                     let (px, py) = (cx + r * a.cos(), cy + r * a.sin());
                     if i == 0 {
                         pb.move_to(px, py)
