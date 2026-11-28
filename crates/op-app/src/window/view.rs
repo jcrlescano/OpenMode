@@ -10,10 +10,10 @@ use std::sync::mpsc;
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
-    AnyElement, Bounds, BoxShadow, ClickEvent, Context, FocusHandle, FontWeight, IntoElement,
-    KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement, Pixels, Point, Render, SharedString, StyleRefinement, Styled, Window,
-    WindowAppearance, actions, canvas, div, point, prelude::*, px, relative,
+    AnyElement, Bounds, ClickEvent, Context, FocusHandle, FontWeight, IntoElement, KeyDownEvent,
+    KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
+    Point, Render, SharedString, Styled, Window, WindowAppearance, actions, canvas, div,
+    prelude::*, px, relative,
 };
 use op_engine::ipc::{DeviceDto, DpiDto, KindDto, Reply, Request, SettingDto, ValueDto};
 use op_engine::{Config, ThemePref};
@@ -25,16 +25,19 @@ use crate::win;
 
 actions!(op_window, [FocusNext, FocusPrev, Cancel]);
 
-/// The design's focus ring: 2px `accent` with a 2px gap (box shadows, so the
-/// layout doesn't move).
-fn ring(st: StyleRefinement, t: &Theme) -> StyleRefinement {
-    let shadow = |color: Rgba, spread: f32| BoxShadow {
-        color: c(color).into(),
-        offset: point(px(0.), px(0.)),
-        blur_radius: px(0.),
-        spread_radius: px(spread),
-    };
-    st.shadow(vec![shadow(t.accent, 4.), shadow(t.surface_0, 2.)])
+/// The design's focus ring: 2px `accent`, 2px outside the control, drawn as
+/// an overlay so the layout doesn't move. (GPUI box shadows need a blur, so
+/// they can't draw a crisp ring.)
+fn ring(t: &Theme) -> gpui::Div {
+    div()
+        .absolute()
+        .top(px(-4.))
+        .left(px(-4.))
+        .right(px(-4.))
+        .bottom(px(-4.))
+        .rounded(px(12.))
+        .border_2()
+        .border_color(c(t.accent))
 }
 
 /// DPI presets offered as one-click buttons (only those the sensor supports).
@@ -154,6 +157,12 @@ pub struct Root {
     kb: bool,
     /// The window root, focused at start so Tab and Esc reach us.
     focus: FocusHandle,
+    /// One focus handle per focusable control, by element id.
+    handles: RefCell<HashMap<String, FocusHandle>>,
+    /// The content area is wide enough for two columns (set each render).
+    wide: bool,
+    /// Key of the focused control (in `handles`), found at the start of each render.
+    focused: Option<String>,
 }
 
 impl Root {
@@ -233,6 +242,9 @@ impl Root {
             tracks: Rc::default(),
             kb: false,
             focus,
+            handles: RefCell::default(),
+            wide: false,
+            focused: None,
         };
         root.retheme(cx);
         root
@@ -287,7 +299,19 @@ impl Root {
                     .as_ref()
                     .is_some_and(|k| self.devices.iter().any(|d| &d.key == k));
                 if !still_there {
-                    self.selected = self.devices.first().map(|d| d.key.clone());
+                    // Debug builds: OP_WINDOW_SELECT=<part of a name> picks the first page.
+                    let wanted = cfg!(debug_assertions)
+                        .then(|| std::env::var("OP_WINDOW_SELECT").ok())
+                        .flatten()
+                        .map(|w| w.to_lowercase());
+                    self.selected = wanted
+                        .and_then(|w| {
+                            self.devices
+                                .iter()
+                                .find(|d| d.name.to_lowercase().contains(&w))
+                        })
+                        .or(self.devices.first())
+                        .map(|d| d.key.clone());
                 }
                 // Debug builds only: `OP_WINDOW_PREVIEW=confirm` shows the
                 // confirmation banner at once, to check layouts without a write.
@@ -371,24 +395,28 @@ impl Root {
         on: impl Fn(&mut Self, &mut Context<Self>) + 'static,
     ) -> AnyElement {
         let t = self.t;
+        let id: SharedString = id.into();
         let mut b = div()
-            .id(id.into())
+            .id(id.clone())
             .px(px(14.))
             .py(px(6.))
             .rounded(px(8.))
+            .border_1()
             .font_weight(FontWeight::MEDIUM)
             .child(s(label));
         b = if primary {
-            b.bg(c(t.accent)).text_color(c(t.on_accent))
+            b.bg(c(t.accent))
+                .border_color(c(t.accent))
+                .text_color(c(t.on_accent))
         } else {
             b.bg(c(t.surface_1))
-                .border_1()
                 .border_color(c(t.line_strong))
+                .hover(|st| st.bg(c(t.surface_3)))
         };
         if enabled {
-            self.focusable(b)
+            self.focusable(&id, b, cx)
                 .cursor_pointer()
-                .hover(|st| st.opacity(0.9))
+                .when(primary, |b| b.hover(|st| st.opacity(0.9)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     on(this, cx);
                     cx.notify();
@@ -397,6 +425,23 @@ impl Root {
         } else {
             b.opacity(0.5).into_any_element()
         }
+    }
+
+    /// A chip showing the current choice among buttons (a DPI preset): the
+    /// selected look, not a disabled one.
+    fn chip_selected(&self, label: impl Into<String>) -> AnyElement {
+        let t = self.t;
+        div()
+            .px(px(14.))
+            .py(px(6.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(c(t.accent))
+            .bg(c(t.accent_soft))
+            .text_color(c(t.accent))
+            .font_weight(FontWeight::MEDIUM)
+            .child(s(label))
+            .into_any_element()
     }
 
     fn pill(&self, text: &str, fg: Rgba, bg: Rgba) -> AnyElement {
@@ -417,17 +462,29 @@ impl Root {
     }
 
     /// Makes `e` a tab stop with the focus ring (shown after keyboard use).
-    fn focusable<E: InteractiveElement + Styled>(&self, e: E) -> E {
-        let t = self.t;
-        let e = e.tab_index(0);
-        if self.kb {
-            e.focus(move |st| ring(st, t))
+    /// GPUI applies focus styles only to elements with a tracked handle, so
+    /// each control keeps one, by id.
+    fn focusable(
+        &self,
+        key: &str,
+        e: gpui::Stateful<gpui::Div>,
+        cx: &gpui::App,
+    ) -> gpui::Stateful<gpui::Div> {
+        let handle = self
+            .handles
+            .borrow_mut()
+            .entry(key.to_owned())
+            .or_insert_with(|| cx.focus_handle().tab_index(0).tab_stop(true))
+            .clone();
+        let e = e.track_focus(&handle).relative();
+        if self.kb && self.focused.as_deref() == Some(key) {
+            e.child(ring(self.t))
         } else {
             e
         }
     }
 
-    /// An on/off switch.
+    /// An on/off switch (36 x 20, like the design).
     fn switch(
         &self,
         id: impl Into<SharedString>,
@@ -437,29 +494,33 @@ impl Root {
         handler: impl Fn(&mut Self, &mut Context<Self>) + 'static,
     ) -> AnyElement {
         let t = self.t;
-        let knob = div().size(px(16.)).rounded(px(999.)).bg(c(if on {
-            t.on_accent
-        } else {
-            t.line_strong
-        }));
+        let id: SharedString = id.into();
+        let knob =
+            div()
+                .size(px(13.))
+                .rounded(px(999.))
+                .bg(c(if on { t.on_accent } else { t.ink_muted }));
         let sw = div()
-            .id(id.into())
+            .id(id.clone())
             .flex()
+            .flex_none()
             .items_center()
-            .w(px(40.))
-            .h(px(22.))
-            .px(px(3.))
+            .w(px(36.))
+            .h(px(20.))
+            .px(px(2.))
             .rounded(px(999.))
-            .when(on, |x| x.justify_end().bg(c(t.accent)))
+            .border_1()
+            .when(on, |x| {
+                x.justify_end().bg(c(t.accent)).border_color(c(t.accent))
+            })
             .when(!on, |x| {
                 x.justify_start()
                     .bg(c(t.surface_2))
-                    .border_1()
                     .border_color(c(t.line_strong))
             })
             .child(knob);
         if enabled {
-            self.focusable(sw)
+            self.focusable(&id, sw, cx)
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     handler(this, cx);
@@ -471,7 +532,8 @@ impl Root {
         }
     }
 
-    /// A segmented control; `on` gets the index of the option picked.
+    /// A segmented control; `on` gets the index of the option picked. Numbers
+    /// use the mono face, words the sans face (as in the design).
     fn segmented(
         &self,
         id: &str,
@@ -483,66 +545,44 @@ impl Root {
         let t = self.t;
         let mut seg = div()
             .flex()
+            .flex_wrap()
             .p(px(2.))
             .gap(px(2.))
             .rounded(px(8.))
             .bg(c(t.surface_2));
         for (i, (label, selected)) in options.iter().enumerate() {
             let selected = *selected;
+            let key = format!("seg-{id}-{i}");
+            let numeric = label.starts_with(|ch: char| ch.is_ascii_digit());
             let mut b = div()
-                .id(s(format!("seg-{id}-{i}")))
+                .id(s(key.clone()))
                 .px(px(10.))
                 .py(px(4.))
                 .rounded(px(6.))
+                .border_1()
                 .text_size(px(13.))
-                .when(selected, |x| {
-                    x.bg(c(t.surface_1))
-                        .text_color(c(t.accent))
-                        .font_weight(FontWeight::MEDIUM)
-                })
+                .font_weight(FontWeight::MEDIUM)
+                .when(numeric, |x| x.font_family(fonts::mono()))
+                .text_color(c(if selected { t.ink } else { t.ink_muted }))
+                .when(selected, |x| x.bg(c(t.surface_1)).border_color(c(t.line)))
+                .when(!selected, |x| x.border_color(gpui::transparent_black()))
                 .child(s(label.clone()));
             if enabled && !selected {
                 let on = Rc::clone(&on);
                 b = self
-                    .focusable(b)
+                    .focusable(&key, b, cx)
                     .cursor_pointer()
-                    .hover(|x| x.bg(c(t.surface_3)))
+                    .hover(|x| x.bg(c(t.surface_3)).text_color(c(t.ink)))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         on(this, i, cx);
                         cx.notify();
                     }));
             } else if !enabled {
-                b = b.opacity(0.6);
+                b = b.opacity(0.5);
             }
             seg = seg.child(b);
         }
         seg.into_any_element()
-    }
-
-    /// `−  value  +`; `on` gets -1 or +1. `can` enables (minus, plus).
-    fn stepper(
-        &self,
-        id: &str,
-        value: String,
-        can: (bool, bool),
-        cx: &mut Context<Self>,
-        on: impl Fn(&mut Self, i32, &mut Context<Self>) + 'static,
-    ) -> AnyElement {
-        let on = Rc::new(on);
-        let mut row = div().flex().items_center().gap(px(8.));
-        for (label, delta, enabled) in [("−", -1, can.0), ("+", 1, can.1)] {
-            let on = Rc::clone(&on);
-            row = row.child(self.button(
-                s(format!("step-{id}-{delta}")),
-                label,
-                false,
-                enabled,
-                cx,
-                move |this, cx| on(this, delta, cx),
-            ));
-        }
-        row.child(div().font_family(fonts::mono()).child(s(value)))
-            .into_any_element()
     }
 
     /// A horizontal slider; the write goes out when the mouse is released.
@@ -646,22 +686,26 @@ impl Root {
                     }
                 }));
             let spec2 = spec.clone();
-            track = self.focusable(track).cursor_pointer().on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
-                    let start = value;
-                    let mut d = Drag {
-                        spec: spec2.clone(),
-                        value: start,
-                        start,
-                    };
-                    if let Some(v) = this.track_value(&d.spec, ev.position) {
-                        d.value = v;
-                    }
-                    this.drag = Some(d);
-                    cx.notify();
-                }),
-            );
+            let key = format!("slider-{}", spec.id);
+            track = self
+                .focusable(&key, track, cx)
+                .cursor_pointer()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                        let start = value;
+                        let mut d = Drag {
+                            spec: spec2.clone(),
+                            value: start,
+                            start,
+                        };
+                        if let Some(v) = this.track_value(&d.spec, ev.position) {
+                            d.value = v;
+                        }
+                        this.drag = Some(d);
+                        cx.notify();
+                    }),
+                );
         } else {
             track = track.opacity(0.5);
         }
@@ -729,18 +773,125 @@ impl Root {
                     .child(s(h)),
             );
         }
+        // Label left, control right; when the control doesn't fit beside a
+        // readable label (a long segmented control in a narrow column), it
+        // wraps onto its own line instead of squeezing the label.
         div()
             .flex()
+            .flex_wrap()
             .justify_between()
             .items_center()
-            .gap(px(16.))
-            .py(px(6.))
-            .child(text)
-            .child(div().flex_none().child(control))
+            .gap_x(px(24.))
+            .gap_y(px(8.))
+            .child(text.min_w(px(140.)))
+            .child(div().flex_none().max_w_full().child(control))
+            .into_any_element()
+    }
+
+    /// Setting rows with a `line` divider between them (SettingRow).
+    fn rows(&self, items: Vec<AnyElement>) -> AnyElement {
+        let line = c(self.t.line);
+        div()
+            .flex()
+            .flex_col()
+            .children(items.into_iter().enumerate().map(|(i, row)| {
+                div()
+                    .when(i > 0, |d| d.pt(px(12.)).border_t_1().border_color(line))
+                    .pb(px(12.))
+                    .child(row)
+            }))
+            .into_any_element()
+    }
+
+    /// Label/value pairs (the design's `kv` list): labels muted, values mono.
+    fn kv(&self, pairs: &[(&str, String)]) -> AnyElement {
+        let t = self.t;
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .text_size(px(13.))
+            .children(pairs.iter().map(|(k, v)| {
+                div()
+                    .flex()
+                    .gap(px(16.))
+                    .child(
+                        div()
+                            .w(px(64.))
+                            .flex_none()
+                            .text_color(c(t.ink_muted))
+                            .child(s(*k)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .font_family(fonts::mono())
+                            .child(s(v.clone())),
+                    )
+            }))
+            .into_any_element()
+    }
+
+    /// Panels in one column, or two (alternating, the first on the left) when
+    /// the content is at least 880 px wide, as in the design.
+    fn columns(&self, panels: Vec<AnyElement>) -> AnyElement {
+        if !self.wide {
+            return div()
+                .flex()
+                .flex_col()
+                .gap(px(24.))
+                .children(panels)
+                .into_any_element();
+        }
+        let (mut left, mut right) = (Vec::new(), Vec::new());
+        for (i, p) in panels.into_iter().enumerate() {
+            if i % 2 == 0 {
+                left.push(p)
+            } else {
+                right.push(p)
+            }
+        }
+        let stack = |items: Vec<AnyElement>| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(24.))
+                .flex_1()
+                .min_w(px(0.))
+                .children(items)
+        };
+        div()
+            .flex()
+            .items_start()
+            .gap(px(24.))
+            .child(stack(left))
+            .child(stack(right))
             .into_any_element()
     }
 
     fn panel(&self, title: &str) -> gpui::Div {
+        self.panel_titled(
+            div()
+                .font_family(fonts::display())
+                .text_size(px(15.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(s(title)),
+        )
+    }
+
+    /// A panel titled with a small uppercase label (the Settings screen).
+    fn panel_label(&self, title: &str) -> gpui::Div {
+        self.panel_titled(
+            div()
+                .text_size(px(11.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(c(self.t.ink_muted))
+                .child(s(title.to_uppercase())),
+        )
+    }
+
+    fn panel_titled(&self, title: gpui::Div) -> gpui::Div {
         let t = self.t;
         div()
             .flex()
@@ -751,13 +902,7 @@ impl Root {
             .bg(c(t.surface_1))
             .border_1()
             .border_color(c(t.line))
-            .child(
-                div()
-                    .font_family(fonts::display())
-                    .text_size(px(15.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(s(title)),
-            )
+            .child(title)
     }
 
     /// (percent, colour of the lit cells, label, value colour)
@@ -828,109 +973,126 @@ impl Root {
             .into_any_element()
     }
 
+    /// A sidebar entry: highlighted when selected, a tab stop.
+    fn nav_item(
+        &self,
+        key: &str,
+        selected: bool,
+        cx: &mut Context<Self>,
+        on: impl Fn(&mut Self) + 'static,
+    ) -> gpui::Stateful<gpui::Div> {
+        let t = self.t;
+        let row = div()
+            .id(s(key.to_owned()))
+            .px(px(12.))
+            .py(px(8.))
+            .rounded(px(8.))
+            .cursor_pointer()
+            .when(selected, |r| r.bg(c(t.accent_soft)))
+            .when(!selected, |r| r.hover(|st| st.bg(c(t.surface_3))))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                on(this);
+                this.pending = None;
+                this.error = None;
+                cx.notify();
+            }));
+        self.focusable(key, row, cx)
+    }
+
+    fn section_label(&self, text: &str) -> AnyElement {
+        div()
+            .px(px(12.))
+            .pt(px(8.))
+            .pb(px(8.))
+            .text_size(px(11.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(c(self.t.ink_muted))
+            .child(s(text))
+            .into_any_element()
+    }
+
     fn sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = self.t;
         let mut rows = Vec::new();
-        for (i, d) in self.devices.iter().enumerate() {
+        for d in &self.devices {
             let selected = self.page == Page::Device && self.selected.as_ref() == Some(&d.key);
-            let (_, _, label, color) = self.gauge_state(d);
-            let sub = match d.connection.as_str() {
-                "connected" => d.vendor.clone(),
-                other => other.to_owned(),
+            let (_, _, pct, color) = self.gauge_state(d);
+            let meta = match d.connection.as_str() {
+                "connected" => d
+                    .battery
+                    .as_ref()
+                    .filter(|b| b.charge == "charging" || b.charge == "charging_slow")
+                    .map_or_else(|| d.vendor.clone(), |_| "Charging".to_owned()),
+                "asleep" => "Asleep".to_owned(),
+                _ => "Disconnected".to_owned(),
+            };
+            let name_color = if d.connection == "connected" {
+                t.ink
+            } else {
+                t.ink_muted
             };
             let key = d.key.clone();
             rows.push(
-                div()
-                    .id(("device", i))
-                    .flex()
-                    .justify_between()
-                    .items_center()
-                    .px(px(12.))
-                    .py(px(10.))
-                    .rounded(px(8.))
-                    .tab_index(0)
-                    .when(self.kb, |r| r.focus(|st| ring(st, t)))
-                    .cursor_pointer()
-                    .when(selected, |r| r.bg(c(t.accent_soft)))
-                    .when(!selected, |r| r.hover(|st| st.bg(c(t.surface_3))))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.selected = Some(key.clone());
-                        this.page = Page::Device;
-                        this.pending = None;
-                        this.error = None;
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(s(d.name.clone())),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(c(t.ink_muted))
-                                    .child(s(sub)),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .font_family(fonts::mono())
-                            .text_size(px(13.))
-                            .text_color(c(color))
-                            .child(s(label)),
-                    )
-                    .into_any_element(),
+                self.nav_item(&format!("dev-{}", d.key), selected, cx, move |this| {
+                    this.selected = Some(key.clone());
+                    this.page = Page::Device;
+                })
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(c(name_color))
+                        .truncate()
+                        .child(s(d.name.clone())),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .text_size(px(12.))
+                        .text_color(c(t.ink_muted))
+                        .child(
+                            div()
+                                .font_family(fonts::mono())
+                                .text_color(c(color))
+                                .child(s(pct)),
+                        )
+                        .child("·")
+                        .child(s(meta)),
+                )
+                .into_any_element(),
             );
         }
+        let settings = self
+            .nav_item("nav-settings", self.page == Page::Settings, cx, |this| {
+                this.page = Page::Settings;
+                this.autostart = win::autostart_enabled();
+            })
+            .font_weight(FontWeight::MEDIUM)
+            .child("Settings");
         div()
             .w(px(264.))
             .flex_none()
             .h_full()
             .flex()
             .flex_col()
-            .gap(px(4.))
-            .p(px(12.))
+            .gap(px(2.))
+            .px(px(12.))
+            .py(px(16.))
             .bg(c(t.surface_2))
-            .child(
-                div()
-                    .px(px(12.))
-                    .pt(px(8.))
-                    .pb(px(4.))
-                    .text_size(px(11.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(c(t.ink_muted))
-                    .child("DEVICES"),
-            )
+            .border_r_1()
+            .border_color(c(t.line))
+            .child(self.section_label("DEVICES"))
             .children(rows)
             .child(div().flex_1())
-            .child({
-                let on = self.page == Page::Settings;
-                div()
-                    .id("nav-settings")
-                    .px(px(12.))
-                    .py(px(10.))
-                    .rounded(px(8.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .tab_index(0)
-                    .when(self.kb, |r| r.focus(|st| ring(st, t)))
-                    .cursor_pointer()
-                    .when(on, |r| r.bg(c(t.accent_soft)))
-                    .when(!on, |r| r.hover(|st| st.bg(c(t.surface_3))))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.page = Page::Settings;
-                        this.pending = None;
-                        this.error = None;
-                        this.autostart = win::autostart_enabled();
-                        cx.notify();
-                    }))
-                    .child("Settings")
-            })
+            .child(self.section_label("APP"))
+            .child(settings)
+            .child(div().h(px(8.)))
             .child(
-                self.button("refresh", "Refresh", false, true, cx, |this, _| {
+                self.button("refresh", "Refresh now", false, true, cx, |this, _| {
                     this.send("refresh".into(), Request::Refresh);
                 }),
             )
@@ -1036,15 +1198,18 @@ impl Root {
             .filter(|&p| p >= dpi.min && p <= dpi.max)
         {
             let set = Rc::clone(&set);
-            let current = p == dpi.x;
-            presets.push(self.button(
-                s(format!("preset{p}")),
-                p.to_string(),
-                current,
-                enabled && !current,
-                cx,
-                move |this, _| set(this, i64::from(p)),
-            ));
+            presets.push(if p == dpi.x {
+                self.chip_selected(p.to_string())
+            } else {
+                self.button(
+                    s(format!("preset{p}")),
+                    p.to_string(),
+                    false,
+                    enabled,
+                    cx,
+                    move |this, _| set(this, i64::from(p)),
+                )
+            });
         }
         let value = if dpi.x == dpi.y {
             dpi.x.to_string()
@@ -1078,7 +1243,7 @@ impl Root {
             .child(div().flex().flex_wrap().gap(px(8.)).children(presets))
             .child(
                 div().text_size(px(12.)).text_color(c(t.ink_muted)).child(s(format!(
-                    "{}–{} DPI, in the steps this sensor supports. The change is sent when you let go of the slider and read back from the mouse.",
+                    "{}–{} DPI in the sensor's own steps · HID++ 0x2202 · Sent when you let go, then read back from the mouse.",
                     dpi.min, dpi.max
                 ))),
             )
@@ -1187,30 +1352,44 @@ impl Root {
         if d.support == "untested" {
             pills.push(self.pill("Untested", t.warn, t.warn_soft));
         }
+        // Caption next to the pills: vendor, and the mouse's mode if it has one.
+        let mode = d
+            .settings
+            .iter()
+            .find(|x| x.id == "host_mode")
+            .and_then(|x| match x.value {
+                Some(ValueDto::Bool(true)) => Some("Host mode"),
+                Some(ValueDto::Bool(false)) => Some("Onboard mode"),
+                _ => None,
+            });
+        let caption = match mode {
+            Some(m) => format!("{} · {m}", d.vendor),
+            None => d.vendor.clone(),
+        };
         page = page.child(
             div()
                 .flex()
-                .justify_between()
-                .items_center()
+                .flex_col()
+                .gap(px(6.))
                 .child(
                     div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(8.))
-                        .child(
-                            div()
-                                .font_family(fonts::display())
-                                .text_size(px(22.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(s(d.name.clone())),
-                        )
-                        .child(div().flex().gap(px(8.)).children(pills)),
+                        .font_family(fonts::display())
+                        .text_size(px(22.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(s(d.name.clone())),
                 )
                 .child(
                     div()
-                        .text_size(px(12.))
-                        .text_color(c(t.ink_muted))
-                        .child(s(d.vendor.clone())),
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .children(pills)
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(c(t.ink_muted))
+                                .child(s(caption)),
+                        ),
                 ),
         );
 
@@ -1273,38 +1452,37 @@ impl Root {
             ));
         }
 
-        // Battery.
+        // Battery first, then DPI, then the setting groups.
+        let mut panels = Vec::new();
         if d.has_battery || d.battery.is_some() {
-            let detail = match (&d.battery, d.connection.as_str()) {
+            let mut pairs: Vec<(&str, String)> = Vec::new();
+            match (&d.battery, d.connection.as_str()) {
                 (Some(b), "connected") => {
-                    let charge = match b.charge.as_str() {
-                        "charging" | "charging_slow" => "Charging",
+                    let status = match b.charge.as_str() {
+                        "charging" => "Charging",
+                        "charging_slow" => "Charging slowly",
                         "full" => "Full",
-                        "discharging" => "On battery",
+                        "discharging" => "Discharging",
                         _ => "Unknown",
                     };
-                    let mv = b
-                        .millivolts
-                        .map(|m| format!(" · {m} mV"))
-                        .unwrap_or_default();
-                    format!("{charge}{mv} · {}", b.source)
+                    pairs.push(("Status", status.into()));
+                    if let Some(m) = b.millivolts {
+                        pairs.push(("Voltage", format!("{m} mV")));
+                    }
+                    pairs.push(("Source", source_name(&b.source)));
                 }
-                (Some(b), _) => format!("Last reading {}%", b.percent),
-                (None, _) => "No reading yet".into(),
-            };
-            page = page.child(
-                self.panel("Battery").child(self.gauge(d)).child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(c(t.ink_muted))
-                        .child(s(detail)),
-                ),
+                (Some(b), _) => pairs.push(("Last", format!("{}%", b.percent))),
+                (None, _) => pairs.push(("Status", "No reading yet".into())),
+            }
+            panels.push(
+                self.panel("Battery")
+                    .child(self.gauge(d))
+                    .child(self.kv(&pairs))
+                    .into_any_element(),
             );
         }
-
-        // DPI.
         if let Some(dpi) = &d.dpi {
-            page = page.child(self.dpi_panel(d, dpi, onboard, cx));
+            panels.push(self.dpi_panel(d, dpi, onboard, cx));
         }
 
         // Generic settings, grouped like the design (Performance, Audio, Power, …).
@@ -1322,10 +1500,10 @@ impl Root {
                 .map(|x| self.setting_row(d, x, onboard && x.id == "report_rate", cx))
                 .collect();
             if !rows.is_empty() {
-                page = page.child(self.panel(title).gap(px(4.)).children(rows));
+                panels.push(self.panel(title).child(self.rows(rows)).into_any_element());
             }
         }
-        page.into_any_element()
+        page.child(self.columns(panels)).into_any_element()
     }
 
     fn settings_page(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -1348,7 +1526,16 @@ impl Root {
             ));
         }
 
-        // Appearance.
+        // General.
+        let autostart = self.switch("autostart", self.autostart, true, cx, |this, _| {
+            let on = !this.autostart;
+            if win::set_autostart(on) {
+                this.autostart = on;
+                this.error = None;
+            } else {
+                this.error = Some("Couldn't change the startup setting.".into());
+            }
+        });
         let prefs = [ThemePref::System, ThemePref::Light, ThemePref::Dark];
         let options: Vec<(String, bool)> = ["System", "Light", "Dark"]
             .iter()
@@ -1365,98 +1552,99 @@ impl Root {
                 this.retheme(cx);
             }),
         );
-        page = page.child(self.panel("Appearance").gap(px(4.)).child(self.row(
-            "Theme",
-            Some("The control window and the tray flyout. System follows Windows."),
-            theme,
-        )));
-
-        // Battery alerts. Low stays above critical, both in steps of 5%.
-        let (low, critical) = (cfg.low_battery_percent, cfg.critical_battery_percent);
-        let low_row = self.stepper(
-            "low",
-            format!("{low}%"),
-            (low > critical + 5, low < 50),
-            cx,
-            |this, dir, _| {
-                this.update_config(|c| {
-                    c.low_battery_percent = step_percent(c.low_battery_percent, dir)
-                        .clamp(c.critical_battery_percent + 5, 50);
-                })
-            },
-        );
-        let critical_row = self.stepper(
-            "critical",
-            format!("{critical}%"),
-            (critical > 5, critical + 5 < low),
-            cx,
-            |this, dir, _| {
-                this.update_config(|c| {
-                    c.critical_battery_percent = step_percent(c.critical_battery_percent, dir)
-                        .clamp(5, c.low_battery_percent.saturating_sub(5).max(5));
-                })
-            },
-        );
-        page = page.child(
-            self.panel("Battery alerts")
-                .gap(px(4.))
-                .child(self.row(
-                    "Low battery",
-                    Some("Amber on the tray icon and the taskbar, and a notification."),
-                    low_row,
-                ))
-                .child(self.row(
-                    "Critical battery",
-                    Some("Red, and a second notification."),
-                    critical_row,
-                )),
-        );
-
-        // Taskbar and startup.
         let taskbar = self.switch("taskbar", cfg.show_taskbar, true, cx, |this, _| {
             this.update_config(|c| c.show_taskbar = !c.show_taskbar);
         });
-        let autostart = self.switch("autostart", self.autostart, true, cx, |this, _| {
-            let on = !this.autostart;
-            if win::set_autostart(on) {
-                this.autostart = on;
-                this.error = None;
-            } else {
-                this.error = Some("Couldn't change the startup setting.".into());
-            }
-        });
-        page = page.child(
-            self.panel("Taskbar and startup")
-                .gap(px(4.))
-                .child(self.row(
-                    "Battery on the taskbar",
-                    Some("Every connected device's battery, next to the system tray. Hidden while a game runs full screen."),
-                    taskbar,
-                ))
-                .child(self.row(
-                    "Start with Windows",
-                    Some("Starts in the tray when you sign in."),
-                    autostart,
-                )),
+        let general = self.panel_label("General").child(self.rows(vec![
+            self.row(
+                "Start with Windows",
+                Some("Opens in the tray when you sign in."),
+                autostart,
+            ),
+            self.row(
+                "Theme",
+                Some("This window and the tray flyout. System follows Windows."),
+                theme,
+            ),
+            self.row(
+                "Battery on the taskbar",
+                Some("Every connected device's battery, next to the tray. Hidden while a game runs full screen."),
+                taskbar,
+            ),
+        ]));
+
+        // Battery thresholds: sliders in 5% steps; low stays above critical.
+        let (low, critical) = (cfg.low_battery_percent, cfg.critical_battery_percent);
+        let percent = |id: &str, min: i64, max: i64, commit: OnValue| SliderSpec {
+            id: id.to_owned(),
+            min,
+            max,
+            log: false,
+            key_step: 5,
+            snap: Rc::new(|v| (v + 2) / 5 * 5),
+            format: Rc::new(|v| format!("{v}%")),
+            commit,
+        };
+        let low_spec = percent(
+            "low",
+            10,
+            50,
+            Rc::new(|this, v| {
+                let v = u8::try_from(v).unwrap_or(30);
+                this.update_config(|c| {
+                    c.low_battery_percent = v;
+                    c.critical_battery_percent = c.critical_battery_percent.min(v - 5);
+                });
+            }),
         );
+        let critical_spec = percent(
+            "critical",
+            5,
+            30,
+            Rc::new(|this, v| {
+                let v = u8::try_from(v).unwrap_or(15);
+                this.update_config(|c| {
+                    c.critical_battery_percent = v;
+                    c.low_battery_percent = c.low_battery_percent.max(v + 5);
+                });
+            }),
+        );
+        let slider = |spec, v: u8, cx: &mut Context<Self>| {
+            div()
+                .w(px(220.))
+                .child(self.slider(spec, i64::from(v), true, cx))
+                .into_any_element()
+        };
+        let battery = self.panel_label("Battery").child(self.rows(vec![
+            self.row(
+                "Low battery at",
+                Some("Amber on the tray icon and the taskbar, and a notification."),
+                slider(low_spec, low, cx),
+            ),
+            self.row(
+                "Critical at",
+                Some("Red, and a second notification."),
+                slider(critical_spec, critical, cx),
+            ),
+        ]));
 
         // About.
         let path = self
             .config_path
             .as_ref()
             .map_or_else(|| "not available".to_owned(), |p| p.display().to_string());
-        page = page.child(
-            self.panel("About")
-                .gap(px(4.))
-                .child(div().child(s(format!("open-peripherals {}", env!("CARGO_PKG_VERSION")))))
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(c(t.ink_muted))
-                        .child(s(format!("Settings file: {path}"))),
-                ),
-        );
-        page.into_any_element()
+        let about = self.panel_label("About").child(self.kv(&[
+            ("Version", env!("CARGO_PKG_VERSION").to_owned()),
+            ("Devices", self.devices.len().to_string()),
+            ("Settings", path),
+        ]));
+
+        page.child(self.columns(vec![
+            general.into_any_element(),
+            battery.into_any_element(),
+            about.into_any_element(),
+        ]))
+        .into_any_element()
     }
 
     fn message(
@@ -1494,7 +1682,15 @@ impl Root {
 }
 
 impl Render for Root {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Content width = window - sidebar (264) - padding (2 x 24).
+        self.wide = f32::from(window.viewport_size().width) - 264. - 48. >= 880.;
+        self.focused = self
+            .handles
+            .borrow()
+            .iter()
+            .find(|(_, h)| h.is_focused(window))
+            .map(|(k, _)| k.clone());
         let t = self.t;
         let main: AnyElement = if self.page == Page::Settings {
             self.settings_page(cx)
@@ -1617,21 +1813,24 @@ fn host_mode_pending(device: &str, tag: &str) -> Pending {
     }
 }
 
-/// One 5% step up (`dir` > 0) or down, on the 5% grid.
-fn step_percent(v: u8, dir: i32) -> u8 {
-    let snapped = v / 5 * 5;
-    if dir > 0 {
-        snapped.saturating_add(5)
-    } else if snapped == v {
-        snapped.saturating_sub(5)
+/// The engine's source id as people write it ("hidpp 0x1004" -> "HID++ 0x1004").
+fn source_name(src: &str) -> String {
+    if let Some(rest) = src.strip_prefix("hidpp") {
+        let rest = rest.trim();
+        let hex = rest
+            .strip_prefix("0x")
+            .map_or_else(|| rest.to_owned(), |h| format!("0x{}", h.to_uppercase()));
+        format!("HID++ {hex}").trim_end().to_owned()
+    } else if src == "hyperx" {
+        "HyperX".to_owned()
     } else {
-        snapped
+        src.to_owned()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{SliderSpec, step_percent};
+    use super::SliderSpec;
     use std::rc::Rc;
 
     fn spec(min: i64, max: i64, log: bool, step: i64) -> SliderSpec {
@@ -1673,11 +1872,10 @@ mod tests {
     }
 
     #[test]
-    fn percent_steps() {
-        assert_eq!(step_percent(30, 1), 35);
-        assert_eq!(step_percent(30, -1), 25);
-        assert_eq!(step_percent(32, -1), 30);
-        assert_eq!(step_percent(32, 1), 35);
-        assert_eq!(step_percent(0, -1), 0);
+    fn source_names() {
+        assert_eq!(super::source_name("hidpp 0x1004"), "HID++ 0x1004");
+        assert_eq!(super::source_name("hidpp 0x1f20"), "HID++ 0x1F20");
+        assert_eq!(super::source_name("hyperx"), "HyperX");
+        assert_eq!(super::source_name("other"), "other");
     }
 }

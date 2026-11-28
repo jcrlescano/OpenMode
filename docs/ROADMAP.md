@@ -13,7 +13,7 @@ Each milestone ends with something you can run, plus a short list of **done when
 | 4 | Tray app (**first usable build, v0.1**) | 2 weeks | ◐ |
 | 5 | Control: Logitech DPI and polling rate | 2 weeks | ☑ |
 | 6 | Control: HyperX headset settings | 1–2 weeks | ☑ (writes unconfirmed) |
-| 7 | GPUI control window, own process (**v0.2**) | 3 weeks | ◐ |
+| 7 | GPUI control window, own process (**v0.2**) | 3 weeks | ☑ |
 | 8 | Profiles + app rules (**v0.3**) | 2 weeks | ☐ |
 | 9 | Buttons, lighting, onboard profiles | 4+ weeks | ☐ |
 | 10 | Packaging, CI, releases (runs alongside from M4) | ongoing | ☐ |
@@ -186,13 +186,13 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 - The window opens in under 1 s (S2 measured ~0.6 s for process + GPUI start).
 - Closing it ends the window process; the main process stays under the idle target.
 
-**Status (2026-11-28):** in progress, and usable.
+**Status (2026-11-28):** done.
 - Opened from the tray menu, a double-click on the tray icon, or the flyout's button.
 - It appears in **0.66 s** (debug build) and uses **77 MB** while open. **Closing it ends the process.**
 - Every change goes through the engine, is read back, and updates the page.
 - **Untested devices ask once per session** before the first write. Switching to host mode explains itself first.
-- Checked on this machine with a screen capture (dark theme: the headset page) and by driving the tray window's messages.
-- Still open: a side-by-side check against the canvas in both themes (the fonts, slider and focus rings have not been looked at on screen yet).
+- Checked on this machine with screen captures of the mouse, headset and Settings pages in both themes, at 960 × 640 and 1300 × 760 (two columns), plus the keyboard focus ring. Compared with the canvas markup and `bundle.css` (the `.dc.html` files need the design tool's runtime, which isn't in the repo).
+- Known differences from the canvas, left for later: no device glyph icons (sidebar and header); the native title bar instead of the drawn one; no "Read 1 min ago" caption in panel heads; no per-setting descriptions (`SettingDesc` has none yet); Settings has no "Tray icon shows", "Notify me", "Check every", debug log or device report yet; choices with more than 6 options (polling rate) wrap instead of using a dropdown, which the design still has to draw.
 
 ## M8: Profiles and app rules (v0.3)
 
