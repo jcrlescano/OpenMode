@@ -198,12 +198,12 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 - [x] Profile files (`profiles/*.toml`, one per profile: DPI and `id = value` settings per device key): create from the current settings, rename, save current settings, duplicate, delete, import/export (Profiles page).
 - [x] Apply: only values that differ are written, host mode first, DPI last; re-applied when a device connects or wakes (a mouse loses host mode when switched off). Quick switch in the tray menu (Profile ▸). The flyout quick switch is still open.
-- [ ] DPI stages (moved from M7): kept in the profile, cycled by the DPI button in host mode, shown with the DpiStages component. Never written to onboard memory.
+- [ ] DPI stages (moved from M7): kept in the profile, shown with the DpiStages component, never written to onboard memory. The SUPERLIGHT 2 has no DPI button; a side button can cycle stages through 0x8110 MouseButtonSpy plus SetMouseButtonMapping (both in RAM, no OS hook). Researched in [spikes/S5.md](spikes/S5.md); needs the hands-on check there (your OK) before building.
 - [x] App rules with `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)`: switch on focus, and switch back when the app closes (a thread-pool wait on the process). Leaving the app keeps its profile. Added from the Profiles page by picking an open app; stored in config.toml.
 
 **Done when:** alt-tabbing into a game switches DPI within 100 ms, and back on exit.
 
-**Status (2026-11-28):** built and unit-tested (profile files, the write plan, apply on connect, rule switch and restore, exe matching). **Not yet run on your devices**; see [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md) M8. Still open: DPI stages (catching the DPI button in host mode needs research: the SUPERLIGHT 2 has no 0x1B04, only 0x8110) and the flyout quick switch.
+**Status (2026-11-28):** built and unit-tested (profile files, the write plan, apply on connect, rule switch and restore, exe matching). **Not yet run on your devices**; see [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md) M8. Still open: DPI stages (researched in S5, waiting on a hands-on check) and the flyout quick switch.
 
 ## M9: Advanced control
 

@@ -89,7 +89,7 @@ Fixture: `tests/fixtures/logitech/superlight2-c54d-read.txt`. Capture it again w
 
 Full feature table (`op features`, 2026-11-28): `0x0000` IRoot · `0x0001` IFeatureSet (v2) · `0x0003` DeviceInfo (v7) · `0x0005` DeviceNameType (v5) · `0x1D4B` WirelessDeviceStatus · `0x0020` ConfigChange · `0x1004` UnifiedBattery (v5) · `0x2250` AnalysisMode · `0x2251` · `0x2202` ExtendedAdjustableDpi · `0x8090` ModeStatus (v3) · `0x80E0` · `0x8061` ExtendedReportRate · `0x8100` OnboardProfiles · `0x8110` MouseButtonSpy · `0x1500`, plus hidden/engineering features `0x1801`–`0x18B1`, `0x1E00`, `0x1E02`, `0x1E22`, `0x1602`, `0x1EB0`.
 - There is **no 0x1B04 ReprogControlsV4** on this mouse, so M9 button remapping has to go another way (probably onboard profiles).
-- **G HUB turns on `0x8110` MouseButtonSpy:** every click then arrives as a notification (`11 01 0E 00 00 02` = button 2 down, `… 00` = released). The engine ignores them.
+- **G HUB turns on `0x8110` MouseButtonSpy:** every click then arrives as a notification (`11 01 0E 00 00 02` = button 2 down, `… 00` = released). The engine ignores them. Functions and the plan to use it for DPI stages: [spikes/S5.md](../spikes/S5.md).
 
 ## Control features (M5)
 Codec: `op-protocols/src/hidpp/control.rs`. Driver: `op-devices/src/logitech/control.rs`. The function ids and layouts are in [spikes/S3.md](../spikes/S3.md#function-ids-used).
