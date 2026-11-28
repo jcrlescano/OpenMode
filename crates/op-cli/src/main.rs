@@ -18,7 +18,10 @@ op: open-peripherals developer CLI
 USAGE:
     op probe [--all]          List HID interfaces (vendors we care about first;
                               --all also shows system mice/keyboards etc.)
-    op sniff <path | #N>      Hex-dump input reports from one interface until Ctrl+C.
+    op sniff <path | #N | VVVV:PPPP>
+                              Hex-dump input reports until Ctrl+C, from one
+                              interface (#N = row in `op probe`) or from every
+                              collection of a device (VID:PID, e.g. 03F0:06BE).| #N>      Hex-dump input reports from one interface until Ctrl+C.
                               #N is the row number printed by `op probe --all`.
     op read                   Every supported device with battery, charging and
                               connection state.
@@ -285,11 +288,54 @@ fn desc(target: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// `VVVV:PPPP` → every collection of that device; otherwise one path or `#row`.
+fn sniff_targets(target: &str, list: &[HidInfo]) -> Result<Vec<HidInfo>, String> {
+    if let Some((v, p)) = target.split_once(':')
+        && v.len() == 4
+        && p.len() == 4
+        && let (Ok(vid), Ok(pid)) = (u16::from_str_radix(v, 16), u16::from_str_radix(p, 16))
+    {
+        let all: Vec<HidInfo> = list
+            .iter()
+            .filter(|i| i.vid == vid && i.pid == pid)
+            .cloned()
+            .collect();
+        if all.is_empty() {
+            return Err(format!("no HID interface with VID:PID {target}"));
+        }
+        return Ok(all);
+    }
+    Ok(vec![resolve(target, list)?])
+}
+
 fn sniff(target: &str) -> Result<(), String> {
     let mut hid = HidBackend::new().map_err(|e| e.to_string())?;
     let list = hid.enumerate().map_err(|e| e.to_string())?;
-    let info = resolve(target, &list)?;
-    let mut dev = hid.open(&info).map_err(|e| format!("open failed: {e}"))?;
+    let targets = sniff_targets(target, &list)?;
+
+    let mut devs = Vec::new();
+    for info in targets {
+        match hid.open(&info) {
+            Ok(d) => {
+                eprintln!(
+                    "sniffing {:04X}:{:04X} {:04X}:{:04X} ({})",
+                    info.vid,
+                    info.pid,
+                    info.usage_page,
+                    info.usage,
+                    info.product.as_deref().unwrap_or("?")
+                );
+                devs.push((info, d));
+            }
+            Err(e) => eprintln!(
+                "skipping {:04X}:{:04X} {:04X}:{:04X}: {e}",
+                info.vid, info.pid, info.usage_page, info.usage
+            ),
+        }
+    }
+    if devs.is_empty() {
+        return Err("could not open any interface".into());
+    }
 
     let stop = Arc::new(AtomicBool::new(false));
     {
@@ -297,30 +343,29 @@ fn sniff(target: &str) -> Result<(), String> {
         ctrlc::set_handler(move || stop.store(true, Ordering::SeqCst))
             .map_err(|e| e.to_string())?;
     }
+    eprintln!("Ctrl+C to stop");
 
-    eprintln!(
-        "sniffing {:04X}:{:04X} page {:04X} usage {:04X} ({}), Ctrl+C to stop",
-        info.vid,
-        info.pid,
-        info.usage_page,
-        info.usage,
-        info.product.as_deref().unwrap_or("?")
-    );
+    // One open handle per collection, polled round-robin on this thread.
+    let slice = Duration::from_millis(if devs.len() == 1 { 250 } else { 5 });
     let start = Instant::now();
-    let mut buf = vec![0u8; usize::from(info.in_len.max(64))];
+    let mut buf = vec![0u8; 1024];
     let mut count = 0u64;
     while !stop.load(Ordering::SeqCst) {
-        match dev.read_timeout(&mut buf, Duration::from_millis(250)) {
-            Ok(0) => {}
-            Ok(n) => {
-                count += 1;
-                println!(
-                    "{:>10.3}  [{n:>2}]  {}",
-                    start.elapsed().as_secs_f64(),
-                    hex(&buf[..n])
-                );
+        for (info, dev) in &mut devs {
+            match dev.read_timeout(&mut buf, slice) {
+                Ok(0) => {}
+                Ok(n) => {
+                    count += 1;
+                    println!(
+                        "{:>10.3}  {:04X}:{:04X}  [{n:>2}]  {}",
+                        start.elapsed().as_secs_f64(),
+                        info.usage_page,
+                        info.usage,
+                        hex(&buf[..n])
+                    );
+                }
+                Err(e) => return Err(format!("read failed on {:04X}: {e}", info.usage_page)),
             }
-            Err(e) => return Err(format!("read failed: {e}")),
         }
     }
     eprintln!("stopped, {count} reports");
@@ -351,6 +396,17 @@ mod tests {
         assert!(resolve("#9", &list()).is_err());
         assert!(resolve("#x", &list()).is_err());
         assert!(resolve("nope", &list()).is_err());
+    }
+
+    #[test]
+    fn sniff_targets_by_vid_pid() {
+        let mut l = list();
+        l[0].vid = 0x03F0;
+        l[0].pid = 0x06BE;
+        assert_eq!(sniff_targets("03F0:06BE", &l).unwrap().len(), 1);
+        assert_eq!(sniff_targets("03f0:06be", &l).unwrap()[0].path, l[0].path);
+        assert!(sniff_targets("046D:C54D", &l).is_err());
+        assert_eq!(sniff_targets("#1", &l).unwrap()[0].path, l[1].path);
     }
 
     #[test]
