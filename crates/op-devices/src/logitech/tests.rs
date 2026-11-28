@@ -80,7 +80,7 @@ fn superlight2_discovery(m: MockTransport) -> MockTransport {
         )
         .exchange(&req(1, 9, 2, &[0, 0, 3]), &reply(1, 9, 2, &hex("00 00 03")))
         .exchange(&req(1, 0, 0, &[0x80, 0x61]), &reply(1, 0, 0, &[0x0C, 0, 0]))
-        .exchange(&req(1, 0xC, 1, &[]), &reply(1, 0xC, 1, &[0x00, 0x7F]))
+        .exchange(&req(1, 0xC, 1, &[1]), &reply(1, 0xC, 1, &[0x00, 0x7F]))
         .exchange(&req(1, 0, 0, &[0x81, 0x00]), &reply(1, 0, 0, &[0x0D, 0, 0]))
 }
 
@@ -346,7 +346,7 @@ fn superlight2_dpi_and_settings() {
             &reply(1, 9, 5, &hex("00 06 40 07 D0 06 40 07 D0 02")),
         )
         // settings: rate (index 3 = 1000 Hz), mode (2 = host).
-        .exchange(&req(1, 0xC, 2, &[]), &reply(1, 0xC, 2, &[3]))
+        .exchange(&req(1, 0xC, 2, &[1]), &reply(1, 0xC, 2, &[3]))
         .exchange(&req(1, 0xD, 2, &[]), &reply(1, 0xD, 2, &[2]))
         // dpi().set(800): read LOD, write X/Y/LOD, read back.
         .exchange(

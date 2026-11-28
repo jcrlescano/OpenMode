@@ -51,7 +51,8 @@ struct Restore {
 type Plan = Arc<Mutex<Option<Restore>>>;
 
 fn main() {
-    let write = std::env::args().any(|a| a == "--write");
+    let rate_only = std::env::args().any(|a| a == "--rate-only");
+    let write = rate_only || std::env::args().any(|a| a == "--write");
     let verbose = std::env::args().any(|a| a == "--verbose" || a == "-v");
     print_vendor_apps();
 
@@ -116,13 +117,17 @@ fn main() {
         return;
     };
 
-    println!(
-        "\nThis will switch the mouse to HOST mode, change DPI and report rate, then restore."
-    );
-    println!("Close G HUB first so it does not fight the change. Type `yes` to continue:");
-    if prompt().trim() != "yes" {
-        println!("aborted, nothing written");
-        return;
+    // `--rate-only` is the consent itself (no prompt): it only switches to host
+    // mode and changes the report rate for a few seconds, then restores both.
+    if !rate_only {
+        println!(
+            "\nThis will switch the mouse to HOST mode, change DPI and report rate, then restore."
+        );
+        println!("Close G HUB first so it does not fight the change. Type `yes` to continue:");
+        if prompt().trim() != "yes" {
+            println!("aborted, nothing written");
+            return;
+        }
     }
 
     let plan: Plan = Arc::new(Mutex::new(Some(Restore {
@@ -147,7 +152,11 @@ fn main() {
         .expect("ctrl+c handler");
     }
 
-    let result = experiment(&mut h, f8100, f2202, f8061, mode, &dpi, rate);
+    let result = if rate_only {
+        rate_only_test(&mut h, f8100, f8061, mode, rate)
+    } else {
+        experiment(&mut h, f8100, f2202, f8061, mode, &dpi, rate)
+    };
     if let Err(e) = result {
         println!("\n!! step failed: {e}; restoring now");
     }
@@ -420,7 +429,9 @@ fn dpi_ranges(h: &mut Hidpp<'_>, f: u8) {
 }
 
 fn read_rate(h: &mut Hidpp<'_>, f: u8, full: bool) -> Option<(u8, u16)> {
-    let bitmap = match h.request(f, 0x1, &[]) {
+    // 0x8061 reads are per link: 1 = Lightspeed (receiver), 0 = USB cable.
+    let link = if h.index == 0xFF { 0u8 } else { 1u8 };
+    let bitmap = match h.request(f, 0x1, &[link]) {
         Ok(r) => {
             let bm = u16::from_be_bytes([r[0], r[1]]);
             if full {
@@ -441,7 +452,7 @@ fn read_rate(h: &mut Hidpp<'_>, f: u8, full: bool) -> Option<(u8, u16)> {
             return None;
         }
     };
-    match h.request(f, 0x2, &[]) {
+    match h.request(f, 0x2, &[link]) {
         Ok(r) => {
             let hz = RATES_HZ.get(usize::from(r[0])).copied().unwrap_or(0);
             println!(
@@ -456,4 +467,52 @@ fn read_rate(h: &mut Hidpp<'_>, f: u8, full: bool) -> Option<(u8, u16)> {
             None
         }
     }
+}
+
+/// `--rate-only`: host mode, one report-rate change, watch for the mouse's
+/// rate-change event, read back on the Lightspeed link. Restored by the caller.
+fn rate_only_test(
+    h: &mut Hidpp<'_>,
+    f8100: u8,
+    f8061: Option<u8>,
+    mode: u8,
+    rate: Option<(u8, u16)>,
+) -> Result<(), HidppError> {
+    let (Some(f), Some((current, bitmap))) = (f8061, rate) else {
+        println!("no 0x8061 or no current rate; nothing to test");
+        return Ok(());
+    };
+    if mode != MODE_HOST {
+        println!("\n-- setOnboardMode(host)");
+        h.request(f8100, 0x1, &[MODE_HOST])?;
+        read_mode(h, f8100);
+    }
+    let Some(target) = [2u8, 3, 1, 0].into_iter().find(|&i| i != current && bitmap & (1 << i) != 0) else {
+        return Ok(());
+    };
+    println!(
+        "\n-- setReportRate: {} Hz -> {} Hz",
+        RATES_HZ.get(usize::from(current)).copied().unwrap_or(0),
+        RATES_HZ[usize::from(target)]
+    );
+    let reply = h.request(f, 0x3, &[target])?;
+    println!("   setReportRate reply params: [{}]", hex(&reply[..4]));
+    // The mouse confirms the new active rate with an event: fn 0, [link, index].
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let mut buf = [0u8; 64];
+    let mut seen = false;
+    while std::time::Instant::now() < deadline {
+        let n = h.t.read_timeout(&mut buf, std::time::Duration::from_millis(100)).unwrap_or(0);
+        if n >= 6 && buf[0] == 0x11 && buf[1] == h.index && buf[2] == f && buf[3] & 0xF0 == 0 {
+            let hz = RATES_HZ.get(usize::from(buf[5])).copied().unwrap_or(0);
+            println!("   rate-change event: [{}] -> link {}, {} Hz", hex(&buf[..8]), buf[4], hz);
+            seen = true;
+        }
+    }
+    if !seen {
+        println!("   (no rate-change event within 3 s)");
+    }
+    print!("   read back on Lightspeed: ");
+    read_rate(h, f, false);
+    Ok(())
 }

@@ -134,10 +134,25 @@ pub fn set_dpi_params(sensor: u8, x: u16, y: u16, lod: u8, caps: SensorCaps) -> 
 
 // ---------------------------------------------------------------- 0x8061
 
-/// fn 1: getReportRateList -> 16-bit BE bitmap, bit i = rate index i.
+/// fn 1: getReportRateList(connection) -> 16-bit BE bitmap, bit i = rate index i.
 pub const RATE_FN_LIST: u8 = 0x1;
-/// fn 2: getReportRate -> index.
+/// fn 2: getReportRate(connection) -> index.
 pub const RATE_FN_GET: u8 = 0x2;
+
+/// The connection argument of the 0x8061 *reads*: rates are per link, and
+/// omitting it (0) reads the USB-cable values even over Lightspeed. Found
+/// the hard way in S3: the write took effect but the cable rate read back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RateLink {
+    Wired = 0,
+    Wireless = 1,
+}
+
+/// The rate-change event: function 0, params `[link, rate index]`.
+pub fn parse_rate_event(params: &[u8]) -> Option<(u8, u32)> {
+    let (&link, &i) = (params.first()?, params.get(1)?);
+    RATES_HZ.get(usize::from(i)).map(|&hz| (link, hz))
+}
 /// fn 3: setReportRate(index).
 pub const RATE_FN_SET: u8 = 0x3;
 
@@ -345,6 +360,14 @@ mod tests {
         assert!(parse_rate(&[9]).is_err());
         assert_eq!(rate_index(8000).unwrap(), 6);
         assert!(rate_index(300).is_err());
+    }
+
+    #[test]
+    fn rate_event() {
+        assert_eq!(parse_rate_event(&[0x01, 0x02]), Some((1, 500)));
+        assert_eq!(parse_rate_event(&[0x01, 0x09]), None);
+        assert_eq!(parse_rate_event(&[0x01]), None);
+        assert_eq!(RateLink::Wireless as u8, 1);
     }
 
     #[test]

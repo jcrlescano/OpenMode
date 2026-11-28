@@ -36,6 +36,8 @@ struct DpiFeature {
 #[derive(Debug, Clone)]
 struct RateFeature {
     index: u8,
+    /// The link whose rate we read (Lightspeed through a receiver, else the cable).
+    link: u8,
 }
 
 /// `report_rate` choices are runtime data (the device's supported list) but
@@ -88,11 +90,14 @@ impl HidppDevice {
         if let Some(index) = self.lookup(feature::EXTENDED_REPORT_RATE)? {
             match self
                 .client
-                .request(self.index, index, c::RATE_FN_LIST, &[])
+                .request(self.index, index, c::RATE_FN_LIST, &[self.rate_link()])
                 .and_then(|p| c::parse_rate_list(&p))
             {
                 Ok(rates) => {
-                    control.rate = Some(RateFeature { index });
+                    control.rate = Some(RateFeature {
+                        index,
+                        link: self.rate_link(),
+                    });
                     control.descs.push(SettingDesc {
                         id: ids::REPORT_RATE,
                         label: "Polling rate",
@@ -144,6 +149,15 @@ impl HidppDevice {
             caps,
             ranges: c::parse_ranges(&entries)?,
         })
+    }
+
+    /// 0x8061 reads are per link: a receiver slot is Lightspeed, index 0xFF the cable.
+    fn rate_link(&self) -> u8 {
+        if self.index == op_protocols::hidpp::DEVICE_DIRECT {
+            c::RateLink::Wired as u8
+        } else {
+            c::RateLink::Wireless as u8
+        }
     }
 
     pub(super) fn has_dpi(&self) -> bool {
@@ -248,7 +262,7 @@ impl Settings for HidppDevice {
             let r = self.control.rate.as_ref().ok_or(Error::Unsupported)?;
             let p = self
                 .client
-                .request(self.index, r.index, c::RATE_FN_GET, &[])?;
+                .request(self.index, r.index, c::RATE_FN_GET, &[r.link])?;
             return Ok(Value::Int(c::parse_rate(&p)? as i32));
         }
         if id == ids::HOST_MODE {
