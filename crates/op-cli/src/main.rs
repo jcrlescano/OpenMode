@@ -146,7 +146,7 @@ fn resolve(target: &str, list: &[HidInfo]) -> Result<HidInfo, String> {
 }
 
 fn read() -> Result<(), String> {
-    use op_core::{DeviceKind, Error, Support};
+    use op_core::{Connection, DeviceKind, Error, Support};
     use op_devices::{charge_word, connection_word, driver_for, find_sibling};
 
     let mut hid = HidBackend::new().map_err(|e| e.to_string())?;
@@ -189,12 +189,6 @@ fn read() -> Result<(), String> {
         for d in ep.devices() {
             count += 1;
             let info = d.info().clone();
-            // Without a battery query we cannot tell whether the device is on.
-            let link = if d.battery().is_some() {
-                connection_word(d.connection())
-            } else {
-                "unknown"
-            };
             let (batt, charge, source) = match d.battery().map(|b| b.read()) {
                 Some(Ok(r)) => (
                     format!("{}{}%", if r.approximate { "~" } else { "" }, r.percent),
@@ -206,7 +200,17 @@ fn read() -> Result<(), String> {
                 ),
                 Some(Err(Error::Asleep)) => ("-".into(), "-".into(), "asleep/off".into()),
                 Some(Err(e)) => ("?".into(), "-".into(), format!("error: {e}")),
+                None if d.connection() == Connection::Asleep => {
+                    ("-".into(), "-".into(), "asleep/off".into())
+                }
                 None => ("-".into(), "-".into(), "not supported yet".into()),
+            };
+            // After the read, so it reflects what the device just said. A device
+            // that claims "connected" but has no battery query is really unknown.
+            let link = if d.battery().is_none() && d.connection() == Connection::Connected {
+                "unknown"
+            } else {
+                connection_word(d.connection())
             };
             let kind = match info.kind {
                 DeviceKind::Mouse => "mouse",
@@ -224,11 +228,7 @@ fn read() -> Result<(), String> {
                 "{:<30} {:<8} {:<10} {:>5}  {:<15} {:<14} {:<9} {}",
                 truncate(&info.name, 30),
                 kind,
-                if link == "unknown" {
-                    link
-                } else {
-                    connection_word(d.connection())
-                },
+                link,
                 batt,
                 charge,
                 source,

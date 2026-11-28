@@ -79,10 +79,10 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
   - `PRO X 2 · mouse · connected · 49% · discharging · hidpp 0x1004`
   - `HyperX Cloud III S Wireless · headset · connected · 31% · discharging · 3765 mV`
 - The HID++ endpoint also listens on the receiver's short collection (`FF00:0001`). On Windows, that's where the "device unreachable" errors and the `0x41` connection notices arrive.
+- **Mouse off, checked on hardware:** the receiver answered "unreachable" on the short collection in 20 ms, and `op read` lists the mouse as asleep instead of failing.
 - Still open:
-  1. Checking "asleep" with the mouse switched off. The behaviour is covered by tests but hasn't been seen on hardware.
-  2. Comparing the percentages against G HUB and NGENUITY.
-  3. Branch coverage isn't measured yet.
+  1. Comparing the percentages against G HUB and NGENUITY.
+  2. Branch coverage isn't measured yet.
 
 ## M3: Engine
 
