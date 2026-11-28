@@ -176,7 +176,7 @@ fn experiment(
     dpi: &DpiRead,
     rate: Option<(u8, u16)>,
 ) -> Result<(), HidppError> {
-    println!("\nRate check: press Enter, then move the mouse in fast circles for 3 seconds.");
+    println!("\nRate check: press Enter. A window opens: click it, then move the mouse in fast circles until it closes.");
     prompt();
     let m = ratemeter::measure("vid_046d&pid_c54d", 3.0);
     println!("   measured before any change: ~{} Hz ({} reports in 3 s)", m.peak_hz, m.total);
@@ -223,7 +223,7 @@ fn experiment(
                 read_rate(h, f, false);
             }
             println!(
-                "Rate check again: press Enter, then move the mouse in fast circles for 3 seconds."
+                "Rate check again: press Enter, click the window, then move the mouse in fast circles until it closes."
             );
             prompt();
             let m = ratemeter::measure("vid_046d&pid_c54d", 3.0);

@@ -1,7 +1,11 @@
 //! Measures the real mouse report rate with the Raw Input API, the way
-//! polling-rate testers do: a blocking message loop (no sleeping, which
-//! would let Windows merge WM_INPUT messages), one timestamp per report from
-//! the chosen mouse, and the busiest window while the mouse was moving.
+//! polling-rate testers do.
+//!
+//! Windows 11 caps raw input for *background* windows at roughly 125 Hz, so
+//! the measurement runs in a visible window and only counts while that window
+//! is in the foreground. It uses a blocking message loop (sleeping would let
+//! Windows merge WM_INPUT messages), timestamps every report from the chosen
+//! mouse, and reports the busiest 200 ms window.
 
 use std::time::{Duration, Instant};
 
@@ -12,19 +16,26 @@ use windows_sys::Win32::UI::Input::{
     RID_HEADER, RIDEV_INPUTSINK, RIDEV_REMOVE, RIDI_DEVICENAME, RegisterRawInputDevices,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, HWND_MESSAGE,
-    KillTimer, MSG, PostQuitMessage, RegisterClassW, SetTimer, WM_INPUT, WM_TIMER, WNDCLASSW,
+    CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+    GetForegroundWindow, GetMessageW, KillTimer, MSG, PostQuitMessage, RegisterClassW,
+    SW_SHOW, SetForegroundWindow, SetTimer, SetWindowTextW, ShowWindow, WM_INPUT, WM_TIMER,
+    WNDCLASSW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW,
 };
 
 struct State {
+    hwnd: HWND,
     stamps: Vec<Instant>,
-    /// Lower-case substring of the device path to count (e.g. "vid_046d&pid_c54d").
     want: String,
-    /// Device handles already checked: (handle, matches).
     seen: Vec<(HANDLE, bool)>,
+    started: Option<Instant>,
+    secs: f32,
 }
 
 static mut STATE: Option<State> = None;
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
 
 fn device_matches(st: &mut State, dev: HANDLE) -> bool {
     if let Some(&(_, m)) = st.seen.iter().find(|(h, _)| *h == dev) {
@@ -44,17 +55,28 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
     match m {
         WM_INPUT => {
             // SAFETY: single-threaded spike; only this thread touches STATE.
-            let st = unsafe { (*std::ptr::addr_of_mut!(STATE)).as_mut() };
-            if let Some(st) = st {
+            if let Some(st) = unsafe { (*std::ptr::addr_of_mut!(STATE)).as_mut() } {
                 // SAFETY: plain data out-struct; zero is valid.
                 let mut hdr: RAWINPUTHEADER = unsafe { std::mem::zeroed() };
                 let mut size = std::mem::size_of::<RAWINPUTHEADER>() as u32;
-                // SAFETY: lParam is the HRAWINPUT of this WM_INPUT; header-only read.
+                // SAFETY: lParam is this WM_INPUT's HRAWINPUT; header-only read.
                 let got = unsafe {
                     GetRawInputData(l as HRAWINPUT, RID_HEADER, (&mut hdr as *mut RAWINPUTHEADER).cast(), &mut size, size)
                 };
-                if got as i32 > 0 && device_matches(st, hdr.hDevice) {
-                    st.stamps.push(Instant::now());
+                // SAFETY: plain call.
+                let foreground = unsafe { GetForegroundWindow() } == st.hwnd;
+                if got as i32 > 0 && foreground && device_matches(st, hdr.hDevice) {
+                    let now = Instant::now();
+                    if st.started.is_none() {
+                        st.started = Some(now);
+                        let t = wide("Measuring... keep moving the mouse in circles");
+                        // SAFETY: our window, valid string; the timer ends the loop.
+                        unsafe {
+                            SetWindowTextW(h, t.as_ptr());
+                            SetTimer(h, 1, (st.secs * 1000.0) as u32, None);
+                        }
+                    }
+                    st.stamps.push(now);
                 }
             }
             // SAFETY: default handling frees the raw input data.
@@ -68,7 +90,7 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
             }
             0
         }
-        // SAFETY: default handling.
+        // SAFETY: default handling (also lets the user close the window).
         _ => unsafe { DefWindowProcW(h, m, w, l) },
     }
 }
@@ -80,20 +102,36 @@ pub struct Measured {
     pub total: usize,
 }
 
-/// Counts reports from the device whose path contains `device` for `secs`.
+/// Opens a window; once it has focus, counts reports from the device whose
+/// path contains `device` for `secs` seconds from the first movement.
 pub fn measure(device: &str, secs: f32) -> Measured {
-    let class: Vec<u16> = "op_s3_ratemeter2\0".encode_utf16().collect();
+    let class = wide("op_s3_ratemeter3");
+    let title = wide("Rate check - click here, then move the mouse in fast circles");
     // SAFETY: plain Win32 setup and a blocking message loop on this thread;
     // pointers outlive the calls; STATE is only touched on this thread.
     unsafe {
-        STATE = Some(State { stamps: Vec::with_capacity(20_000), want: device.to_lowercase(), seen: Vec::new() });
         let hinst = GetModuleHandleW(std::ptr::null());
         let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hinst, lpszClassName: class.as_ptr(), ..std::mem::zeroed() };
         RegisterClassW(&wc);
-        let hwnd = CreateWindowExW(0, class.as_ptr(), std::ptr::null(), 0, 0, 0, 0, 0, HWND_MESSAGE, std::ptr::null_mut(), hinst, std::ptr::null());
+        let hwnd = CreateWindowExW(
+            WS_EX_TOPMOST,
+            class.as_ptr(),
+            title.as_ptr(),
+            WS_OVERLAPPEDWINDOW,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            720,
+            480,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            hinst,
+            std::ptr::null(),
+        );
+        STATE = Some(State { hwnd, stamps: Vec::with_capacity(40_000), want: device.to_lowercase(), seen: Vec::new(), started: None, secs });
         let rid = RAWINPUTDEVICE { usUsagePage: 0x01, usUsage: 0x02, dwFlags: RIDEV_INPUTSINK, hwndTarget: hwnd };
         RegisterRawInputDevices(&rid, 1, std::mem::size_of::<RAWINPUTDEVICE>() as u32);
-        SetTimer(hwnd, 1, (secs * 1000.0) as u32, None);
+        ShowWindow(hwnd, SW_SHOW);
+        SetForegroundWindow(hwnd);
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
             DispatchMessageW(&msg);
@@ -102,7 +140,6 @@ pub fn measure(device: &str, secs: f32) -> Measured {
         RegisterRawInputDevices(&rid, 1, std::mem::size_of::<RAWINPUTDEVICE>() as u32);
         DestroyWindow(hwnd);
         let st = (*std::ptr::addr_of_mut!(STATE)).take().expect("state");
-        // Busiest 200 ms window (two pointers over the sorted stamps).
         let win = Duration::from_millis(200);
         let (mut best, mut j) = (0usize, 0usize);
         for i in 0..st.stamps.len() {
