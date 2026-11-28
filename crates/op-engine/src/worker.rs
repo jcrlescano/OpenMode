@@ -175,6 +175,9 @@ pub(crate) fn run(config: Config, cache_path: Option<std::path::PathBuf>, cmds: 
                 Ok(Command::Get { dev, id, reply }) => {
                     let _ = reply.send(core.get(&dev, id));
                 }
+                Ok(Command::SetDpi { dev, stage, reply }) => {
+                    let _ = reply.send(core.set_dpi(&dev, stage));
+                }
                 Ok(Command::Set { dev, id, value, reply }) => {
                     let _ = reply.send(core.set(&dev, id, value));
                 }

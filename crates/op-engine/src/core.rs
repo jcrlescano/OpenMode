@@ -7,12 +7,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use op_core::{Connection, DeviceKey, Error, Result, SettingId, Value};
+use op_core::{Connection, Device, DeviceKey, DpiStage, DpiState, Error, Result, SettingId, Value};
 use op_devices::{DeviceEvent, Endpoint, driver_for, find_sibling};
 use op_hid::{HidInfo, Transport};
 
 use crate::config::{Cache, CachedDevice, Config, kind_from_str, kind_to_str};
-use crate::state::{DeviceState, Snapshot};
+use crate::state::{DeviceState, DpiInfo, SettingState, Snapshot};
 
 /// Backoff for sleeping devices: 60 s, then 2 min, then 5 min.
 const ASLEEP_BACKOFF: [Duration; 3] = [
@@ -49,6 +49,32 @@ struct Tracked {
     next_poll: Instant,
     /// Consecutive "asleep" polls.
     asleep_polls: usize,
+    /// DPI and settings should be read again at the next successful poll
+    /// (the device woke up, or a refresh was asked for).
+    controls_stale: bool,
+}
+
+/// Reads DPI and every setting value. A value that fails to read stays `None`.
+fn read_controls(d: &mut dyn Device) -> (Option<DpiInfo>, Vec<SettingState>) {
+    let dpi = d.dpi().and_then(|dpi| {
+        let caps = dpi.caps();
+        let current = dpi.get().ok()?.current()?;
+        Some(DpiInfo { current, caps })
+    });
+    let settings = match d.settings() {
+        Some(s) => {
+            let descs = s.describe().to_vec();
+            descs
+                .into_iter()
+                .map(|desc| SettingState {
+                    desc,
+                    value: s.get(desc.id).ok(),
+                })
+                .collect()
+        }
+        None => Vec::new(),
+    };
+    (dpi, settings)
 }
 
 pub struct Core {
@@ -244,11 +270,14 @@ impl Core {
                         battery: None,
                         error: None,
                         has_battery,
+                        dpi: None,
+                        settings: Vec::new(),
                     },
                     next_poll: now,
                     asleep_polls: 0,
+                    controls_stale: true,
                 });
-            let new = DeviceState {
+            let mut new = DeviceState {
                 name,
                 kind,
                 vendor: info.vendor,
@@ -257,6 +286,10 @@ impl Core {
                 has_battery,
                 ..t.state.clone()
             };
+            if connection == Connection::Connected {
+                (new.dpi, new.settings) = read_controls(d);
+                t.controls_stale = false;
+            }
             if new != t.state {
                 t.state = new;
                 self.dirty = true;
@@ -294,6 +327,10 @@ impl Core {
                         new.error = None;
                         t.asleep_polls = 0;
                         t.next_poll = now + interval;
+                        if t.controls_stale {
+                            (new.dpi, new.settings) = read_controls(d);
+                            t.controls_stale = false;
+                        }
                     }
                     Some(Err(Error::Asleep)) => {
                         t.next_poll =
@@ -351,9 +388,10 @@ impl Core {
                 DeviceEvent::Connection { key, state } => {
                     if let Some(t) = self.devices.get_mut(&key) {
                         if state == Connection::Connected {
-                            // Woke up: read it now and forget the backoff.
+                            // Woke up: read it now (and its settings) and forget the backoff.
                             t.asleep_polls = 0;
                             t.next_poll = now;
+                            t.controls_stale = true;
                         }
                         if t.state.connection != state {
                             t.state.connection = state;
@@ -370,6 +408,7 @@ impl Core {
     pub fn refresh(&mut self, now: Instant) {
         for t in self.devices.values_mut() {
             t.next_poll = now;
+            t.controls_stale = true;
         }
         self.poll_due(now);
     }
@@ -390,12 +429,39 @@ impl Core {
             return Ok(value);
         }
         let back = s.get(id)?;
+        self.reload_controls(key);
         if back != value {
             return Err(Error::Protocol(format!(
                 "{id}: wrote {value:?}, device reports {back:?}"
             )));
         }
         Ok(back)
+    }
+
+    /// Sets the current DPI (validated against the sensor, read back by the driver).
+    pub fn set_dpi(&mut self, key: &DeviceKey, stage: DpiStage) -> Result<DpiStage> {
+        let d = self.device_mut(key)?;
+        let dpi = d.dpi().ok_or(Error::Unsupported)?;
+        dpi.set(&DpiState {
+            stages: vec![stage],
+            active: 0,
+        })?;
+        let back = dpi.get()?.current().ok_or(Error::Unsupported)?;
+        self.reload_controls(key);
+        Ok(back)
+    }
+
+    /// Re-reads one device's DPI and settings into the state store.
+    fn reload_controls(&mut self, key: &DeviceKey) {
+        let Ok(d) = self.device_mut(key) else { return };
+        let (dpi, settings) = read_controls(d);
+        if let Some(t) = self.devices.get_mut(key)
+            && (t.state.dpi != dpi || t.state.settings != settings)
+        {
+            t.state.dpi = dpi;
+            t.state.settings = settings;
+            self.dirty = true;
+        }
     }
 
     fn device_mut(&mut self, key: &DeviceKey) -> Result<&mut dyn op_core::Device> {

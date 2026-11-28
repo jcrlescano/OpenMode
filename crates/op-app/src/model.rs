@@ -215,6 +215,8 @@ mod tests {
             battery: pct.map(|p| Reading::new(p, charge, "test")),
             error: None,
             has_battery: true,
+            dpi: None,
+            settings: Vec::new(),
         }
     }
 

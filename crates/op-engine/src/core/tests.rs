@@ -363,3 +363,59 @@ fn receiver_without_short_collection_is_not_ready() {
     assert!(core.wants_retry());
     assert!(world.borrow().started.is_empty());
 }
+
+/// The four Cloud III S setting reads at discovery: sidetone off, mic not
+/// muted, voice prompts on, auto-off 20 min (the values read on the real headset).
+fn c3s_controls(m: MockTransport) -> MockTransport {
+    m.exchange(&q(0x16), &r(0x16, &[0x00]))
+        .exchange(&q(0x04), &r(0x04, &[0x00]))
+        .exchange(&q(0x14), &r(0x14, &[0x01]))
+        .exchange(&q(0x4B), &r(0x4B, &[0x04, 0xB0]))
+}
+
+#[test]
+fn settings_are_read_at_discovery_and_after_a_write() {
+    let world = Shared::default();
+    let script = c3s_read(c3s_controls(MockTransport::new(c3s_info())), 31)
+        // set sidetone on: write, read back (engine), then the reload of all four.
+        .expect(&[0x0C, 0x02, 0x03, 0x00, 0x00, 0x0D, 0x01])
+        .exchange(&q(0x16), &r(0x16, &[0x01]));
+    let script = c3s_controls_with_sidetone_on(script);
+    plug(&world, c3s_info(), script);
+    let mut core = core_with(&world, None);
+    let t0 = Instant::now();
+    core.rescan(t0).unwrap();
+    core.poll_due(t0);
+    let s = core.take_snapshot().unwrap();
+    let d = &s.devices[0];
+    let v = |id| {
+        d.settings
+            .iter()
+            .find(|x| x.desc.id == id)
+            .and_then(|x| x.value)
+    };
+    assert_eq!(v(ids::SIDETONE), Some(Value::Bool(false)));
+    assert_eq!(v(ids::VOICE_PROMPTS), Some(Value::Bool(true)));
+    assert_eq!(v(ids::AUTO_OFF_MINUTES), Some(Value::Int(20)));
+    assert!(d.dpi.is_none());
+
+    let key = DeviceKey::new(KEY);
+    assert_eq!(
+        core.set(&key, ids::SIDETONE, Value::Bool(true)),
+        Ok(Value::Bool(true))
+    );
+    let s = core.take_snapshot().unwrap();
+    let side = s.devices[0]
+        .settings
+        .iter()
+        .find(|x| x.desc.id == ids::SIDETONE)
+        .unwrap();
+    assert_eq!(side.value, Some(Value::Bool(true)));
+}
+
+fn c3s_controls_with_sidetone_on(m: MockTransport) -> MockTransport {
+    m.exchange(&q(0x16), &r(0x16, &[0x01]))
+        .exchange(&q(0x04), &r(0x04, &[0x00]))
+        .exchange(&q(0x14), &r(0x14, &[0x01]))
+        .exchange(&q(0x4B), &r(0x4B, &[0x04, 0xB0]))
+}

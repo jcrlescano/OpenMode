@@ -23,11 +23,11 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
-use op_core::{DeviceKey, Error, Result, SettingId, Value};
+use op_core::{DeviceKey, DpiStage, Error, Result, SettingId, Value};
 
 pub use config::{Cache, Config};
 pub use core::{Backend, Core, Readers};
-pub use state::{DeviceState, Snapshot};
+pub use state::{DeviceState, DpiInfo, SettingState, Snapshot};
 
 /// Requests to the worker. Every request that needs an answer carries a reply channel.
 #[derive(Debug)]
@@ -47,6 +47,12 @@ pub enum Command {
         id: SettingId,
         value: Value,
         reply: Sender<Result<Value>>,
+    },
+    /// Set the current DPI; the reply is what the device reports.
+    SetDpi {
+        dev: DeviceKey,
+        stage: DpiStage,
+        reply: Sender<Result<DpiStage>>,
     },
     /// Receive the current snapshot now and every new one after.
     Subscribe {
@@ -101,6 +107,12 @@ impl Engine {
             value,
             reply,
         })?;
+        rx.recv().map_err(|_| Error::Disconnected)?
+    }
+
+    pub fn set_dpi(&self, dev: DeviceKey, stage: DpiStage) -> Result<DpiStage> {
+        let (reply, rx) = bounded(1);
+        self.send(Command::SetDpi { dev, stage, reply })?;
         rx.recv().map_err(|_| Error::Disconnected)?
     }
 

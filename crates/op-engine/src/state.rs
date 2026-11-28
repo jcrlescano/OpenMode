@@ -1,6 +1,22 @@
 //! What the engine knows about each device, published as immutable snapshots.
 
-use op_core::{Connection, DeviceKey, DeviceKind, Reading, Support};
+use op_core::{
+    Connection, DeviceKey, DeviceKind, DpiCaps, DpiStage, Reading, SettingDesc, Support, Value,
+};
+
+/// Current DPI and what the sensor supports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DpiInfo {
+    pub current: DpiStage,
+    pub caps: DpiCaps,
+}
+
+/// One generic setting and its last known value (`None` if it could not be read).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SettingState {
+    pub desc: SettingDesc,
+    pub value: Option<Value>,
+}
 
 /// Last known state of one device.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,6 +34,10 @@ pub struct DeviceState {
     pub error: Option<String>,
     /// The device has a battery capability at all.
     pub has_battery: bool,
+    /// DPI, if the device has a DPI capability and it could be read.
+    pub dpi: Option<DpiInfo>,
+    /// Generic settings with their values (empty if none).
+    pub settings: Vec<SettingState>,
 }
 
 /// Everything the engine knows, at one moment. Cheap to share (`Arc`).

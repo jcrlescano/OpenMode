@@ -638,6 +638,8 @@ mod tests {
             battery: pct.map(|p| Reading::new(p, charge, "hidpp 0x1004")),
             error: None,
             has_battery: true,
+            dpi: None,
+            settings: Vec::new(),
         }
     }
 
