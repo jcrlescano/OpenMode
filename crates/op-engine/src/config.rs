@@ -17,6 +17,8 @@ pub struct Config {
     pub low_battery_percent: u8,
     /// "Critical battery" threshold in percent.
     pub critical_battery_percent: u8,
+    /// Show every device's battery on the taskbar (tray app, DECISIONS #10).
+    pub show_taskbar: bool,
 }
 
 impl Default for Config {
@@ -25,6 +27,7 @@ impl Default for Config {
             poll_interval_secs: 60,
             low_battery_percent: 30,
             critical_battery_percent: 15,
+            show_taskbar: true,
         }
     }
 }

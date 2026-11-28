@@ -115,11 +115,13 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 - [x] Autostart through an `HKCU\…\Run` value.
 - [x] A single-instance guard (named mutex). Starting a second copy brings the first one forward.
 - [x] Crash safety: a panic hook writes a crash log, and the tray icon is removed on exit.
+- [x] **Taskbar indicator** (DECISIONS #10): every connected wireless device shown on the taskbar, left of the tray, as a small device glyph and its battery percentage, like wireless-battery. It follows the taskbar theme and DPI, never takes focus, hides for full-screen apps and with an auto-hiding taskbar, opens the flyout on click, and can be turned off with "Show on taskbar" in the menu.
 
 **Done when:**
 - It runs for a full day with the right numbers.
 - Idle RAM is under the target.
 - No icon is left behind after it's killed.
+- Every connected device's battery is readable on the taskbar at a glance, and nothing from open-peripherals is drawn over a full-screen game.
 
 **Status (2026-11-28):** built (101 tests; colours generated from `tokens.json` by `build.rs`), and run on this machine:
 - **Memory:** 2.3 MB private working set (the "Memory" column in Task Manager), 18 MB total working set including shared system DLLs.
@@ -127,6 +129,7 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 - `--crash-test` writes `%APPDATA%\open-peripherals\crash.log`, removes the icon, and exits.
 - The tray icon has a fixed GUID, so a new instance removes the dead icon a killed one left behind.
 - The flyout and icons were checked as rendered images in both themes (`--features ui-snapshot`).
+- **Taskbar indicator:** placed left of the tray (126×48 px for two devices), headset 30% in warn amber, mouse 47%, transparent over the taskbar (checked with a screen capture). An unreliable `ABN_FULLSCREENAPP` notice had it hidden; full-screen is now judged from `SHQueryUserNotificationState` and from whether the foreground window covers its monitor.
 - **Still open (you):** the clicks and visuals on your own taskbar, the notification test, the kill test, and a full day of running.
 
 ## M5: Control for Logitech
@@ -191,7 +194,7 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 - More vendors: Razer, SteelSeries, and the other HyperX models (one spec each).
 - A background service + named-pipe IPC so other tools can share devices.
 - Linux support (hidapi + hidraw, a tray via StatusNotifierItem).
-- A taskbar-embedded indicator like wireless-battery.
+- (The taskbar-embedded indicator moved into M4, DECISIONS #10.)
 
 ## Test hardware matrix
 

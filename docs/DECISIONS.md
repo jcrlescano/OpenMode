@@ -60,3 +60,15 @@ These are short architecture decision records. Add a new entry instead of editin
   - The Cloud III S uses vendor page `FF13:0001` with 62-byte reports.
   - The Cloud III-family bytes (`66 89` battery, `66 8A` charging) come from the Cloud III Wireless (`05B7`/`06B7`) and still have to be confirmed on `06BE` (S1 `--cloud3`).
 - **Update (2026-11-28):** both points above turned out wrong. The Cloud III S is controlled on `01C0:0001` with 64-byte reports (`0C 02 03 01 00 <cmd>`), not with the Cloud III bytes. Battery, charging and link are now confirmed on the hardware; see protocols/hyperx.md.
+
+### #10 Taskbar indicator in M4 — *accepted, 2026-11-28*
+- **Context:** you want every connected wireless device's battery visible on the taskbar at all times, like cngksy/wireless-battery, not only the lowest one in the tray icon. The roadmap had this under "Later".
+- **Decision:** build it in M4. The indicator is a small top-most window placed over the taskbar, just left of the system tray (`Shell_TrayWnd` → `TrayNotifyWnd`). It holds one device glyph and one percentage per device.
+  - It uses a layered window with per-pixel alpha, so the taskbar's own material shows through. The text is antialiased GDI text, turned into an alpha mask.
+  - It is `WS_EX_NOACTIVATE` and never takes focus. Clicking it opens the flyout, and right-clicking opens the tray menu.
+  - It stays above the taskbar by re-asserting its z-order on foreground changes (`SetWinEventHook`, event-driven, with no timer).
+  - It hides for full-screen apps, using an app-bar registration and `ABN_FULLSCREENAPP`, so it is never drawn over a game.
+  - It hides with an auto-hiding taskbar, and on left or right taskbars (v1).
+  - It re-places itself when the tray area moves or resizes (a location-change hook on `TrayNotifyWnd`), on display, DPI or theme changes, and when Explorer restarts.
+  - "Show on taskbar" in the tray menu turns it off. The setting is saved in `config.toml`.
+- **Consequences:** this depends on Explorer's window classes, so a future Windows update could move them. If `TrayNotifyWnd` is not found, the indicator hides itself and the tray icon still works. Embedding the window inside the taskbar process (`SetParent`) was rejected: it is fragile on Windows 11 and couples us to Explorer's lifetime.

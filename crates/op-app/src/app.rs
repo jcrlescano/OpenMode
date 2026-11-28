@@ -20,7 +20,7 @@ use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
     DWMWCP_ROUND, DwmSetWindowAttribute,
 };
-use windows_sys::Win32::Graphics::Gdi::GdiFlush;
+use windows_sys::Win32::Graphics::Gdi::{ANTIALIASED_QUALITY, GdiFlush};
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CLEARTYPE_QUALITY, CreateBitmap,
     CreateCompatibleDC, CreateDIBSection, CreateFontW, DEFAULT_CHARSET, DIB_RGB_COLORS, DT_CENTER,
@@ -50,9 +50,14 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use windows_sys::core::GUID;
 
 use crate::flyout::{self, Align, Font, Layout};
+use crate::indicator::Indicator;
 use crate::model::{Alerts, Gauge, Thresholds, Toast, tooltip, tray_gauge};
 use crate::theme::Theme;
 use crate::{icon, win};
+use op_engine::Config;
+use std::path::PathBuf;
+use windows_sys::Win32::UI::Shell::{ABN_FULLSCREENAPP, ABN_POSCHANGED};
+use windows_sys::Win32::UI::WindowsAndMessaging::{WM_DISPLAYCHANGE, WM_DPICHANGED};
 
 const WM_TRAY: u32 = WM_APP + 1;
 /// The bridge thread stored a new snapshot.
@@ -63,10 +68,14 @@ pub const TRAY_CLASS: &str = "open_peripherals_tray";
 const FLYOUT_CLASS: &str = "open_peripherals_flyout";
 const ICON_ID: u32 = 1;
 
+/// App-bar notifications (full-screen apps, taskbar moved) for the indicator.
+const WM_APPBAR: u32 = WM_APP + 4;
+
 const CMD_OPEN: usize = 1;
 const CMD_REFRESH: usize = 2;
 const CMD_AUTOSTART: usize = 3;
 const CMD_EXIT: usize = 4;
+const CMD_TASKBAR: usize = 5;
 
 /// The tray window, for the panic hook (to remove the icon) and for the bridge thread.
 pub static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
@@ -84,6 +93,26 @@ struct App {
     flyout: HWND,
     flyout_layout: Option<Layout>,
     flyout_closed_at: Option<Instant>,
+    indicator: Option<Indicator>,
+    config: Config,
+    config_path: Option<PathBuf>,
+}
+
+/// Re-places and redraws the taskbar indicator (or hides it). Called on
+/// snapshots, foreground changes, and taskbar/display/theme changes.
+pub(crate) fn refresh_indicator(force: bool) {
+    with_app(|a| {
+        let App {
+            indicator,
+            snap,
+            thresholds,
+            config,
+            ..
+        } = a;
+        if let Some(i) = indicator {
+            i.update(snap, *thresholds, config.show_taskbar, force);
+        }
+    });
 }
 
 thread_local! {
@@ -249,6 +278,9 @@ impl App {
         if !self.flyout.is_null() {
             self.relayout_flyout();
         }
+        if let Some(i) = &mut self.indicator {
+            i.update(&self.snap, self.thresholds, self.config.show_taskbar, false);
+        }
     }
 
     fn refresh_async(&self) {
@@ -344,21 +376,33 @@ fn flyout_position(tray: HWND, w: i32, h: i32) -> (i32, i32) {
 
 /// GDI fonts and a measuring DC for one layout/paint pass.
 pub(crate) struct Gdi {
-    dc: HDC,
+    pub(crate) dc: HDC,
     fonts: Vec<((&'static str, i32, u16), HFONT)>,
+    /// ClearType for opaque surfaces; grayscale for alpha masks.
+    quality: u32,
 }
 
 impl Gdi {
     pub(crate) fn new() -> Self {
+        Self::with_quality(CLEARTYPE_QUALITY as u32)
+    }
+
+    /// Grayscale antialiasing, for text that becomes an alpha mask.
+    pub(crate) fn for_mask() -> Self {
+        Self::with_quality(ANTIALIASED_QUALITY as u32)
+    }
+
+    fn with_quality(quality: u32) -> Self {
         // SAFETY: a memory DC compatible with the screen.
         let dc = unsafe { CreateCompatibleDC(std::ptr::null_mut()) };
         Self {
             dc,
             fonts: Vec::new(),
+            quality,
         }
     }
 
-    fn font(&mut self, f: &Font, sc: f32) -> HFONT {
+    pub(crate) fn font(&mut self, f: &Font, sc: f32) -> HFONT {
         let px = (f.px * sc).round() as i32;
         if let Some((_, h)) = self
             .fonts
@@ -392,7 +436,7 @@ impl Gdi {
                     DEFAULT_CHARSET as u32,
                     0,
                     0,
-                    CLEARTYPE_QUALITY as u32,
+                    self.quality,
                     0,
                     wface.as_ptr(),
                 )
@@ -524,7 +568,7 @@ pub(crate) fn compose_layout(l: &Layout, finish: impl FnOnce(HDC, &[u8], i32, i3
     }
 }
 
-fn show_flyout() {
+pub(crate) fn show_flyout() {
     // Clicking the icon while the flyout is open first deactivates (closes) it;
     // don't reopen it on the same click.
     let reopen_guard = with_app(|a| {
@@ -679,8 +723,9 @@ unsafe extern "system" fn flyout_proc(
 
 // ---------------------------------------------------------------- menu
 
-fn show_menu(hwnd: HWND) {
+pub(crate) fn show_menu(hwnd: HWND) {
     let autostart = win::autostart_enabled();
+    let on_taskbar = with_app(|a| a.config.show_taskbar).unwrap_or(true);
     // SAFETY: standard popup-menu sequence on our own window; no app borrow is
     // held while TrackPopupMenu pumps messages.
     let cmd = unsafe {
@@ -688,10 +733,17 @@ fn show_menu(hwnd: HWND) {
         let open = win::wide("Open open-peripherals (coming in v0.2)");
         let refresh = win::wide("Refresh now");
         let auto = win::wide("Start with Windows");
+        let taskbar = win::wide("Show battery on the taskbar");
         let exit = win::wide("Exit");
         AppendMenuW(menu, MF_STRING | MF_GRAYED, CMD_OPEN, open.as_ptr());
         AppendMenuW(menu, MF_STRING, CMD_REFRESH, refresh.as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
+        AppendMenuW(
+            menu,
+            MF_STRING | if on_taskbar { MF_CHECKED } else { 0 },
+            CMD_TASKBAR,
+            taskbar.as_ptr(),
+        );
         AppendMenuW(
             menu,
             MF_STRING | if autostart { MF_CHECKED } else { 0 },
@@ -722,6 +774,15 @@ fn show_menu(hwnd: HWND) {
         }
         CMD_AUTOSTART => {
             win::set_autostart(!autostart);
+        }
+        CMD_TASKBAR => {
+            with_app(|a| {
+                a.config.show_taskbar = !on_taskbar;
+                if let Some(p) = &a.config_path {
+                    let _ = a.config.save(p);
+                }
+            });
+            refresh_indicator(true);
         }
         CMD_EXIT => {
             // SAFETY: our window; WM_DESTROY removes the icon and quits.
@@ -776,9 +837,26 @@ unsafe extern "system" fn tray_proc(
                     }
                 });
             }
+            // Theme, taskbar size or alignment may have changed.
+            refresh_indicator(true);
+            0
+        }
+        WM_DISPLAYCHANGE | WM_DPICHANGED => {
+            refresh_indicator(true);
+            0
+        }
+        WM_APPBAR => {
+            // ABN_FULLSCREENAPP is only a hint (it also fires for other
+            // top-most windows); the indicator checks the real state itself.
+            if matches!(wparam as u32, ABN_FULLSCREENAPP | ABN_POSCHANGED) {
+                refresh_indicator(true);
+            }
             0
         }
         WM_DESTROY => {
+            // Unregister the app bar and hook while the window still exists.
+            let indicator = with_app(|a| a.indicator.take()).flatten();
+            drop(indicator);
             remove_icon(hwnd);
             // SAFETY: called on this thread.
             unsafe { PostQuitMessage(0) };
@@ -787,6 +865,7 @@ unsafe extern "system" fn tray_proc(
         m if with_app(|a| a.taskbar_created == m).unwrap_or(false) => {
             // Explorer restarted: our icon is gone, add it again.
             with_app(|a| a.update_tray(true));
+            refresh_indicator(true);
             0
         }
         // SAFETY: default handling.
@@ -815,7 +894,11 @@ fn register_class(
 }
 
 /// Creates the windows, starts the bridge from `engine`, and runs the message loop.
-pub fn run(engine: Engine, thresholds: Thresholds) {
+pub fn run(engine: Engine, config: Config, config_path: Option<PathBuf>) {
+    let thresholds = Thresholds {
+        low: config.low_battery_percent,
+        critical: config.critical_battery_percent,
+    };
     register_class(TRAY_CLASS, tray_proc, 0);
     register_class(FLYOUT_CLASS, flyout_proc, CS_DROPSHADOW);
     let class = win::wide(TRAY_CLASS);
@@ -864,9 +947,15 @@ pub fn run(engine: Engine, thresholds: Thresholds) {
             flyout: std::ptr::null_mut(),
             flyout_layout: None,
             flyout_closed_at: None,
+            indicator: None,
+            config,
+            config_path,
         });
     });
     with_app(|a| a.update_tray(true));
+    let indicator = Indicator::new(hwnd, WM_APPBAR);
+    with_app(|a| a.indicator = Some(indicator));
+    refresh_indicator(true);
 
     // Bridge: engine snapshots -> this thread, without polling.
     let hwnd_bits = hwnd as isize;

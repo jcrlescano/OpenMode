@@ -56,6 +56,7 @@ A native Rust app for Windows that **monitors** wireless peripherals (battery, c
 
 **4. Tray app (first usable build)**
 - Dynamic battery icon, tooltip, menu, low-battery toasts, autostart.
+- A taskbar indicator showing every connected device's battery (DECISIONS #10).
 
 **5. Control: Logitech**
 - DPI (0x2202), report rate (0x8061), and host/onboard mode (0x8100 mode switch only). The legacy 0x2201/0x8060 paths come later, for other mice.
@@ -80,7 +81,7 @@ A native Rust app for Windows that **monitors** wireless peripherals (battery, c
 
 **Later**
 - Bluetooth/WinRT battery, XInput controllers, more vendors (Razer, SteelSeries, HyperX siblings), keyboards.
-- A background service + IPC split, a taskbar-embedded indicator, and Linux (hidapi + hidraw).
+- A background service + IPC split and Linux (hidapi + hidraw).
 
 ## Testing
 - **Codecs:** pure functions, tested with captured frames in `tests/fixtures/<device>/`. Parsers are fuzzed with `cargo fuzz`.

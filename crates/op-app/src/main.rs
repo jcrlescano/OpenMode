@@ -6,9 +6,11 @@
 mod app;
 mod flyout;
 mod icon;
+mod indicator;
 mod model;
 #[cfg(feature = "ui-snapshot")]
 mod snapshot;
+mod taskbar;
 mod theme;
 mod win;
 
@@ -68,10 +70,6 @@ fn main() {
     let config = default_config_path()
         .and_then(|p| Config::load(&p).ok())
         .unwrap_or_default();
-    let thresholds = model::Thresholds {
-        low: config.low_battery_percent,
-        critical: config.critical_battery_percent,
-    };
-    let engine = Engine::start(config, default_cache_path());
-    app::run(engine, thresholds);
+    let engine = Engine::start(config.clone(), default_cache_path());
+    app::run(engine, config, default_config_path());
 }
