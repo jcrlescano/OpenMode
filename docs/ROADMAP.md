@@ -12,7 +12,7 @@ Each milestone ends with something you can run, plus a short list of **done when
 | 3 | Engine | 2 weeks | ☑ |
 | 4 | Tray app (**first usable build, v0.1**) | 2 weeks | ◐ |
 | 5 | Control: Logitech DPI and polling rate | 2 weeks | ☑ |
-| 6 | Control: HyperX headset settings | 1–2 weeks | ☐ |
+| 6 | Control: HyperX headset settings | 1–2 weeks | ☑ (writes unconfirmed) |
 | 7 | GPUI control window, own process (**v0.2**) | 3 weeks | ☐ |
 | 8 | Profiles + app rules (**v0.3**) | 2 weeks | ☐ |
 | 9 | Buttons, lighting, onboard profiles | 4+ weeks | ☐ |
@@ -165,10 +165,12 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 ## M6: Control for HyperX
 
-- [ ] Capture with `op sniff` while NGENUITY toggles each setting: sidetone, sidetone level, auto shut-off, voice prompts, mic monitoring. Write the bytes into `docs/protocols/hyperx.md`.
-- [ ] Add them as `HyperxSetting` entries. Settings that can't be read back are marked write-only, and the UI shows the last value that was set.
+- [x] The bytes come from HyperHeadset (MIT) instead of an NGENUITY capture: sidetone, mic mute, voice prompts and auto power-off (GET and SET). They are in `docs/protocols/hyperx.md`. Sidetone level and mic monitoring are not in the Cloud III S command set.
+- [x] Added as `HyperxSetting` entries (get + set + encoding). All four can be read back, so none is write-only.
 
 **Done when:** each setting changes the headset's behavior and is confirmed by ear or by NGENUITY.
+
+**Status (2026-11-28):** built. Reading all four is confirmed on the headset (sidetone off, mic not muted, voice prompts on, auto-off 20 min). **Writes are not confirmed on hardware yet.** At your request they move to [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md), to be run when the project is complete. Until then the headset stays `Untested`.
 
 ## M7: GPUI control window (v0.2, separate process)
 

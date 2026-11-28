@@ -48,10 +48,10 @@ Settings (`HyperxSetting`) get added in M6.
 | `0x02` link | `2` = headset connected | `12` (value 1 = connected) | ✅ confirmed (`02`) |
 | `0x06` battery | percent; bytes 7–8 = mV (BE) | `1` | ✅ confirmed: 31%, `0E B5` = 3765 mV |
 | `0x48` charging | 0 not charging, 1 charging, 2 full, other = error | `10` | ✅ confirmed (`00`) |
-| `0x04` mic mute | 1 = muted | `3` | M6 |
-| `0x16` sidetone | 1 = on | `5` | M6 |
-| `0x14` voice prompts | 1 = on | | M6 |
-| `0x4B` auto power-off | seconds (2 bytes) | | M6 |
+| `0x04` mic mute | 1 = muted | `3` | read ✅ (`00`), write built (SET `0x01`) |
+| `0x16` sidetone | 1 = on | `5` | read ✅ (`00`), write built (SET `0x0D`) |
+| `0x14` voice prompts | 1 = on | | read ✅ (`01`), write built (SET `0x0B`) |
+| `0x4B` auto power-off | seconds, BE (bytes 6–7) | | read ✅ (`04 B0` = 20 min), write built (SET `0x4A`, seconds BE) |
 | `0x4D` product colour | | | — |
 
 - **SET commands for M6** (from HyperHeadset, unconfirmed): sidetone `0x0D`, voice prompts `0x0B`, mic mute `0x01` (with byte 3 = `0x00`), auto shutdown `0C 02 03 00 00 4A <seconds hi, lo>`.

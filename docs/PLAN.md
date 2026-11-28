@@ -14,6 +14,7 @@ A native Rust app for Windows that **monitors** wireless peripherals (battery, c
 | [ROADMAP.md](ROADMAP.md) | Milestones with tasks, "done when" checks, sizes, and the test hardware matrix |
 | [UI-DESIGN.md](UI-DESIGN.md) | Surfaces, navigation, the device page, how capabilities map to UI components, states, the theme in Rust |
 | [DECISIONS.md](DECISIONS.md) | Architecture decision log (the license decision is still open) |
+| [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md) | Hardware checks still to run on your devices (M4–M6) |
 | [ADDING-A-DEVICE.md](ADDING-A-DEVICE.md) | Step-by-step guide for new products, protocols and controls |
 | [protocols/logitech-hidpp.md](protocols/logitech-hidpp.md) | HID++ 2.0 transport, receivers and features |
 | [protocols/hyperx.md](protocols/hyperx.md) | HyperX spec model, Cloud III S Wireless and sibling bytes |
