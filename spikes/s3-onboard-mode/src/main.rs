@@ -201,8 +201,15 @@ fn experiment(
                 RATES_HZ.get(usize::from(current)).copied().unwrap_or(0),
                 RATES_HZ[usize::from(target)]
             );
-            h.request(f, 0x3, &[target])?;
-            read_rate(h, f, false);
+            let reply = h.request(f, 0x3, &[target])?;
+            println!("   setReportRate reply params: [{}]", hex(&reply[..4]));
+            // A wireless rate change may only apply after the link renegotiates:
+            // read back over a few seconds instead of once.
+            for (label, wait_ms) in [("at once", 0u64), ("after 300 ms", 300), ("after 1 s", 700), ("after 3 s", 2000)] {
+                std::thread::sleep(std::time::Duration::from_millis(wait_ms));
+                print!("   {label:<13}");
+                read_rate(h, f, false);
+            }
             println!("Check the rate (e.g. a polling-rate tester), then press Enter to restore.");
             prompt();
         }
