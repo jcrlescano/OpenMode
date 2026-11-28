@@ -113,7 +113,6 @@ pub fn run() {
     let (tx, rx) = unbounded::<Msg>();
     spawn_reader(tx.clone());
     let jobs = spawn_commander(tx);
-    let dark = win::apps_are_dark();
 
     Application::new().run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1120.), px(720.)), cx);
@@ -127,7 +126,7 @@ pub fn run() {
                 }),
                 ..Default::default()
             },
-            |_, cx| cx.new(|cx| view::Root::new(rx, jobs, dark, cx)),
+            |window, cx| cx.new(|cx| view::Root::new(rx, jobs, window, cx)),
         );
         if opened.is_ok() {
             cx.activate(true);

@@ -142,6 +142,38 @@ pub fn focus_window_titled(title: &str) {
     }
 }
 
+/// Dark or light title bar for `hwnd` (raw HWND bits; 0 does nothing).
+pub fn set_dark_title_bar(hwnd: isize, dark: bool) {
+    use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
+    if hwnd == 0 {
+        return;
+    }
+    let value: i32 = dark.into();
+    // SAFETY: a BOOL-sized attribute value; a stale handle just fails.
+    unsafe {
+        DwmSetWindowAttribute(
+            hwnd as windows_sys::Win32::Foundation::HWND,
+            DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+            (&value as *const i32).cast(),
+            4,
+        );
+    }
+}
+
+/// Tells the running tray app that config.toml changed (from the control window).
+pub fn notify_tray_config() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW};
+    let class = wide(crate::app::TRAY_CLASS);
+    // SAFETY: valid class name; a null title matches any title. Posting to a
+    // window of another process is fine for WM_APP messages with no pointers.
+    unsafe {
+        let h = FindWindowW(class.as_ptr(), std::ptr::null());
+        if !h.is_null() {
+            PostMessageW(h, crate::app::WM_APP_CONFIG, 0, 0);
+        }
+    }
+}
+
 /// `Some` if no other process holds the named mutex `name`.
 pub fn named_instance(name: &str) -> Option<InstanceGuard> {
     let name = wide(name);

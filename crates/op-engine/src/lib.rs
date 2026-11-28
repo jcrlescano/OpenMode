@@ -26,7 +26,7 @@ use std::thread::JoinHandle;
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use op_core::{DeviceKey, DpiStage, Error, Result, SettingId, Value};
 
-pub use config::{Cache, Config};
+pub use config::{Cache, Config, ThemePref};
 pub use core::{Backend, Core, Readers};
 pub use state::{DeviceState, DpiInfo, SettingState, Snapshot};
 

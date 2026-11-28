@@ -2,18 +2,22 @@
 //! system (docs/design/system) with the generated theme colours.
 
 use std::collections::HashSet;
+use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::mpsc;
 
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     AnyElement, ClickEvent, Context, FontWeight, IntoElement, ParentElement, Render, SharedString,
-    Styled, Window, div, prelude::*, px,
+    Styled, Window, WindowAppearance, div, prelude::*, px,
 };
 use op_engine::ipc::{DeviceDto, DpiDto, KindDto, Reply, Request, SettingDto, ValueDto};
+use op_engine::{Config, ThemePref};
 
 use super::{Job, Msg};
 use crate::theme::{Rgba, Theme};
+use crate::win;
 
 const SANS: &str = "Segoe UI Variable Text";
 const DISPLAY: &str = "Segoe UI Variable Display";
@@ -28,6 +32,16 @@ fn c(x: Rgba) -> gpui::Rgba {
 fn s(text: impl Into<String>) -> SharedString {
     SharedString::from(text.into())
 }
+
+/// What the main area shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Device,
+    Settings,
+}
+
+/// Handler for a segmented control: gets the index of the chosen option.
+type OnPick = Rc<dyn Fn(&mut Root, usize, &mut Context<Root>)>;
 
 /// A confirmation waiting for the user (untested device, host mode).
 struct Pending {
@@ -54,13 +68,22 @@ pub struct Root {
     confirmed: HashSet<String>,
     pending: Option<Pending>,
     jobs: mpsc::Sender<Job>,
+    page: Page,
+    /// The app settings (config.toml), shared with the tray app.
+    config: Config,
+    config_path: Option<PathBuf>,
+    /// Windows apps are dark ("Choose your app mode").
+    system_dark: bool,
+    autostart: bool,
+    /// Raw HWND bits of this window, for the title bar colour.
+    hwnd: isize,
 }
 
 impl Root {
     pub fn new(
         rx: UnboundedReceiver<Msg>,
         jobs: mpsc::Sender<Job>,
-        dark: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         cx.spawn(async move |this, cx| {
@@ -78,11 +101,38 @@ impl Root {
             }
         })
         .detach();
-        let config = op_engine::default_config_path()
-            .and_then(|p| op_engine::Config::load(&p).ok())
+        // Follow Windows light/dark while the window is open.
+        cx.observe_window_appearance(window, |this, window, cx| {
+            this.system_dark = is_dark(window.appearance());
+            this.retheme(cx);
+        })
+        .detach();
+        let config_path = op_engine::default_config_path();
+        let config = config_path
+            .as_ref()
+            .and_then(|p| Config::load(p).ok())
             .unwrap_or_default();
-        Self {
-            t: Theme::for_dark(dark),
+        let system_dark = is_dark(window.appearance());
+        // Debug builds only, for layout checks without changing config.toml:
+        // OP_WINDOW_PREVIEW=settings opens on Settings; OP_WINDOW_THEME=light|dark.
+        let preview = |name: &str| {
+            cfg!(debug_assertions)
+                .then(|| std::env::var(name).ok())
+                .flatten()
+        };
+        let mut config = config;
+        match preview("OP_WINDOW_THEME").as_deref() {
+            Some("light") => config.theme = ThemePref::Light,
+            Some("dark") => config.theme = ThemePref::Dark,
+            _ => {}
+        }
+        let page = if preview("OP_WINDOW_PREVIEW").as_deref() == Some("settings") {
+            Page::Settings
+        } else {
+            Page::Device
+        };
+        let mut root = Self {
+            t: Theme::for_dark(config.theme.dark(system_dark)),
             low: config.low_battery_percent,
             critical: config.critical_battery_percent,
             devices: Vec::new(),
@@ -94,7 +144,53 @@ impl Root {
             confirmed: HashSet::new(),
             pending: None,
             jobs,
+            page,
+            config,
+            config_path,
+            system_dark,
+            autostart: win::autostart_enabled(),
+            hwnd: hwnd_of(window),
+        };
+        root.retheme(cx);
+        root
+    }
+
+    fn dark(&self) -> bool {
+        self.config.theme.dark(self.system_dark)
+    }
+
+    /// Applies the current theme to the page and the title bar.
+    fn retheme(&mut self, cx: &mut Context<Self>) {
+        self.t = Theme::for_dark(self.dark());
+        // GPUI sets the title bar from the system theme after telling us it
+        // changed; set ours once it is done.
+        cx.spawn(async move |this, cx| {
+            let _ = this.update(cx, |root, _| {
+                win::set_dark_title_bar(root.hwnd, root.dark())
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Loads config.toml (the tray menu may have changed it), applies `f`,
+    /// saves it, and tells the tray app.
+    fn update_config(&mut self, f: impl FnOnce(&mut Config)) {
+        let Some(path) = self.config_path.clone() else {
+            self.error = Some("Can't find the settings folder (APPDATA isn't set).".into());
+            return;
+        };
+        let mut cfg = Config::load(&path).unwrap_or_else(|_| self.config.clone());
+        f(&mut cfg);
+        if let Err(e) = cfg.save(&path) {
+            self.error = Some(format!("Couldn't save the settings: {e}"));
+            return;
         }
+        self.error = None;
+        self.low = cfg.low_battery_percent;
+        self.critical = cfg.critical_battery_percent;
+        self.config = cfg;
+        win::notify_tray_config();
     }
 
     fn on_msg(&mut self, msg: Msg) {
@@ -236,6 +332,150 @@ impl Root {
             .into_any_element()
     }
 
+    /// An on/off switch.
+    fn switch(
+        &self,
+        id: impl Into<SharedString>,
+        on: bool,
+        enabled: bool,
+        cx: &mut Context<Self>,
+        handler: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> AnyElement {
+        let t = self.t;
+        let knob = div().size(px(16.)).rounded(px(999.)).bg(c(if on {
+            t.on_accent
+        } else {
+            t.line_strong
+        }));
+        let sw = div()
+            .id(id.into())
+            .flex()
+            .items_center()
+            .w(px(40.))
+            .h(px(22.))
+            .px(px(3.))
+            .rounded(px(999.))
+            .when(on, |x| x.justify_end().bg(c(t.accent)))
+            .when(!on, |x| {
+                x.justify_start()
+                    .bg(c(t.surface_2))
+                    .border_1()
+                    .border_color(c(t.line_strong))
+            })
+            .child(knob);
+        if enabled {
+            sw.cursor_pointer()
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    handler(this, cx);
+                    cx.notify();
+                }))
+                .into_any_element()
+        } else {
+            sw.opacity(0.5).into_any_element()
+        }
+    }
+
+    /// A segmented control; `on` gets the index of the option picked.
+    fn segmented(
+        &self,
+        id: &str,
+        options: &[(String, bool)],
+        enabled: bool,
+        cx: &mut Context<Self>,
+        on: OnPick,
+    ) -> AnyElement {
+        let t = self.t;
+        let mut seg = div()
+            .flex()
+            .p(px(2.))
+            .gap(px(2.))
+            .rounded(px(8.))
+            .bg(c(t.surface_2));
+        for (i, (label, selected)) in options.iter().enumerate() {
+            let selected = *selected;
+            let mut b = div()
+                .id(s(format!("seg-{id}-{i}")))
+                .px(px(10.))
+                .py(px(4.))
+                .rounded(px(6.))
+                .text_size(px(13.))
+                .when(selected, |x| {
+                    x.bg(c(t.surface_1))
+                        .text_color(c(t.accent))
+                        .font_weight(FontWeight::MEDIUM)
+                })
+                .child(s(label.clone()));
+            if enabled && !selected {
+                let on = Rc::clone(&on);
+                b = b
+                    .cursor_pointer()
+                    .hover(|x| x.bg(c(t.surface_3)))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        on(this, i, cx);
+                        cx.notify();
+                    }));
+            } else if !enabled {
+                b = b.opacity(0.6);
+            }
+            seg = seg.child(b);
+        }
+        seg.into_any_element()
+    }
+
+    /// `−  value  +`; `on` gets -1 or +1. `can` enables (minus, plus).
+    fn stepper(
+        &self,
+        id: &str,
+        value: String,
+        can: (bool, bool),
+        cx: &mut Context<Self>,
+        on: impl Fn(&mut Self, i32, &mut Context<Self>) + 'static,
+    ) -> AnyElement {
+        let on = Rc::new(on);
+        let mut row = div().flex().items_center().gap(px(8.));
+        for (label, delta, enabled) in [("−", -1, can.0), ("+", 1, can.1)] {
+            let on = Rc::clone(&on);
+            row = row.child(self.button(
+                s(format!("step-{id}-{delta}")),
+                label,
+                false,
+                enabled,
+                cx,
+                move |this, cx| on(this, delta, cx),
+            ));
+        }
+        row.child(div().font_family(MONO).child(s(value)))
+            .into_any_element()
+    }
+
+    /// A labelled row: label (and an optional hint under it) left, control right.
+    fn row(&self, label: &str, hint: Option<&str>, control: AnyElement) -> AnyElement {
+        let mut text = div()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .flex_1()
+            .min_w(px(0.))
+            .child(div().font_weight(FontWeight::MEDIUM).child(s(label)));
+        if let Some(h) = hint {
+            text = text.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(c(self.t.ink_muted))
+                    .child(s(h)),
+            );
+        }
+        div()
+            .flex()
+            .justify_between()
+            .items_center()
+            .gap(px(16.))
+            .py(px(6.))
+            .child(text)
+            .child(div().flex_none().child(control))
+            .into_any_element()
+    }
+
     fn panel(&self, title: &str) -> gpui::Div {
         let t = self.t;
         div()
@@ -328,7 +568,7 @@ impl Root {
         let t = self.t;
         let mut rows = Vec::new();
         for (i, d) in self.devices.iter().enumerate() {
-            let selected = self.selected.as_ref() == Some(&d.key);
+            let selected = self.page == Page::Device && self.selected.as_ref() == Some(&d.key);
             let (_, _, label, color) = self.gauge_state(d);
             let sub = match d.connection.as_str() {
                 "connected" => d.vendor.clone(),
@@ -349,7 +589,9 @@ impl Root {
                     .when(!selected, |r| r.hover(|st| st.bg(c(t.surface_3))))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.selected = Some(key.clone());
+                        this.page = Page::Device;
                         this.pending = None;
+                        this.error = None;
                         cx.notify();
                     }))
                     .child(
@@ -399,6 +641,26 @@ impl Root {
             )
             .children(rows)
             .child(div().flex_1())
+            .child({
+                let on = self.page == Page::Settings;
+                div()
+                    .id("nav-settings")
+                    .px(px(12.))
+                    .py(px(10.))
+                    .rounded(px(8.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .cursor_pointer()
+                    .when(on, |r| r.bg(c(t.accent_soft)))
+                    .when(!on, |r| r.hover(|st| st.bg(c(t.surface_3))))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.page = Page::Settings;
+                        this.pending = None;
+                        this.error = None;
+                        this.autostart = win::autostart_enabled();
+                        cx.notify();
+                    }))
+                    .child("Settings")
+            })
             .child(
                 self.button("refresh", "Refresh", false, true, cx, |this, _| {
                     this.send("refresh".into(), Request::Refresh);
@@ -539,100 +801,50 @@ impl Root {
         locked: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let t = self.t;
         let tag = format!("{}|{}", d.key, st.id);
         let enabled = !locked && !self.busy.contains(&tag) && d.connection == "connected";
+        let set = {
+            let (dev, id, key, tag) = (d.clone(), st.id.clone(), d.key.clone(), tag.clone());
+            Rc::new(move |this: &mut Self, value: ValueDto| {
+                let req = Request::Set {
+                    device: key.clone(),
+                    setting: id.clone(),
+                    value,
+                };
+                this.write(&dev, tag.clone(), req);
+            })
+        };
         let control: AnyElement = match &st.kind {
             KindDto::Toggle => {
                 let on = st.value == Some(ValueDto::Bool(true));
-                let (dev, id, key) = (d.clone(), st.id.clone(), d.key.clone());
-                let knob = div().size(px(16.)).rounded(px(999.)).bg(c(if on {
-                    t.on_accent
-                } else {
-                    t.line_strong
-                }));
-                let mut sw = div()
-                    .id(s(format!("sw-{}", st.id)))
-                    .flex()
-                    .items_center()
-                    .w(px(40.))
-                    .h(px(22.))
-                    .px(px(3.))
-                    .rounded(px(999.))
-                    .when(on, |x| x.justify_end().bg(c(t.accent)))
-                    .when(!on, |x| {
-                        x.justify_start()
-                            .bg(c(t.surface_2))
-                            .border_1()
-                            .border_color(c(t.line_strong))
-                    })
-                    .child(knob);
-                if enabled {
-                    sw = sw.cursor_pointer().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        let req = Request::Set { device: key.clone(), setting: id.clone(), value: ValueDto::Bool(!on) };
-                        if id == "host_mode" && !on {
-                            this.pending = Some(Pending {
-                                device: key.clone(),
-                                tag: tag.clone(),
-                                req,
-                                title: "Switch to host mode?".into(),
-                                body: "The mouse stops applying the DPI and polling rate stored in its memory and uses what you set here instead. Nothing in its memory changes; it goes back to its stored settings when it's switched off and on, or when you turn host mode off.".into(),
-                                action: "Switch".into(),
-                            });
+                let (key, tag, host) = (d.key.clone(), tag.clone(), st.id == "host_mode");
+                self.switch(
+                    s(format!("sw-{}", st.id)),
+                    on,
+                    enabled,
+                    cx,
+                    move |this, _| {
+                        if host && !on {
+                            this.pending = Some(host_mode_pending(&key, &tag));
                         } else {
-                            this.write(&dev, tag.clone(), req);
+                            set(this, ValueDto::Bool(!on));
                         }
-                        cx.notify();
-                    }));
-                } else {
-                    sw = sw.opacity(0.5);
-                }
-                sw.into_any_element()
+                    },
+                )
             }
             KindDto::Choice { choices } => {
-                let mut seg = div()
-                    .flex()
-                    .p(px(2.))
-                    .gap(px(2.))
-                    .rounded(px(8.))
-                    .bg(c(t.surface_2));
-                for (k, label) in choices {
-                    let selected = st.value == Some(ValueDto::Int(*k));
-                    let (dev, id, key, tag2, k) =
-                        (d.clone(), st.id.clone(), d.key.clone(), tag.clone(), *k);
-                    let mut b = div()
-                        .id(s(format!("seg-{}-{k}", st.id)))
-                        .px(px(10.))
-                        .py(px(4.))
-                        .rounded(px(6.))
-                        .text_size(px(13.))
-                        .when(selected, |x| {
-                            x.bg(c(t.surface_1))
-                                .text_color(c(t.accent))
-                                .font_weight(FontWeight::MEDIUM)
-                        })
-                        .child(s(label.clone()));
-                    if enabled && !selected {
-                        b = b.cursor_pointer().hover(|x| x.bg(c(t.surface_3))).on_click(
-                            cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                this.write(
-                                    &dev,
-                                    tag2.clone(),
-                                    Request::Set {
-                                        device: key.clone(),
-                                        setting: id.clone(),
-                                        value: ValueDto::Int(k),
-                                    },
-                                );
-                                cx.notify();
-                            }),
-                        );
-                    } else if !enabled {
-                        b = b.opacity(0.6);
-                    }
-                    seg = seg.child(b);
-                }
-                seg.into_any_element()
+                let options: Vec<(String, bool)> = choices
+                    .iter()
+                    .map(|(k, label)| (label.clone(), st.value == Some(ValueDto::Int(*k))))
+                    .collect();
+                let keys: Vec<i32> = choices.iter().map(|(k, _)| *k).collect();
+                self.segmented(
+                    &st.id,
+                    &options,
+                    enabled,
+                    cx,
+                    Rc::new(move |this, i, _| set(this, ValueDto::Int(keys[i]))),
+                )
             }
             KindDto::Range {
                 min,
@@ -644,49 +856,17 @@ impl Root {
                     Some(ValueDto::Int(v)) => v,
                     _ => *min,
                 };
-                let mut row = div().flex().items_center().gap(px(8.));
-                for (label, target) in [("−", (v - step).max(*min)), ("+", (v + step).min(*max))]
-                {
-                    let (dev, id, key, tag2) =
-                        (d.clone(), st.id.clone(), d.key.clone(), tag.clone());
-                    row = row.child(self.button(
-                        s(format!("rng-{}-{label}", st.id)),
-                        label,
-                        false,
-                        enabled && target != v,
-                        cx,
-                        move |this, _| {
-                            this.write(
-                                &dev,
-                                tag2.clone(),
-                                Request::Set {
-                                    device: key.clone(),
-                                    setting: id.clone(),
-                                    value: ValueDto::Int(target),
-                                },
-                            )
-                        },
-                    ));
-                }
-                row.child(div().font_family(MONO).child(s(format!("{v} {unit}"))))
-                    .into_any_element()
+                let (min, max, step) = (*min, *max, *step);
+                self.stepper(
+                    &st.id,
+                    format!("{v} {unit}"),
+                    (enabled && v > min, enabled && v < max),
+                    cx,
+                    move |this, dir, _| set(this, ValueDto::Int((v + dir * step).clamp(min, max))),
+                )
             }
         };
-        div()
-            .flex()
-            .justify_between()
-            .items_center()
-            .gap(px(16.))
-            .py(px(6.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(s(st.label.clone())),
-            )
-            .child(div().flex_none().child(control))
-            .into_any_element()
+        self.row(&st.label, None, control)
     }
 
     fn device_page(&self, d: &DeviceDto, cx: &mut Context<Self>) -> AnyElement {
@@ -771,16 +951,16 @@ impl Root {
         if onboard && (d.dpi.is_some() || d.settings.iter().any(|x| x.id == "report_rate")) {
             let key = d.key.clone();
             let tag = format!("{}|host_mode", d.key);
-            let switch = self.button("to-host", "Switch to host mode", true, d.connection == "connected", cx, move |this, _| {
-                this.pending = Some(Pending {
-                    device: key.clone(),
-                    tag: tag.clone(),
-                    req: Request::Set { device: key.clone(), setting: "host_mode".into(), value: ValueDto::Bool(true) },
-                    title: "Switch to host mode?".into(),
-                    body: "The mouse stops applying the DPI and polling rate stored in its memory and uses what you set here instead. Nothing in its memory changes; it goes back to its stored settings when it's switched off and on, or when you turn host mode off.".into(),
-                    action: "Switch".into(),
-                });
-            });
+            let switch = self.button(
+                "to-host",
+                "Switch to host mode",
+                true,
+                d.connection == "connected",
+                cx,
+                move |this, _| {
+                    this.pending = Some(host_mode_pending(&key, &tag));
+                },
+            );
             page = page.child(self.banner(
                 t.warn,
                 t.warn_soft,
@@ -845,6 +1025,137 @@ impl Root {
         page.into_any_element()
     }
 
+    fn settings_page(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = self.t;
+        let cfg = &self.config;
+        let mut page = div().flex().flex_col().gap(px(24.)).child(
+            div()
+                .font_family(DISPLAY)
+                .text_size(px(22.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child("Settings"),
+        );
+        if let Some(e) = &self.error {
+            page = page.child(self.banner(
+                t.danger,
+                t.danger_soft,
+                "The change didn't go through",
+                e,
+                vec![],
+            ));
+        }
+
+        // Appearance.
+        let prefs = [ThemePref::System, ThemePref::Light, ThemePref::Dark];
+        let options: Vec<(String, bool)> = ["System", "Light", "Dark"]
+            .iter()
+            .zip(prefs)
+            .map(|(l, p)| ((*l).to_owned(), cfg.theme == p))
+            .collect();
+        let theme = self.segmented(
+            "theme",
+            &options,
+            true,
+            cx,
+            Rc::new(move |this, i, cx| {
+                this.update_config(|c| c.theme = prefs[i]);
+                this.retheme(cx);
+            }),
+        );
+        page = page.child(self.panel("Appearance").gap(px(4.)).child(self.row(
+            "Theme",
+            Some("The control window and the tray flyout. System follows Windows."),
+            theme,
+        )));
+
+        // Battery alerts. Low stays above critical, both in steps of 5%.
+        let (low, critical) = (cfg.low_battery_percent, cfg.critical_battery_percent);
+        let low_row = self.stepper(
+            "low",
+            format!("{low}%"),
+            (low > critical + 5, low < 50),
+            cx,
+            |this, dir, _| {
+                this.update_config(|c| {
+                    c.low_battery_percent = step_percent(c.low_battery_percent, dir)
+                        .clamp(c.critical_battery_percent + 5, 50);
+                })
+            },
+        );
+        let critical_row = self.stepper(
+            "critical",
+            format!("{critical}%"),
+            (critical > 5, critical + 5 < low),
+            cx,
+            |this, dir, _| {
+                this.update_config(|c| {
+                    c.critical_battery_percent = step_percent(c.critical_battery_percent, dir)
+                        .clamp(5, c.low_battery_percent.saturating_sub(5).max(5));
+                })
+            },
+        );
+        page = page.child(
+            self.panel("Battery alerts")
+                .gap(px(4.))
+                .child(self.row(
+                    "Low battery",
+                    Some("Amber on the tray icon and the taskbar, and a notification."),
+                    low_row,
+                ))
+                .child(self.row(
+                    "Critical battery",
+                    Some("Red, and a second notification."),
+                    critical_row,
+                )),
+        );
+
+        // Taskbar and startup.
+        let taskbar = self.switch("taskbar", cfg.show_taskbar, true, cx, |this, _| {
+            this.update_config(|c| c.show_taskbar = !c.show_taskbar);
+        });
+        let autostart = self.switch("autostart", self.autostart, true, cx, |this, _| {
+            let on = !this.autostart;
+            if win::set_autostart(on) {
+                this.autostart = on;
+                this.error = None;
+            } else {
+                this.error = Some("Couldn't change the startup setting.".into());
+            }
+        });
+        page = page.child(
+            self.panel("Taskbar and startup")
+                .gap(px(4.))
+                .child(self.row(
+                    "Battery on the taskbar",
+                    Some("Every connected device's battery, next to the system tray. Hidden while a game runs full screen."),
+                    taskbar,
+                ))
+                .child(self.row(
+                    "Start with Windows",
+                    Some("Starts in the tray when you sign in."),
+                    autostart,
+                )),
+        );
+
+        // About.
+        let path = self
+            .config_path
+            .as_ref()
+            .map_or_else(|| "not available".to_owned(), |p| p.display().to_string());
+        page = page.child(
+            self.panel("About")
+                .gap(px(4.))
+                .child(div().child(s(format!("open-peripherals {}", env!("CARGO_PKG_VERSION")))))
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(c(t.ink_muted))
+                        .child(s(format!("Settings file: {path}"))),
+                ),
+        );
+        page.into_any_element()
+    }
+
     fn message(
         &self,
         title: &str,
@@ -882,7 +1193,9 @@ impl Root {
 impl Render for Root {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.t;
-        let main: AnyElement = if let Some(lost) = self.lost.clone() {
+        let main: AnyElement = if self.page == Page::Settings {
+            self.settings_page(cx)
+        } else if let Some(lost) = self.lost.clone() {
             self.message(
                 "Can't reach open-peripherals",
                 &format!("{lost} Start open-peripherals.exe and open this window again."),
@@ -919,5 +1232,60 @@ impl Render for Root {
                     .p(px(24.))
                     .child(main),
             )
+    }
+}
+
+fn is_dark(a: WindowAppearance) -> bool {
+    matches!(a, WindowAppearance::Dark | WindowAppearance::VibrantDark)
+}
+
+/// The window's HWND bits (0 if unavailable).
+fn hwnd_of(window: &Window) -> isize {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match HasWindowHandle::window_handle(window).map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Win32(w)) => w.hwnd.get(),
+        _ => 0,
+    }
+}
+
+/// The confirmation shown before switching a mouse to host mode.
+fn host_mode_pending(device: &str, tag: &str) -> Pending {
+    Pending {
+        device: device.to_owned(),
+        tag: tag.to_owned(),
+        req: Request::Set {
+            device: device.to_owned(),
+            setting: "host_mode".into(),
+            value: ValueDto::Bool(true),
+        },
+        title: "Switch to host mode?".into(),
+        body: "The mouse stops applying the DPI and polling rate stored in its memory and uses what you set here instead. Nothing in its memory changes; it goes back to its stored settings when it's switched off and on, or when you turn host mode off.".into(),
+        action: "Switch".into(),
+    }
+}
+
+/// One 5% step up (`dir` > 0) or down, on the 5% grid.
+fn step_percent(v: u8, dir: i32) -> u8 {
+    let snapped = v / 5 * 5;
+    if dir > 0 {
+        snapped.saturating_add(5)
+    } else if snapped == v {
+        snapped.saturating_sub(5)
+    } else {
+        snapped
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::step_percent;
+
+    #[test]
+    fn percent_steps() {
+        assert_eq!(step_percent(30, 1), 35);
+        assert_eq!(step_percent(30, -1), 25);
+        assert_eq!(step_percent(32, -1), 30);
+        assert_eq!(step_percent(32, 1), 35);
+        assert_eq!(step_percent(0, -1), 0);
     }
 }

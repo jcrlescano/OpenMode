@@ -19,6 +19,8 @@ pub struct Config {
     pub critical_battery_percent: u8,
     /// Show every device's battery on the taskbar (tray app, DECISIONS #10).
     pub show_taskbar: bool,
+    /// Light or dark for the flyout and the control window: follow Windows, or fixed.
+    pub theme: ThemePref,
 }
 
 impl Default for Config {
@@ -28,6 +30,28 @@ impl Default for Config {
             low_battery_percent: 30,
             critical_battery_percent: 15,
             show_taskbar: true,
+            theme: ThemePref::System,
+        }
+    }
+}
+
+/// The app theme: follow Windows ("Choose your app mode"), or always light/dark.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemePref {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl ThemePref {
+    /// Dark or not, given whether Windows apps are dark.
+    pub fn dark(self, system_dark: bool) -> bool {
+        match self {
+            Self::System => system_dark,
+            Self::Light => false,
+            Self::Dark => true,
         }
     }
 }
@@ -136,6 +160,7 @@ mod tests {
         let c = Config::load(&p).unwrap();
         assert_eq!(c.poll_interval_secs, 30);
         assert_eq!(c.low_battery_percent, 30);
+        assert_eq!(c.theme, ThemePref::System);
         std::fs::write(&p, "poll_interval_secs = \"x\"\n").unwrap();
         assert!(Config::load(&p).is_err());
     }
@@ -145,6 +170,7 @@ mod tests {
         let p = temp("cfg-rt");
         let c = Config {
             poll_interval_secs: 1,
+            theme: ThemePref::Dark,
             ..Config::default()
         };
         c.save(&p).unwrap();
@@ -168,6 +194,14 @@ mod tests {
         assert_eq!(Cache::load(&p), c);
         std::fs::write(&p, "garbage = [").unwrap();
         assert_eq!(Cache::load(&p), Cache::default());
+    }
+
+    #[test]
+    fn theme_pref() {
+        assert!(ThemePref::System.dark(true) && !ThemePref::System.dark(false));
+        assert!(ThemePref::Dark.dark(false) && !ThemePref::Light.dark(true));
+        let c: Config = toml::from_str("theme = \"light\"\n").unwrap();
+        assert_eq!(c.theme, ThemePref::Light);
     }
 
     #[test]

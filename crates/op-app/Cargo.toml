@@ -20,6 +20,7 @@ tiny-skia = { version = "0.12", default-features = false, features = ["std", "si
 # The control window (`--window`, a separate process: DECISIONS #8).
 gpui = "0.2.2"
 futures = "0.3"
+raw-window-handle = "0.6"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [

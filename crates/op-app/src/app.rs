@@ -70,6 +70,8 @@ const ICON_ID: u32 = 1;
 
 /// App-bar notifications (full-screen apps, taskbar moved) for the indicator.
 const WM_APPBAR: u32 = WM_APP + 4;
+/// The control window saved config.toml; reload it (sent by `win::notify_tray_config`).
+pub const WM_APP_CONFIG: u32 = WM_APP + 5;
 
 const CMD_OPEN: usize = 1;
 const CMD_REFRESH: usize = 2;
@@ -283,6 +285,21 @@ impl App {
         }
     }
 
+    /// Picks up config.toml after the control window changed it.
+    fn reload_config(&mut self) {
+        let Some(p) = &self.config_path else { return };
+        let Ok(c) = Config::load(p) else { return };
+        self.thresholds = Thresholds {
+            low: c.low_battery_percent,
+            critical: c.critical_battery_percent,
+        };
+        self.config = c;
+        self.update_tray(true);
+        if !self.flyout.is_null() {
+            self.relayout_flyout();
+        }
+    }
+
     fn refresh_async(&self) {
         let engine = Arc::clone(&self.engine);
         std::thread::spawn(move || {
@@ -296,7 +313,7 @@ impl App {
         // SAFETY: valid window.
         let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
         let sc = dpi as f32 / 96.0;
-        let theme = Theme::for_dark(win::apps_are_dark());
+        let theme = Theme::for_dark(self.config.theme.dark(win::apps_are_dark()));
         let gdi = RefCell::new(Gdi::new());
         let measure = |f: &Font, s: &str, sc: f32| gdi.borrow_mut().measure(f, s, sc);
         flyout::layout(
@@ -614,7 +631,8 @@ pub(crate) fn show_flyout() {
     if hwnd.is_null() {
         return;
     }
-    let dark = win::apps_are_dark();
+    let pref = with_app(|a| a.config.theme).unwrap_or_default();
+    let dark = pref.dark(win::apps_are_dark());
     let t = Theme::for_dark(dark);
     // SAFETY: valid window and attribute values of the documented sizes.
     unsafe {
@@ -831,6 +849,11 @@ unsafe extern "system" fn tray_proc(
         }
         WM_APP_SHOW => {
             show_flyout();
+            0
+        }
+        WM_APP_CONFIG => {
+            with_app(App::reload_config);
+            refresh_indicator(true);
             0
         }
         WM_SETTINGCHANGE => {

@@ -177,8 +177,8 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 - [x] Named-pipe server in the main process carrying `Command`/`Event` as serde JSON. There are two pipes per client: `\\.\pipe\open-peripherals-<user>-events` and `…-commands`, because synchronous I/O on one pipe handle is serialised. `open-peripherals.exe --window` connects as a client (DECISIONS #8). One window at a time: a second Open focuses it. The test client is `op ipc`.
 - [~] Theme: `build.rs` generates it from `tokens.json` (done in M4). Fonts: system fonts for now (Segoe UI Variable, Cascadia Mono, the design system's fallbacks); embedding Space Grotesk and IBM Plex is still open.
 - [~] Components: BatteryGauge, StatusPill, Banner, Button, Switch, SegmentedControl, SettingRow and DeviceListItem are done. Slider and DpiStages are still open: DPI uses presets plus ± that snap to the sensor's real steps.
-- [~] Screens: the Sidebar, the device page (mouse: battery, DPI, polling rate, host mode with an onboard-mode banner; headset: battery, Audio, Power) and the Empty and "app not running" states are done. The Settings screen is still open. (The tray flyout is native, see M4.)
-- [~] The theme follows the system when the window opens. A live switch and a Settings override are still open.
+- [x] Screens: the Sidebar, the device page (mouse: battery, DPI, polling rate, host mode with an onboard-mode banner; headset: battery, Audio, Power), the Empty and "app not running" states, and Settings (theme, battery alert thresholds, taskbar indicator, start with Windows, about). Settings saves config.toml and tells the tray app to reload it (`WM_APP_CONFIG`). (The tray flyout is native, see M4.)
+- [x] Theme: follows Windows live (the window and its title bar), or a fixed Light/Dark from Settings, which the tray flyout also uses.
 - [ ] Keyboard navigation and focus rings.
 
 **Done when:**
@@ -192,7 +192,7 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 - Every change goes through the engine, is read back, and updates the page.
 - **Untested devices ask once per session** before the first write. Switching to host mode explains itself first.
 - Checked on this machine with a screen capture (dark theme: the headset page) and by driving the tray window's messages.
-- Still open: Slider and DpiStages, the Settings screen, embedded fonts, a live theme switch, keyboard navigation and focus rings, and a side-by-side check against the canvas in both themes.
+- Still open: Slider and DpiStages, embedded fonts, keyboard navigation and focus rings, and a side-by-side check against the canvas in both themes.
 
 ## M8: Profiles and app rules (v0.3)
 
