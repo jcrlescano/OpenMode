@@ -23,6 +23,9 @@ use super::{Job, Msg};
 use crate::theme::{Rgba, Theme};
 use crate::win;
 
+#[path = "profiles_page.rs"]
+mod profiles_page;
+
 actions!(op_window, [FocusNext, FocusPrev, Cancel]);
 
 /// The design's focus ring: 2px `accent`, 2px outside the control, drawn as
@@ -55,6 +58,7 @@ fn s(text: impl Into<String>) -> SharedString {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
     Device,
+    Profiles,
     Settings,
 }
 
@@ -163,6 +167,8 @@ pub struct Root {
     wide: bool,
     /// Key of the focused control (in `handles`), found at the start of each render.
     focused: Option<String>,
+    /// Profiles page (M8): see profiles_page.rs.
+    prof: profiles_page::State,
 }
 
 impl Root {
@@ -245,6 +251,7 @@ impl Root {
             handles: RefCell::default(),
             wide: false,
             focused: None,
+            prof: profiles_page::State::default(),
         };
         root.retheme(cx);
         root
@@ -290,8 +297,14 @@ impl Root {
 
     fn on_msg(&mut self, msg: Msg) {
         match msg {
-            Msg::Snapshot(devices) => {
+            Msg::Snapshot {
+                devices,
+                profile,
+                base,
+            } => {
                 self.devices = devices;
+                self.prof.active = profile;
+                self.prof.base = base;
                 self.loaded = true;
                 self.lost = None;
                 let still_there = self
@@ -1066,6 +1079,12 @@ impl Root {
                 .into_any_element(),
             );
         }
+        let profiles = self
+            .nav_item("nav-profiles", self.page == Page::Profiles, cx, |this| {
+                this.open_profiles()
+            })
+            .font_weight(FontWeight::MEDIUM)
+            .child("Profiles");
         let settings = self
             .nav_item("nav-settings", self.page == Page::Settings, cx, |this| {
                 this.page = Page::Settings;
@@ -1089,6 +1108,7 @@ impl Root {
             .children(rows)
             .child(div().flex_1())
             .child(self.section_label("APP"))
+            .child(profiles)
             .child(settings)
             .child(div().h(px(8.)))
             .child(
@@ -1692,8 +1712,16 @@ impl Render for Root {
             .find(|(_, h)| h.is_focused(window))
             .map(|(k, _)| k.clone());
         let t = self.t;
+        if self.prof.focus_edit {
+            self.prof.focus_edit = false;
+            if let Some(h) = self.handles.borrow().get("edit-field") {
+                window.focus(h);
+            }
+        }
         let main: AnyElement = if self.page == Page::Settings {
             self.settings_page(cx)
+        } else if self.page == Page::Profiles {
+            self.profiles_page(cx)
         } else if let Some(lost) = self.lost.clone() {
             self.message(
                 "Can't reach open-peripherals",
@@ -1733,7 +1761,7 @@ impl Render for Root {
             }))
             .on_action(cx.listener(|this, _: &Cancel, _, cx| {
                 // Esc: drop a drag without writing, or close the confirmation.
-                if this.drag.take().is_none() {
+                if this.drag.take().is_none() && !this.cancel_profile_edit() {
                     this.pending = None;
                 }
                 cx.notify();

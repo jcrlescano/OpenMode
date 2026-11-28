@@ -14,7 +14,7 @@ Each milestone ends with something you can run, plus a short list of **done when
 | 5 | Control: Logitech DPI and polling rate | 2 weeks | ☑ |
 | 6 | Control: HyperX headset settings | 1–2 weeks | ☑ (writes unconfirmed) |
 | 7 | GPUI control window, own process (**v0.2**) | 3 weeks | ☑ |
-| 8 | Profiles + app rules (**v0.3**) | 2 weeks | ☐ |
+| 8 | Profiles + app rules (**v0.3**) | 2 weeks | ◐ |
 | 9 | Buttons, lighting, onboard profiles | 4+ weeks | ☐ |
 | 10 | Packaging, CI, releases (runs alongside from M4) | ongoing | ☐ |
 
@@ -196,12 +196,14 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 ## M8: Profiles and app rules (v0.3)
 
-- [ ] Profile files (`profiles/*.toml`): create, duplicate, delete, import/export.
-- [ ] Apply on connect, and a quick switch in the tray and the flyout.
+- [x] Profile files (`profiles/*.toml`, one per profile: DPI and `id = value` settings per device key): create from the current settings, rename, save current settings, duplicate, delete, import/export (Profiles page).
+- [x] Apply: only values that differ are written, host mode first, DPI last; re-applied when a device connects or wakes (a mouse loses host mode when switched off). Quick switch in the tray menu (Profile ▸). The flyout quick switch is still open.
 - [ ] DPI stages (moved from M7): kept in the profile, cycled by the DPI button in host mode, shown with the DpiStages component. Never written to onboard memory.
-- [ ] App rules with `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)`: switch on focus, and switch back when the app closes.
+- [x] App rules with `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)`: switch on focus, and switch back when the app closes (a thread-pool wait on the process). Leaving the app keeps its profile. Added from the Profiles page by picking an open app; stored in config.toml.
 
 **Done when:** alt-tabbing into a game switches DPI within 100 ms, and back on exit.
+
+**Status (2026-11-28):** built and unit-tested (profile files, the write plan, apply on connect, rule switch and restore, exe matching). **Not yet run on your devices**; see [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md) M8. Still open: DPI stages (catching the DPI button in host mode needs research: the SUPERLIGHT 2 has no 0x1B04, only 0x8110) and the flyout quick switch.
 
 ## M9: Advanced control
 

@@ -19,7 +19,7 @@ use gpui::{
     px, size,
 };
 use op_engine::ipc::pipe::{Commands, Events};
-use op_engine::ipc::{DeviceDto, Event, Reply, Request};
+use op_engine::ipc::{DeviceDto, Event, ProfileDto, Reply, Request};
 
 use crate::win;
 
@@ -29,14 +29,17 @@ pub const TITLE: &str = "open-peripherals";
 /// What the background threads tell the view.
 #[derive(Debug)]
 pub enum Msg {
-    Snapshot(Vec<DeviceDto>),
+    Snapshot {
+        devices: Vec<DeviceDto>,
+        /// The profile in force, if any.
+        profile: Option<ProfileDto>,
+        /// Id of the hand-picked profile.
+        base: Option<String>,
+    },
     /// The tray app is gone (or was never there).
     Lost(String),
     /// A command finished; `tag` identifies what was being changed.
-    Done {
-        tag: String,
-        reply: Reply,
-    },
+    Done { tag: String, reply: Reply },
 }
 
 /// A command for the command thread, tagged for the reply.
@@ -57,8 +60,18 @@ fn spawn_reader(tx: UnboundedSender<Msg>) {
             };
             loop {
                 match ev.read_event() {
-                    Ok(Some(Event::Snapshot { devices, .. })) => {
-                        if tx.unbounded_send(Msg::Snapshot(devices)).is_err() {
+                    Ok(Some(Event::Snapshot {
+                        devices,
+                        profile,
+                        base_profile,
+                        ..
+                    })) => {
+                        let msg = Msg::Snapshot {
+                            devices,
+                            profile,
+                            base: base_profile,
+                        };
+                        if tx.unbounded_send(msg).is_err() {
                             return;
                         }
                     }

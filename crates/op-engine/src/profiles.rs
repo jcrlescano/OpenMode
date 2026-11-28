@@ -114,6 +114,32 @@ impl Profile {
         }
     }
 
+    /// Like [`Profile::from_snapshot`], from the control window's view of the
+    /// devices (IPC DTOs).
+    pub fn from_devices(name: &str, devices: &[crate::ipc::DeviceDto]) -> Self {
+        let mut out = BTreeMap::new();
+        for d in devices.iter().filter(|d| d.connection == "connected") {
+            let mut dp = DeviceProfile {
+                name: Some(d.name.clone()),
+                dpi: d.dpi.as_ref().filter(|i| i.x == i.y).map(|i| i.x),
+                settings: BTreeMap::new(),
+            };
+            for s in d.settings.iter().filter(|s| !s.write_only) {
+                if let Some(v) = s.value {
+                    dp.settings.insert(s.id.clone(), Value::from(v).into());
+                }
+            }
+            if !dp.is_empty() {
+                out.insert(d.key.clone(), dp);
+            }
+        }
+        Self {
+            id: String::new(),
+            name: name.trim().to_owned(),
+            devices: out,
+        }
+    }
+
     /// Parses a profile file's text; `id` comes from the file name.
     pub fn parse(id: &str, text: &str) -> Result<Self> {
         let mut p: Profile =
@@ -132,6 +158,13 @@ impl Profile {
 
 /// `%APPDATA%\open-peripherals\profiles`
 pub fn default_dir() -> Option<PathBuf> {
+    // Debug builds: OP_PROFILES_DIR points somewhere else (layout checks
+    // with sample profiles, without touching the real folder).
+    if cfg!(debug_assertions)
+        && let Some(d) = std::env::var_os("OP_PROFILES_DIR")
+    {
+        return Some(PathBuf::from(d));
+    }
     crate::config::data_dir().map(|d| d.join("profiles"))
 }
 
@@ -312,6 +345,20 @@ mod tests {
             ..Snapshot::default()
         };
         assert!(Profile::from_snapshot("x", &asleep).devices.is_empty());
+    }
+
+    #[test]
+    fn from_devices_matches_from_snapshot() {
+        let snap = Snapshot {
+            generation: 1,
+            devices: vec![mouse(Connection::Connected)],
+            ..Snapshot::default()
+        };
+        let dtos: Vec<crate::ipc::DeviceDto> = snap.devices.iter().map(Into::into).collect();
+        assert_eq!(
+            Profile::from_devices("V", &dtos),
+            Profile::from_snapshot("V", &snap)
+        );
     }
 
     #[test]

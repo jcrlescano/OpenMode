@@ -161,6 +161,52 @@ fn open_process(pid: u32) -> Option<(HANDLE, String)> {
     Some((h, String::from_utf16_lossy(&buf[..len as usize])))
 }
 
+/// The executable path of process `pid`, if we may ask.
+pub fn process_exe(pid: u32) -> Option<String> {
+    let (h, exe) = open_process(pid)?;
+    // SAFETY: opened by open_process.
+    unsafe { CloseHandle(h) };
+    Some(exe)
+}
+
+/// File names of the apps that have a visible window now (for "Add rule"),
+/// sorted, without this app.
+pub fn running_apps() -> Vec<String> {
+    use windows_sys::Win32::Foundation::{LPARAM, TRUE};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextLengthW, IsWindowVisible,
+    };
+    unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> i32 {
+        // SAFETY: lparam is the Vec<u32> passed below, alive for the call.
+        let pids = unsafe { &mut *(lparam as *mut Vec<u32>) };
+        // SAFETY: plain queries on a window handle from EnumWindows.
+        unsafe {
+            if IsWindowVisible(hwnd) != 0 && GetWindowTextLengthW(hwnd) > 0 {
+                let mut pid = 0;
+                GetWindowThreadProcessId(hwnd, &mut pid);
+                pids.push(pid);
+            }
+        }
+        TRUE
+    }
+    let mut pids: Vec<u32> = Vec::new();
+    // SAFETY: the callback only touches `pids` during this call.
+    unsafe { EnumWindows(Some(each), &mut pids as *mut Vec<u32> as LPARAM) };
+    pids.sort_unstable();
+    pids.dedup();
+    let me = std::process::id();
+    let mut names: Vec<String> = pids
+        .into_iter()
+        .filter(|&p| p != me)
+        .filter_map(process_exe)
+        .filter_map(|p| p.rsplit('\\').next().map(str::to_owned))
+        .filter(|n| !n.eq_ignore_ascii_case("open-peripherals.exe"))
+        .collect();
+    names.sort_by_key(|n| n.to_lowercase());
+    names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    names
+}
+
 /// Applies a rule's profile (`None`: the rule ended) without blocking the tray.
 fn apply_rule(engine: &Arc<Engine>, profile_id: Option<String>) {
     let engine = Arc::clone(engine);
