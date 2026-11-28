@@ -20,7 +20,24 @@ pub struct HyperxSpec {
 }
 ```
 
-## Cloud Alpha Wireless (first target)
+## Cloud III S Wireless (first target, DECISIONS #9)
+- VID `0x03F0`, PID `0x06BE` (dongle), seen with `op probe` on 2026-11-28. One USB interface (MI_03) with six collections:
+
+| Page:Usage | In/Out | Use |
+|---|---|---|
+| `FF13:0001` | 62/62 | **vendor control page** (Cloud III family) |
+| `FFC0:0202` | 32/32 | second vendor page, purpose unknown |
+| `170F:0202` | 8/8 | unknown |
+| `01C0:0001` | 64/64 | unknown |
+| `000B:0005`, `000C:0001` | 2/2, 2/0 | telephony / consumer (mute, volume) |
+
+- **Expected** bytes, from the Cloud III Wireless (`05B7`/`06B7`). Not confirmed on `06BE` yet:
+  - Battery: send `[0x66, 0x89]`. The reply is `66 89|0D …`, with the percent at byte 4.
+  - Charging: send `[0x66, 0x8A]`. The reply is `66 8A|0C …`, with the state at byte 2.
+- Confirm with `cargo run -p s1-hid-access -- --cloud3` (spike S1). Then capture the settings with `op sniff "#<row of FF13:0001>"` while NGENUITY changes each one: sidetone, mic monitoring, auto-off, voice prompts.
+- Push: check whether the dongle sends battery updates unprompted. Run `op sniff` on `FF13:0001` for a few minutes.
+
+## Cloud Alpha Wireless (later sibling)
 - VID `0x03F0`, PID `0x098D`, usage page `0xFF43`, usage `0x0202`, reports ≥ 31 bytes.
 - Request `[0x21, 0xBB, cmd]` (zero-padded). Reply `[0x21, 0xBB, cmd, value, …]`.
 - Commands:

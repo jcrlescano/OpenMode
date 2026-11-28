@@ -36,8 +36,26 @@ These are short architecture decision records. Add a new entry instead of editin
 - **Decision:** `docs/design/system/tokens.json` (mirrored from the design-system artifact) generates the Rust `Theme` at build time.
 - **Consequences:** Design changes flow into the app by updating one file.
 
-### #8 GPUI window in a short-lived child process — *proposed, 2026-11-28*
-- **Context:** Spike S2 ([spikes/S2.md](spikes/S2.md)) found three things about gpui 0.2.2 on Windows. It quits when its last window closes. With no window it already holds ~58 MB working set. And it neither frees that memory nor starts again cleanly inside the same process. The tray alone is ~10–12 MB.
-- **Proposal:** the main process holds the tray and the engine. "Open" starts `open-peripherals.exe --window` as a child process, which talks to the engine over the `Command`/`Event` API through a named pipe. Closing the window ends the child, and its memory goes with it.
-- **Consequences:** the named-pipe IPC from ARCHITECTURE §4 has to exist by M7, for the window only. The < 15 MB idle target holds for the main process. The window has its own budget while it's open (~60–75 MB).
-- **Needs:** your decision. It amends #1 and affects M4/M7.
+### #8 Native tray flyout, GPUI window in a short-lived child process — *accepted, 2026-11-28*
+- **Context:** Spike S2 ([spikes/S2.md](spikes/S2.md)) found three things about gpui 0.2.2 on Windows:
+  - It quits when its last window closes.
+  - With no window open it already holds ~58 MB working set.
+  - It neither frees that memory nor starts cleanly a second time in the same process.
+
+  The tray alone is ~10–12 MB. The app should never get in the way of gaming or daily use. Settings are changed only now and then.
+- **Decision:**
+  - **Main process (always running):** the engine, the tray icon, and the **tray flyout**, which shows battery and quick switches. The flyout is drawn natively (a Win32 popup rendered with `tiny-skia`, using the same tokens as the design system), so it opens instantly and costs almost nothing.
+  - **Control window (only while open):** "Open open-peripherals" starts `open-peripherals.exe --window`, a child process running GPUI. It talks to the engine over the `Command`/`Event` API through a named pipe (`\\.\pipe\open-peripherals`). Closing the window ends the child, and all its memory and its GPU surface go with it.
+- **Consequences:**
+  - While you play or work, open-peripherals is one small process with no GPU surface, no window and ~0% CPU.
+  - The full window takes ~0.5–0.7 s to appear, measured in S2. That's acceptable for an occasional settings window.
+  - The named-pipe IPC has to exist by M7. Only one window child runs at a time; a second "Open" focuses it.
+  - The < 15 MB idle target holds for the main process. The window has its own budget while it's open (~60–75 MB).
+  - Amends #1: GPUI is used only for the control window.
+
+### #9 First headset: HyperX Cloud III S Wireless — *accepted, 2026-11-28*
+- **Context:** the headset on the dev machine is a Cloud III S Wireless (`03F0:06BE`), not the Cloud Alpha Wireless the plan started with.
+- **Decision:** the Cloud III S Wireless is the first HyperX target (M2, M6). The Cloud Alpha Wireless becomes a later sibling spec.
+- **Consequences:**
+  - The Cloud III S uses vendor page `FF13:0001` with 62-byte reports.
+  - The Cloud III-family bytes (`66 89` battery, `66 8A` charging) come from the Cloud III Wireless (`05B7`/`06B7`) and still have to be confirmed on `06BE` (S1 `--cloud3`).

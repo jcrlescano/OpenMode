@@ -12,7 +12,7 @@ It has to stay fast and small, and adding a device, a protocol or a whole new ki
 
 ```
 ┌────────────────────────────── op-app (binary) ──────────────────────────────┐
-│ Tray thread (Win32)   GPUI control window (on demand)   Toasts   Autostart  │
+│ Tray + flyout (Win32)   Toasts   Autostart   ◀─pipe─▶ GPUI window process   │
 └───────────────▲──────────────────────────────┬──────────────────────────────┘
         Event (Arc<Snapshot>)            Command + reply
 ┌───────────────┴──────────────────────────────▼──────────────────────────────┐
@@ -194,20 +194,25 @@ enum Command {
 
 ### Process model
 
-We start with **one process** (engine + tray + UI), which is the lightest option. The `Command`/`Event` API is plain data (serde-able), so splitting later into a background service + UI over a named pipe (`\\.\pipe\open-peripherals`) is mechanical: `op-cli` and other tools would then talk to the running app instead of fighting it for the device.
+There are **two processes** (DECISIONS #8):
+- **The main process** is always running. It holds the engine, the tray icon and the native tray flyout, at ~10–12 MB.
+- **The window process** (`open-peripherals.exe --window`, GPUI) runs only while the control window is open. It's started on demand and talks to the engine over a named pipe (`\\.\pipe\open-peripherals`) using the `Command`/`Event` API, which is plain serde data. Closing the window ends the process, and all of its memory goes with it.
+
+GPUI can't keep running with zero windows on Windows, and it never gives its memory back (S2), so this split is what keeps the app light. The same pipe lets `op-cli` and other tools talk to the running app later instead of fighting it for the device.
 
 ---
 
 ## 5. UI (`op-app`)
 
 - **Tray (always on):** a Win32 message loop on its own thread. The icon is drawn with `tiny-skia` and cached. The tooltip shows every battery, and the menu has quick switches for profiles and DPI.
-- **Control window (GPUI, opened on demand):**
+- **Tray flyout (main process, native):** a Win32 popup drawn with `tiny-skia` from the design tokens. It opens instantly and shows batteries plus quick switches. It's the everyday surface.
+- **Control window (GPUI, in its own process, opened on demand):**
   - A sidebar with the devices (battery and connection state).
   - A main area with **one panel per capability.** Battery, DPI stages and buttons have hand-made panels. Generic settings are drawn from `SettingDesc` by group.
   - Profiles editor and app rules.
   - App settings: poll interval, low-battery threshold, autostart, theme.
 
-  Closing the window drops it, so no GPU surface stays alive while idle. If we want ready-made widgets, `gpui-component` provides them.
+  Closing the window ends its process, so no GPU surface or GPUI memory stays alive while idle. If we want ready-made widgets, `gpui-component` provides them.
 - **Toasts:** low battery (once per discharge), device connected, profile switched (optional).
 
 ---
@@ -217,7 +222,9 @@ We start with **one process** (engine + tray + UI), which is the lightest option
 | Item | Target |
 |---|---|
 | Idle CPU | ~0%: everything is event-driven, plus one tiny poll per device per minute |
-| Idle RAM (window closed) | < 15 MB (to be measured in the GPUI spike) |
+| Idle RAM (window closed) | < 15 MB for the main process (S2 measured the tray alone at ~10–12 MB working set) |
+| Control window | ~60–75 MB in its own process while open, 0 after closing. Opens in < 1 s (S2: ~0.6 s) |
+| Tray flyout | opens in < 100 ms (native, no GPU) |
 | A steady-state battery poll | 1 HID round trip (cached feature index) |
 | Setting a value | < 50 ms including the read-back |
 | Startup to tray icon | < 150 ms (cached device info, so no blocking discovery) |

@@ -13,7 +13,7 @@ Each milestone ends with something you can run, plus a short list of **done when
 | 4 | Tray app (**first usable build, v0.1**) | 2 weeks | ☐ |
 | 5 | Control: Logitech DPI and polling rate | 2 weeks | ☐ |
 | 6 | Control: HyperX headset settings | 1–2 weeks | ☐ |
-| 7 | GPUI control window (**v0.2**) | 3 weeks | ☐ |
+| 7 | GPUI control window, own process (**v0.2**) | 3 weeks | ☐ |
 | 8 | Profiles + app rules (**v0.3**) | 2 weeks | ☐ |
 | 9 | Buttons, lighting, onboard profiles | 4+ weeks | ☐ |
 | 10 | Packaging, CI, releases (runs alongside from M4) | ongoing | ☐ |
@@ -65,7 +65,7 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
   - a battery capability that tries 0x1004 → 0x1000 → 0x1001
   - asleep (error 0x09) mapped to a connection state, not an error
   - push events through `on_input`
-- [ ] `op-protocols::hyperx` + `op-devices::hyperx`: a `HyperxSpec` for the Cloud Alpha Wireless with link, battery and charging.
+- [ ] `op-protocols::hyperx` + `op-devices::hyperx`: a `HyperxSpec` for the **Cloud III S Wireless** (`03F0:06BE`, `FF13:0001`) with battery, charging and link (DECISIONS #9).
 - [ ] `op read` prints every device with its battery, state and source.
 - [ ] Fixtures: real captured frames in `tests/fixtures/logitech/` and `tests/fixtures/hyperx/`.
 
@@ -92,6 +92,7 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 - [ ] `op-app` with no window: a tray icon on its own thread, with a tiny-skia icon renderer and an icon cache.
 - [ ] Tooltip, right-click menu (Open is disabled until M7, Refresh, Start with Windows, Exit).
+- [ ] Native tray flyout (DECISIONS #8): a Win32 popup drawn with tiny-skia from the design tokens, showing batteries and connection state. Quick switches are added in M5/M8.
 - [ ] Low/critical toasts, once per discharge cycle.
 - [ ] Autostart through an `HKCU\…\Run` value.
 - [ ] A single-instance guard (named mutex). Starting a second copy brings the first one forward.
@@ -121,18 +122,19 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 **Done when:** each setting changes the headset's behavior and is confirmed by ear or by NGENUITY.
 
-## M7: GPUI control window (v0.2)
+## M7: GPUI control window (v0.2, separate process)
 
+- [ ] Named-pipe server in the main process (`\\.\pipe\open-peripherals`) carrying `Command`/`Event` as serde data; `open-peripherals.exe --window` connects as a client (DECISIONS #8). One window child at a time; a second "Open" focuses it.
 - [ ] A `build.rs` theme generator from `docs/design/system/tokens.json`, and embedded fonts.
 - [ ] Components: BatteryGauge, StatusPill, Banner, Button, Switch, Slider, SegmentedControl, SettingRow, DpiStages, DeviceListItem.
-- [ ] Screens: Sidebar, device page (mouse and headset), Settings, Empty state, and the tray flyout.
+- [ ] Screens: Sidebar, device page (mouse and headset), Settings, Empty state. (The tray flyout is native, see M4.)
 - [ ] Theme follows the system with a live switch, plus the Settings override.
 - [ ] Keyboard navigation and focus rings.
 
 **Done when:**
 - The screens match the canvas in both themes.
-- The window opens in under 200 ms.
-- Closing it gives the memory back (measured as in S2).
+- The window opens in under 1 s (S2 measured ~0.6 s for process + GPUI start).
+- Closing it ends the window process; the main process stays under the idle target.
 
 ## M8: Profiles and app rules (v0.3)
 
@@ -169,5 +171,5 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 | Device | Transport | Owner | Verified features |
 |---|---|---|---|
 | Logitech PRO X SUPERLIGHT 2 | Lightspeed receiver `C54D` (confirmed), USB-C wired (`C09B` expected) | you | HID++ 4.2 on index 0x01; 0x1004 battery read; 0x8100/0x2202/0x8061 read (S1, S3) |
-| HyperX Cloud Alpha Wireless | USB dongle 03F0:098D | you | none yet |
-| HyperX Cloud III S Wireless | USB dongle 03F0:06BE, vendor page `FF13:0001` (62 bytes) | seen on the dev machine (S1) | none yet |
+| HyperX Cloud Alpha Wireless | USB dongle 03F0:098D | later sibling (DECISIONS #9) | none yet |
+| HyperX Cloud III S Wireless | USB dongle 03F0:06BE, vendor page `FF13:0001` (62 bytes) | you (first headset target) | enumerated (S1) |

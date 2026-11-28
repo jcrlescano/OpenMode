@@ -5,7 +5,7 @@ A native Rust app for Windows that **monitors** wireless peripherals (battery, c
 - The control side covers the same ground as [OpenMouse](https://github.com/OpenMouse-Project).
 - Both are built on one lightweight architecture where devices are easy to extend.
 
-**First devices:** the Logitech PRO X SUPERLIGHT 2 (HID++ 2.0, Lightspeed) and the HyperX Cloud Alpha Wireless.
+**First devices:** the Logitech PRO X SUPERLIGHT 2 (HID++ 2.0, Lightspeed) and the HyperX Cloud III S Wireless (DECISIONS #9).
 
 ## Documents
 | Doc | What's in it |
@@ -16,7 +16,7 @@ A native Rust app for Windows that **monitors** wireless peripherals (battery, c
 | [DECISIONS.md](DECISIONS.md) | Architecture decision log (the license decision is still open) |
 | [ADDING-A-DEVICE.md](ADDING-A-DEVICE.md) | Step-by-step guide for new products, protocols and controls |
 | [protocols/logitech-hidpp.md](protocols/logitech-hidpp.md) | HID++ 2.0 transport, receivers and features |
-| [protocols/hyperx.md](protocols/hyperx.md) | HyperX spec model and Cloud Alpha Wireless bytes |
+| [protocols/hyperx.md](protocols/hyperx.md) | HyperX spec model, Cloud III S Wireless and sibling bytes |
 | [design/system/](design/system/) | Design system copy: `tokens.json` (light + dark), README, components |
 | [design/screens/](design/screens/) | Screen mockups (light + dark) |
 
@@ -27,12 +27,12 @@ A native Rust app for Windows that **monitors** wireless peripherals (battery, c
 ## Key decisions
 | Decision | Choice | Why |
 |---|---|---|
-| Language/UI | Rust + GPUI (window opened on demand) + Win32 tray | native, fast; no window and no GPU surface while idle |
+| Language/UI | Rust + GPUI control window in its own process (on demand) + native Win32 tray and flyout | native, fast; while idle only a ~10 MB process with no window and no GPU surface (DECISIONS #8) |
 | HID | `hidapi`, pure-Rust `windows-native` backend | no C toolchain; shared HID access |
 | Concurrency | one engine worker thread + channels, no async runtime | no locks; I/O to each device is serialised |
 | Device model | capability accessors + a generic `SettingDesc` schema | new devices and knobs need little or no new code |
 | Codecs | the separate `op-protocols` crate has no I/O | tests run on captured bytes |
-| Process | one process now; the Command/Event API is serde-ready for a service + named pipe later | lightest option to start |
+| Process | main process (engine + tray + flyout) + short-lived GPUI window process over a named pipe | GPUI cannot idle without a window and keeps ~60 MB once started (S2) |
 | License | our choice (e.g. MIT OR Apache-2.0); we copy protocol facts, not code | the references are GPL/AGPL |
 
 ## Milestones
@@ -48,7 +48,7 @@ A native Rust app for Windows that **monitors** wireless peripherals (battery, c
 
 **2. Monitoring for your two devices**
 - HID++: discovery, caching, battery (0x1004/0x1000/0x1001), name, push events.
-- HyperX Cloud Alpha Wireless: battery, charging and link.
+- HyperX Cloud III S Wireless: battery, charging and link.
 - `op read` prints battery for both.
 
 **3. Engine**
@@ -64,7 +64,7 @@ A native Rust app for Windows that **monitors** wireless peripherals (battery, c
 **6. Control: HyperX**
 - Capture the sidetone, auto-off and voice-prompt commands, then expose them as generic settings.
 
-**7. GPUI control window**
+**7. GPUI control window (own process, over the named pipe)**
 - Device sidebar, battery and DPI panels, and the auto-generated settings panels.
 
 **8. Profiles**
@@ -91,7 +91,7 @@ A native Rust app for Windows that **monitors** wireless peripherals (battery, c
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
 | G HUB / NGENUITY take exclusive access or fight over settings | Medium | High | Spike S1. Use our own HID++ sw_id. Show a conflict banner. Tell users to close vendor apps for control (monitoring still works). |
-| GPUI on Windows: idle RAM or tray integration falls short | Medium | Medium | Spike S2. The engine and tray don't depend on the UI, so the window toolkit can be swapped (DECISIONS #1). |
+| GPUI on Windows: idle RAM or tray integration falls short | **Happened (S2)** | Medium | GPUI runs only in the short-lived window process, and the tray and flyout are native (DECISIONS #8). |
 | Logitech onboard mode ignores host writes | High | Medium | Spike S3. Use an explicit host/onboard switch with a warning. |
 | HyperX control bytes are unknown or differ by firmware | Medium | Medium | Capture with `op sniff` and mark settings write-only where they can't be read back. |
 | Writing bad data to device memory | Low | High | No firmware writes. Read back after every write. Onboard writes only behind verified captures. |
