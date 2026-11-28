@@ -11,7 +11,7 @@ Each milestone ends with something you can run, plus a short list of **done when
 | 2 | Monitoring: Logitech + HyperX | 2 weeks | ☑ |
 | 3 | Engine | 2 weeks | ☑ |
 | 4 | Tray app (**first usable build, v0.1**) | 2 weeks | ◐ |
-| 5 | Control: Logitech DPI and polling rate | 2 weeks | ◐ |
+| 5 | Control: Logitech DPI and polling rate | 2 weeks | ☑ |
 | 6 | Control: HyperX headset settings | 1–2 weeks | ☐ |
 | 7 | GPUI control window, own process (**v0.2**) | 3 weeks | ☐ |
 | 8 | Profiles + app rules (**v0.3**) | 2 weeks | ☐ |
@@ -144,13 +144,15 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 - Changing DPI from the CLI is confirmed by the mouse's behavior and by G HUB showing the same value.
 - The value survives a reconnect, or we document that it doesn't, for host mode.
 
-**Status (2026-11-28):** parts 1 (read) and 2 (write) are built.
+**Status (2026-11-28):** done.
+- **DPI changed from the CLI and confirmed** by feel and by the mouse's read-back. Whether G HUB shows the same value was not checked (optional; G HUB runs its own host-mode values anyway).
+- **Survives a reconnect? Documented: no.** Host mode and its values reset when the mouse is powered off. Re-applying on connect is M8.
+- The legacy 0x2201/0x8060 paths stay unbuilt until a second mouse needs them.
 - **Writes confirmed on the mouse** (S3, and `op set`): DPI 1600 → 800 and polling rate 1000 → 500 Hz, both read back, then restored. The rate write is also confirmed by the mouse's own rate-change event.
 - **0x8061 reads take the link** (1 = Lightspeed, 0 = cable), a fact from OpenMouse. Without it the cable rate reads back.
 - **With G HUB running, G HUB keeps the mouse in host mode** and may re-apply its own values. Close G HUB when changing settings here.
 - Still open:
-  - receiver replug (optional; the mouse stays powered, so host mode probably survives);
-  - G HUB showing the same value (optional).
+  - receiver replug and G HUB display (optional, skipped).
 - **Checked with you (G HUB closed):**
   - The onboard-mode refusal works: `op set dpi 800` was refused and nothing changed.
   - `host_mode on` then `dpi 800` works (1600 → 800, read back).
@@ -217,6 +219,6 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 | Device | Transport | Owner | Verified features |
 |---|---|---|---|
-| Logitech PRO X SUPERLIGHT 2 | Lightspeed receiver `C54D` (confirmed), USB-C wired (`C09B` expected) | you | battery (0x1004) matches G HUB; asleep detected; 0x8100/0x2202/0x8061 read (S3) |
+| Logitech PRO X SUPERLIGHT 2 | Lightspeed receiver `C54D` (confirmed), USB-C wired (`C09B` expected) | you | battery (0x1004) matches G HUB; asleep detected; DPI (0x2202) and polling rate (0x8061) read and written in host mode; host/onboard switch (0x8100) |
 | HyperX Cloud Alpha Wireless | USB dongle 03F0:098D | later sibling (DECISIONS #9) | none yet |
 | HyperX Cloud III S Wireless | USB dongle 03F0:06BE, control on `01C0:0001` (64 bytes) | you (first headset target) | battery, voltage, charging, link; battery matches NGENUITY |
