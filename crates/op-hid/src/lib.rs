@@ -8,6 +8,7 @@
 mod backend;
 #[cfg(windows)]
 mod caps;
+pub mod descriptor;
 mod mock;
 
 use std::time::Duration;

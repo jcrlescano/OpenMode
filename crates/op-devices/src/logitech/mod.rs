@@ -1,0 +1,404 @@
+//! Logitech HID++ 2.0 driver: Lightspeed / Unifying / Bolt receivers and
+//! directly connected (wired) devices on the `FF00:0002` long-report interface.
+
+mod client;
+
+use std::rc::Rc;
+
+use op_core::{
+    Battery, Connection, Device, DeviceInfo, DeviceKey, DeviceKind, Error, Reading, Result, Support,
+};
+use op_hid::{HidInfo, Transport};
+use op_protocols::hidpp::{self, Frame, battery, feature, root};
+
+use crate::{DeviceEvent, Driver, Endpoint, Siblings};
+use client::Client;
+
+pub const VID: u16 = 0x046D;
+
+/// Receivers and how many devices they pair. Anything else on `FF00:0002`
+/// is treated as a directly connected device (index `0xFF`).
+const RECEIVERS: &[(u16, u8)] = &[
+    (0xC52B, 6), // Unifying
+    (0xC532, 6), // Unifying
+    (0xC548, 6), // Bolt
+    (0xC52E, 1),
+    (0xC52F, 1),
+    (0xC531, 1),
+    (0xC537, 1),
+    (0xC539, 1),
+    (0xC53A, 1),
+    (0xC53D, 1),
+    (0xC53F, 1),
+    (0xC541, 1),
+    (0xC545, 1),
+    (0xC547, 1),
+    (0xC54D, 1), // Lightspeed (PRO X SUPERLIGHT 2), confirmed in S1
+];
+
+fn receiver_slots(pid: u16) -> Option<u8> {
+    RECEIVERS.iter().find(|(p, _)| *p == pid).map(|(_, s)| *s)
+}
+
+/// Battery features in the order we try them.
+const BATTERY_ORDER: [u16; 3] = [
+    feature::UNIFIED_BATTERY,
+    feature::BATTERY_STATUS,
+    feature::BATTERY_VOLTAGE,
+];
+
+/// The HID++ driver.
+#[derive(Debug)]
+pub struct HidppDriver;
+
+pub static HIDPP: HidppDriver = HidppDriver;
+
+impl Driver for HidppDriver {
+    fn name(&self) -> &'static str {
+        "logitech-hidpp"
+    }
+
+    fn matches(&self, info: &HidInfo) -> bool {
+        info.is(VID, 0xFF00, 0x0002)
+    }
+
+    fn open(
+        &self,
+        transport: Box<dyn Transport>,
+        siblings: &mut Siblings<'_>,
+    ) -> Result<Box<dyn Endpoint>> {
+        let short = siblings(0xFF00, 0x0001);
+        Ok(Box::new(HidppEndpoint::open(transport, short)?))
+    }
+}
+
+/// One device behind the interface.
+pub struct HidppDevice {
+    client: Rc<Client>,
+    index: u8,
+    info: DeviceInfo,
+    connection: Connection,
+    protocol: (u8, u8),
+    /// Feature id → index, discovered once per connection.
+    features: Vec<(u16, u8)>,
+    battery: Option<(u16, u8)>,
+}
+
+impl std::fmt::Debug for HidppDevice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HidppDevice")
+            .field("index", &self.index)
+            .field("info", &self.info)
+            .field("connection", &self.connection)
+            .field("features", &self.features)
+            .finish_non_exhaustive()
+    }
+}
+
+impl HidppDevice {
+    pub fn index(&self) -> u8 {
+        self.index
+    }
+
+    /// HID++ protocol version reported by ping.
+    pub fn protocol(&self) -> (u8, u8) {
+        self.protocol
+    }
+
+    /// Index of a feature, if the device has it.
+    pub fn feature_index(&self, id: u16) -> Option<u8> {
+        self.features
+            .iter()
+            .find(|(f, _)| *f == id)
+            .map(|(_, i)| *i)
+    }
+
+    fn placeholder(client: Rc<Client>, index: u8, key: DeviceKey, hid: &HidInfo) -> Self {
+        Self {
+            client,
+            index,
+            info: DeviceInfo {
+                key,
+                name: "Logitech wireless device".into(),
+                vendor: "Logitech",
+                kind: DeviceKind::Other,
+                vid: hid.vid,
+                pid: hid.pid,
+                support: Support::Untested,
+            },
+            connection: Connection::Asleep,
+            protocol: (0, 0),
+            features: Vec::new(),
+            battery: None,
+        }
+    }
+
+    /// Pings and discovers name, type and battery feature.
+    fn discover(client: Rc<Client>, index: u8, key: DeviceKey, hid: &HidInfo) -> Result<Self> {
+        let protocol = root::parse_ping(&client.request(
+            index,
+            root::ROOT_INDEX,
+            root::FN_PING,
+            &root::ping_params(),
+        )?)?;
+        let mut dev = Self::placeholder(Rc::clone(&client), index, key, hid);
+        dev.connection = Connection::Connected;
+        dev.protocol = protocol;
+        if protocol.0 < 2 {
+            // HID++ 1.0 device: no feature table. Monitoring comes later.
+            dev.info.name = "Logitech HID++ 1.0 device".into();
+            return Ok(dev);
+        }
+
+        if let Some(name_idx) = dev.lookup(feature::DEVICE_NAME)? {
+            let total =
+                root::parse_name_len(&client.request(index, name_idx, root::NAME_FN_LEN, &[])?)?;
+            let mut name = Vec::with_capacity(total);
+            while name.len() < total {
+                let offset = u8::try_from(name.len()).unwrap_or(u8::MAX);
+                let chunk = client.request(index, name_idx, root::NAME_FN_CHUNK, &[offset])?;
+                let before = name.len();
+                root::push_name_chunk(&mut name, total, &chunk);
+                if name.len() == before {
+                    break;
+                }
+            }
+            let name = root::finish_name(&name);
+            if !name.is_empty() {
+                dev.info.name = name;
+            }
+            if let Ok(p) = client.request(index, name_idx, root::NAME_FN_TYPE, &[]) {
+                dev.info.kind = root::parse_device_type(&p)?;
+            }
+        }
+
+        for id in BATTERY_ORDER {
+            if let Some(idx) = dev.lookup(id)? {
+                dev.battery = Some((id, idx));
+                break;
+            }
+        }
+        Ok(dev)
+    }
+
+    /// IRoot getFeature, cached.
+    fn lookup(&mut self, id: u16) -> Result<Option<u8>> {
+        if let Some(i) = self.feature_index(id) {
+            return Ok(Some(i));
+        }
+        let p = self.client.request(
+            self.index,
+            root::ROOT_INDEX,
+            root::FN_GET_FEATURE,
+            &root::get_feature_params(id),
+        )?;
+        let found = root::parse_get_feature(&p)?.map(|f| f.index);
+        if let Some(i) = found {
+            self.features.push((id, i));
+        }
+        Ok(found)
+    }
+
+    fn parse_battery(id: u16, params: &[u8]) -> Result<Reading> {
+        match id {
+            feature::UNIFIED_BATTERY => battery::parse_unified(params),
+            feature::BATTERY_STATUS => battery::parse_status(params),
+            _ => battery::parse_voltage(params),
+        }
+    }
+}
+
+impl Battery for HidppDevice {
+    fn read(&mut self) -> Result<Reading> {
+        let (id, idx) = self.battery.ok_or(Error::Unsupported)?;
+        let function = match id {
+            feature::UNIFIED_BATTERY => battery::UNIFIED_FN_STATUS,
+            feature::BATTERY_STATUS => battery::STATUS_FN_LEVEL,
+            _ => battery::VOLTAGE_FN_GET,
+        };
+        match self.client.request(self.index, idx, function, &[]) {
+            Ok(p) => {
+                self.connection = Connection::Connected;
+                Self::parse_battery(id, &p)
+            }
+            Err(Error::Asleep) => {
+                self.connection = Connection::Asleep;
+                Err(Error::Asleep)
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+
+impl Device for HidppDevice {
+    fn info(&self) -> &DeviceInfo {
+        &self.info
+    }
+
+    fn connection(&self) -> Connection {
+        self.connection
+    }
+
+    fn battery(&mut self) -> Option<&mut dyn Battery> {
+        if self.battery.is_some() {
+            Some(self)
+        } else {
+            None
+        }
+    }
+}
+
+/// A receiver or a wired device.
+pub struct HidppEndpoint {
+    hid: HidInfo,
+    client: Rc<Client>,
+    devices: Vec<HidppDevice>,
+}
+
+impl std::fmt::Debug for HidppEndpoint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HidppEndpoint")
+            .field("hid", &self.hid)
+            .field("devices", &self.devices)
+            .finish_non_exhaustive()
+    }
+}
+
+impl HidppEndpoint {
+    /// Opens the long-report interface, plus the short-report sibling if available.
+    pub fn open(transport: Box<dyn Transport>, short: Option<Box<dyn Transport>>) -> Result<Self> {
+        let client = Rc::new(Client::new(transport, short));
+        let hid = client.info();
+        let mut ep = Self {
+            hid,
+            client,
+            devices: Vec::new(),
+        };
+        match receiver_slots(ep.hid.pid) {
+            Some(slots) => {
+                for index in 1..=slots {
+                    match ep.discover(index) {
+                        Ok(d) => ep.devices.push(d),
+                        // A single-slot receiver always has its one device;
+                        // show it as asleep until it answers.
+                        Err(Error::Asleep | Error::Timeout) if slots == 1 => {
+                            let key = ep.key(index);
+                            ep.devices.push(HidppDevice::placeholder(
+                                Rc::clone(&ep.client),
+                                index,
+                                key,
+                                &ep.hid,
+                            ));
+                        }
+                        // Multi-slot: empty or sleeping slots are skipped for now.
+                        Err(Error::Asleep | Error::Timeout | Error::Device { .. }) => {}
+                        Err(e) => return Err(e),
+                    }
+                }
+            }
+            None => ep.devices.push(ep.discover(hidpp::DEVICE_DIRECT)?),
+        }
+        Ok(ep)
+    }
+
+    /// True when the short-report sibling collection is open too.
+    pub fn listens_short(&self) -> bool {
+        self.client.has_short()
+    }
+
+    pub fn hidpp_devices(&self) -> &[HidppDevice] {
+        &self.devices
+    }
+
+    fn key(&self, index: u8) -> DeviceKey {
+        let base = self.hid.serial.clone().unwrap_or_else(|| "hid".into());
+        DeviceKey::from_parts(self.hid.vid, self.hid.pid, &format!("{base}.{index}"))
+    }
+
+    fn discover(&self, index: u8) -> Result<HidppDevice> {
+        HidppDevice::discover(Rc::clone(&self.client), index, self.key(index), &self.hid)
+    }
+
+    fn handle(&mut self, report: &[u8], events: &mut Vec<DeviceEvent>) {
+        if let Some(notice) = root::parse_connection(report) {
+            let Some(pos) = self.devices.iter().position(|d| d.index == notice.device) else {
+                if notice.linked
+                    && let Ok(d) = self.discover(notice.device)
+                {
+                    self.devices.push(d);
+                    events.push(DeviceEvent::DevicesChanged);
+                }
+                return;
+            };
+            if !notice.linked {
+                self.devices[pos].connection = Connection::Asleep;
+                events.push(DeviceEvent::Connection {
+                    key: self.devices[pos].info.key.clone(),
+                    state: Connection::Asleep,
+                });
+                return;
+            }
+            // Linked again: rediscover (cheap, and the device may have changed).
+            if let Ok(d) = self.discover(notice.device) {
+                let key = d.info.key.clone();
+                self.devices[pos] = d;
+                events.push(DeviceEvent::DevicesChanged);
+                events.push(DeviceEvent::Connection {
+                    key,
+                    state: Connection::Connected,
+                });
+            }
+            return;
+        }
+
+        let Ok(Frame::Message(m)) = hidpp::decode(report) else {
+            return;
+        };
+        if !m.is_notification() || m.function != 0 {
+            return;
+        }
+        let Some(dev) = self.devices.iter_mut().find(|d| d.index == m.device) else {
+            return;
+        };
+        if let Some((id, idx)) = dev.battery
+            && idx == m.feature
+            && let Ok(reading) = HidppDevice::parse_battery(id, m.params())
+        {
+            dev.connection = Connection::Connected;
+            events.push(DeviceEvent::Battery {
+                key: dev.info.key.clone(),
+                reading,
+            });
+        }
+    }
+}
+
+impl Endpoint for HidppEndpoint {
+    fn info(&self) -> &HidInfo {
+        &self.hid
+    }
+
+    fn devices(&mut self) -> Vec<&mut dyn Device> {
+        self.devices
+            .iter_mut()
+            .map(|d| d as &mut dyn Device)
+            .collect()
+    }
+
+    fn on_input(&mut self, report: &[u8]) -> Vec<DeviceEvent> {
+        let mut events = Vec::new();
+        self.handle(report, &mut events);
+        events
+    }
+
+    fn pending(&mut self) -> Vec<DeviceEvent> {
+        let mut events = Vec::new();
+        for report in self.client.take_stash() {
+            self.handle(&report, &mut events);
+        }
+        events
+    }
+}
+
+#[cfg(test)]
+mod tests;

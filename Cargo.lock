@@ -124,6 +124,7 @@ version = "0.0.1"
 dependencies = [
  "ctrlc",
  "op-core",
+ "op-devices",
  "op-hid",
 ]
 
@@ -134,6 +135,11 @@ version = "0.0.1"
 [[package]]
 name = "op-devices"
 version = "0.0.1"
+dependencies = [
+ "op-core",
+ "op-hid",
+ "op-protocols",
+]
 
 [[package]]
 name = "op-engine"
@@ -151,6 +157,9 @@ dependencies = [
 [[package]]
 name = "op-protocols"
 version = "0.0.1"
+dependencies = [
+ "op-core",
+]
 
 [[package]]
 name = "pkg-config"

@@ -22,7 +22,11 @@ cargo clippy --all-targets -- -D warnings
 cargo run -p op-cli -- probe          # Logitech/HyperX HID interfaces
 cargo run -p op-cli -- probe --all    # every HID interface, with row numbers
 cargo run -p op-cli -- sniff "#15"    # hex-dump input reports from row 15 until Ctrl+C
+cargo run -p op-cli -- desc "#15"     # report ids, directions and lengths of row 15
+cargo run -p op-cli -- read           # every supported device: battery, charging, link
 ```
+
+Set `OP_TRACE=1` to print every frame the drivers send and receive. That's useful for debugging and for capturing test fixtures.
 
 `op probe` shows VID, PID, usage page:usage, input/output report lengths (including the report id), USB interface, product, serial and path. Use it together with `op sniff` to capture bytes while a vendor app changes a setting.
 

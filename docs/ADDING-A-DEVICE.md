@@ -13,8 +13,8 @@ For example, a new Logitech Lightspeed receiver or a HID++ mouse that isn't list
 ## B. A sibling device with different bytes
 For example, another HyperX headset.
 
-1. Run `op probe` to find the vendor interface.
-2. Run `op sniff <path>` while the vendor app changes each setting, one at a time. Note the request and reply bytes.
+1. Run `op probe` to find the vendor interface. Then run `op desc "#<row>"` to see which report ids it accepts and sends. A request whose first byte isn't a declared output id fails with Windows error 87.
+2. Run `op sniff <path>` while the vendor app changes each setting, one at a time. Note the request and reply bytes. Use `OP_TRACE=1 op read` to record our own traffic as a fixture.
 3. Add a `const HyperxSpec { … }` with the battery, charging and link queries and a `settings` list.
 4. Put the captured frames in `tests/fixtures/<device>/` and add parser tests.
 5. Document the bytes in `docs/protocols/<vendor>.md`.

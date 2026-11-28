@@ -1,4 +1,4 @@
-use crate::{Battery, DeviceInfo, Dpi, Settings};
+use crate::{Battery, Connection, DeviceInfo, Dpi, Settings};
 
 /// One logical device: a set of capabilities found at runtime.
 ///
@@ -10,6 +10,11 @@ use crate::{Battery, DeviceInfo, Dpi, Settings};
 /// traits land (milestone 9).
 pub trait Device {
     fn info(&self) -> &DeviceInfo;
+
+    /// Link state. Drivers that can tell asleep or off from connected override this.
+    fn connection(&self) -> Connection {
+        Connection::Connected
+    }
 
     fn battery(&mut self) -> Option<&mut dyn Battery> {
         None
@@ -64,6 +69,7 @@ mod tests {
             },
             battery: FixedBattery(42),
         };
+        assert_eq!(d.connection(), Connection::Connected);
         assert!(d.dpi().is_none());
         assert!(d.settings().is_none());
         assert_eq!(d.battery().map(|b| b.read().unwrap().percent), Some(42));

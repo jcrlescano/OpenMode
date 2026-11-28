@@ -2,6 +2,8 @@
 //!
 //! - `op probe [--all]` lists HID interfaces.
 //! - `op sniff <path | #row>` hex-dumps input reports until Ctrl+C.
+//! - `op desc <path | #row>` lists the report ids and lengths an interface declares.
+//! - `op read` prints every supported device with its battery and state.
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -18,6 +20,10 @@ USAGE:
                               --all also shows system mice/keyboards etc.)
     op sniff <path | #N>      Hex-dump input reports from one interface until Ctrl+C.
                               #N is the row number printed by `op probe --all`.
+    op read                   Every supported device with battery, charging and
+                              connection state.
+    op desc <path | #N>       Show the report ids, directions and lengths the
+                              interface declares (from its report descriptor).
     op help                   Show this text.
 ";
 
@@ -35,6 +41,11 @@ fn main() -> ExitCode {
         Some("sniff") => match args.get(1) {
             Some(target) => sniff(target),
             None => Err("sniff needs a path or #row (see `op probe --all`)".into()),
+        },
+        Some("read") => read(),
+        Some("desc") => match args.get(1) {
+            Some(target) => desc(target),
+            None => Err("desc needs a path or #row (see `op probe`)".into()),
         },
         None | Some("help" | "-h" | "--help") => {
             print!("{USAGE}");
@@ -129,6 +140,149 @@ fn resolve(target: &str, list: &[HidInfo]) -> Result<HidInfo, String> {
         .find(|i| i.path.eq_ignore_ascii_case(target))
         .cloned()
         .ok_or_else(|| format!("no HID interface with path `{target}`"))
+}
+
+fn read() -> Result<(), String> {
+    use op_core::{DeviceKind, Error, Support};
+    use op_devices::{charge_word, connection_word, driver_for, find_sibling};
+
+    let mut hid = HidBackend::new().map_err(|e| e.to_string())?;
+    let list = hid.enumerate().map_err(|e| e.to_string())?;
+    let hid = hid;
+
+    println!(
+        "{:<30} {:<8} {:<10} {:>5}  {:<15} {:<14} {:<9} KEY",
+        "DEVICE", "KIND", "LINK", "BATT", "CHARGING", "SOURCE", "SUPPORT"
+    );
+    let mut count = 0;
+    for info in &list {
+        let Some(driver) = driver_for(info) else {
+            continue;
+        };
+        let t = match hid.open(info) {
+            Ok(t) => t,
+            Err(e) => {
+                println!(
+                    "{:04X}:{:04X} ({}): open failed: {e}",
+                    info.vid,
+                    info.pid,
+                    driver.name()
+                );
+                continue;
+            }
+        };
+        let mut siblings = |page: u16, usage: u16| -> Option<Box<dyn Transport>> {
+            let s = find_sibling(&list, info, page, usage)?;
+            hid.open(s).ok().map(|t| Box::new(t) as Box<dyn Transport>)
+        };
+        let started = Instant::now();
+        let mut ep = match driver.open(Box::new(t), &mut siblings) {
+            Ok(ep) => ep,
+            Err(e) => {
+                println!("{:04X}:{:04X} ({}): {e}", info.vid, info.pid, driver.name());
+                continue;
+            }
+        };
+        for d in ep.devices() {
+            count += 1;
+            let info = d.info().clone();
+            // Without a battery query we cannot tell whether the device is on.
+            let link = if d.battery().is_some() {
+                connection_word(d.connection())
+            } else {
+                "unknown"
+            };
+            let (batt, charge, source) = match d.battery().map(|b| b.read()) {
+                Some(Ok(r)) => (
+                    format!("{}{}%", if r.approximate { "~" } else { "" }, r.percent),
+                    charge_word(r.charge).to_owned(),
+                    r.source.to_owned(),
+                ),
+                Some(Err(Error::Asleep)) => ("-".into(), "-".into(), "asleep/off".into()),
+                Some(Err(e)) => ("?".into(), "-".into(), format!("error: {e}")),
+                None => ("-".into(), "-".into(), "not supported yet".into()),
+            };
+            let kind = match info.kind {
+                DeviceKind::Mouse => "mouse",
+                DeviceKind::Keyboard => "keyboard",
+                DeviceKind::Headset => "headset",
+                DeviceKind::Receiver => "receiver",
+                _ => "other",
+            };
+            let support = match info.support {
+                Support::Verified => "verified",
+                Support::Untested => "untested",
+                Support::ReadOnly => "read-only",
+            };
+            println!(
+                "{:<30} {:<8} {:<10} {:>5}  {:<15} {:<14} {:<9} {}",
+                truncate(&info.name, 30),
+                kind,
+                if link == "unknown" {
+                    link
+                } else {
+                    connection_word(d.connection())
+                },
+                batt,
+                charge,
+                source,
+                support,
+                info.key
+            );
+        }
+        let _ = ep.pending();
+        eprintln!(
+            "    ({} on {:04X}:{:04X} {:04X}:{:04X}, {} ms)",
+            driver.name(),
+            info.vid,
+            info.pid,
+            info.usage_page,
+            info.usage,
+            started.elapsed().as_millis()
+        );
+    }
+    if count == 0 {
+        println!("(no supported devices found; `op probe` lists what is plugged in)");
+    }
+    Ok(())
+}
+
+fn desc(target: &str) -> Result<(), String> {
+    use op_hid::descriptor::{ReportKind, reports};
+
+    let mut hid = HidBackend::new().map_err(|e| e.to_string())?;
+    let list = hid.enumerate().map_err(|e| e.to_string())?;
+    let info = resolve(target, &list)?;
+    let dev = hid.open(&info).map_err(|e| format!("open failed: {e}"))?;
+    let raw = dev.report_descriptor().map_err(|e| e.to_string())?;
+
+    println!(
+        "{:04X}:{:04X} page {:04X} usage {:04X} ({}), caps in={} out={}",
+        info.vid,
+        info.pid,
+        info.usage_page,
+        info.usage,
+        info.product.as_deref().unwrap_or("?"),
+        info.in_len,
+        info.out_len
+    );
+    println!("descriptor ({} bytes): {}\n", raw.len(), hex(&raw));
+    println!("{:<8} {:>4} {:>8}  PAGE", "KIND", "ID", "BYTES");
+    for r in reports(&raw) {
+        let kind = match r.kind {
+            ReportKind::Input => "input",
+            ReportKind::Output => "output",
+            ReportKind::Feature => "feature",
+        };
+        // Bytes on the wire include the report-id byte (or a 0x00 placeholder).
+        println!(
+            "{kind:<8} 0x{:02X} {:>8}  {:04X}",
+            r.id,
+            r.len + 1,
+            r.usage_page
+        );
+    }
+    Ok(())
 }
 
 fn sniff(target: &str) -> Result<(), String> {

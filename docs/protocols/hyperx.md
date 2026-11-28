@@ -31,11 +31,19 @@ pub struct HyperxSpec {
 | `01C0:0001` | 64/64 | unknown |
 | `000B:0005`, `000C:0001` | 2/2, 2/0 | telephony / consumer (mute, volume) |
 
-- **Expected** bytes, from the Cloud III Wireless (`05B7`/`06B7`). Not confirmed on `06BE` yet:
-  - Battery: send `[0x66, 0x89]`. The reply is `66 89|0D …`, with the percent at byte 4.
-  - Charging: send `[0x66, 0x8A]`. The reply is `66 8A|0C …`, with the state at byte 2.
-- Confirm with `cargo run -p s1-hid-access -- --cloud3` (spike S1). Then capture the settings with `op sniff "#<row of FF13:0001>"` while NGENUITY changes each one: sidetone, mic monitoring, auto-off, voice prompts.
-- Push: check whether the dongle sends battery updates unprompted. Run `op sniff` on `FF13:0001` for a few minutes.
+- **Report ids, from the descriptors (confirmed 2026-11-28 with `op desc`, fixture `tests/fixtures/hyperx/cloud-iii-s-06be-descriptors.txt`):**
+
+| Collection | Output report | Input report | Bytes on the wire |
+|---|---|---|---|
+| `FF13:0001` | `0x06` | `0x07` | 62 |
+| `FFC0:0202` | `0x09` | `0x09` | 32 |
+| `01C0:0001` | `0x0C`, `0x0D` | `0x0C`, `0x0D` | 64 |
+| `170F:0202` | `0x1F` | `0x1F` | 8 |
+
+- **The Cloud III commands don't apply.** Writing `66 89` to `FF13:0001` fails with Windows error 87 ("parameter is incorrect"), because `0x66` isn't an output report id here. The Cloud III S uses a different command set. Its battery query is probably `06 …` on `FF13`, but that is unconfirmed.
+- **Nothing is pushed while idle:** a 60 s `op sniff` on all four vendor collections (NGENUITY running, its window closed) saw no input reports.
+- **Next step, a capture:** open NGENUITY's headset page, which makes it poll the battery, while `op sniff` runs on `FF13:0001` and `FFC0:0202`. The replies show the command layout. Then toggle each setting (sidetone, mic monitoring, auto-off, voice prompts) and note the reports.
+- **Until then** the driver lists the headset with **no battery capability** (`op read` shows "not supported yet"). No guessed bytes are sent to it.
 
 ## Cloud Alpha Wireless (later sibling)
 - VID `0x03F0`, PID `0x098D`, usage page `0xFF43`, usage `0x0202`, reports ≥ 31 bytes.

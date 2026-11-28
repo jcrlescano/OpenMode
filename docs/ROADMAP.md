@@ -8,7 +8,7 @@ Each milestone ends with something you can run, plus a short list of **done when
 |---|---|---|---|
 | 0 | Spikes | 1 week | ◐ |
 | 1 | Foundations + `op probe` | 1 week | ☑ |
-| 2 | Monitoring: Logitech + HyperX | 2 weeks | ☐ |
+| 2 | Monitoring: Logitech + HyperX | 2 weeks | ◐ |
 | 3 | Engine | 2 weeks | ☐ |
 | 4 | Tray app (**first usable build, v0.1**) | 2 weeks | ☐ |
 | 5 | Control: Logitech DPI and polling rate | 2 weeks | ☐ |
@@ -55,24 +55,33 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 ## M2: Monitoring for your two devices
 
-- [ ] `op-protocols::hidpp`:
+- [x] `op-protocols::hidpp`:
   - frame encode/decode and error decode
   - IRoot getFeature, IFeatureSet, DeviceName
   - battery parsers for 0x1000, 0x1001 and 0x1004
-- [ ] `op-devices::logitech`:
+- [x] `op-devices::logitech`:
   - receiver endpoint with a slot scan
   - a feature-index cache
   - a battery capability that tries 0x1004 → 0x1000 → 0x1001
   - asleep (error 0x09) mapped to a connection state, not an error
   - push events through `on_input`
-- [ ] `op-protocols::hyperx` + `op-devices::hyperx`: a `HyperxSpec` for the **Cloud III S Wireless** (`03F0:06BE`, `FF13:0001`) with battery, charging and link (DECISIONS #9).
-- [ ] `op read` prints every device with its battery, state and source.
-- [ ] Fixtures: real captured frames in `tests/fixtures/logitech/` and `tests/fixtures/hyperx/`.
+- [ ] `op-protocols::hyperx` + `op-devices::hyperx`: a `HyperxSpec` for the **Cloud III S Wireless** (`03F0:06BE`, `FF13:0001`) with battery, charging and link (DECISIONS #9). *(Spec model, driver and report ids done; the battery and charging bytes wait for an NGENUITY capture, see protocols/hyperx.md.)*
+- [x] `op read` prints every device with its battery, state and source.
+- [x] Fixtures: real captured frames in `tests/fixtures/logitech/` and `tests/fixtures/hyperx/`. (SUPERLIGHT 2 discovery + battery, Cloud III S descriptors; the HyperX battery frames come with the capture.)
 
 **Done when:**
 - `op read` shows both devices with the right percentage (compare against G HUB / NGENUITY).
 - Turning the mouse off shows "asleep", not an error.
 - The parsers have 100% branch coverage on the fixtures.
+
+**Status (2026-11-28):** in progress.
+- `op read` shows `PRO X 2 · mouse · connected · 49% · discharging · hidpp 0x1004`. It finds the device in ~75 ms and replays from the captured fixture.
+- The HID++ endpoint also listens on the receiver's short collection (`FF00:0001`). On Windows, that's where the "device unreachable" errors and the `0x41` connection notices arrive.
+- Still open:
+  1. The Cloud III S battery bytes, from an NGENUITY capture.
+  2. Checking "asleep" with the mouse switched off. The behaviour is covered by tests but hasn't been seen on hardware.
+  3. Comparing the percentages against G HUB and NGENUITY.
+  4. Branch coverage isn't measured yet.
 
 ## M3: Engine
 

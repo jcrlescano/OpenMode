@@ -69,6 +69,24 @@ What this means for the plan:
 - **The mouse page drops the Lighting panel** because the capability is `None`. No UI code is needed for that.
 - **Version-dependent values** (max DPI, 8 kHz) come from the device's own range queries at runtime. Nothing is hard-coded.
 
+## Windows: two collections per receiver
+- On Windows a receiver's short (`0x10`) and long (`0x11`) reports are **separate HID collections**: `FF00:0001` (7 bytes) and `FF00:0002` (20 bytes). A report only arrives on the collection that declares its id.
+- We send every request as a long report on `FF00:0002`. HID++ 2.0 replies and errors (`0xFF`) come back there too.
+- The receiver's own HID++ 1.0 traffic is short, so it arrives only on `FF00:0001`:
+  - the "device unreachable" error for a sleeping mouse (`10 01 8F …`),
+  - the `0x41` connection notices.
+- So the driver opens **both** collections (`Driver::open` gets a sibling opener) and listens on both while it waits for a reply.
+
+## Captured on the SUPERLIGHT 2 (2026-11-28)
+Fixture: `tests/fixtures/logitech/superlight2-c54d-read.txt`. Capture it again with `OP_TRACE=1 op read`.
+
+| Item | Value |
+|---|---|
+| Ping | HID++ 4.2 on device index `0x01` |
+| 0x0005 DeviceName | index `0x03`, name length 7, `PRO X 2`, type `3` (mouse) |
+| 0x1004 UnifiedBattery | index `0x06`, version 5. Status `31 04 00 00` = 49%, "good", discharging |
+| 0x2202 / 0x8061 / 0x8100 | index `0x09` / `0x0C` / `0x0D` (S3) |
+
 ## Battery parsing
 - 0x1004, charging byte: 0 = discharging, 1 = charging, 2 = charging slowly, 3 = full.
   - If percent is 0, fall back to `level_flags`: 1/2/4/8 → ~5/15/60/100% (approximate).

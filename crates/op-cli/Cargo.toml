@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 op-core.workspace = true
 op-hid.workspace = true
+op-devices.workspace = true
 ctrlc.workspace = true
 
 [lints]

@@ -13,6 +13,8 @@ publish = false
 [workspace.dependencies]
 op-core = { path = "crates/op-core" }
 op-hid = { path = "crates/op-hid" }
+op-protocols = { path = "crates/op-protocols" }
+op-devices = { path = "crates/op-devices" }
 hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
 windows-sys = "0.61"
 ctrlc = "3.5"

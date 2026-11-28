@@ -127,3 +127,13 @@ impl Transport for HidTransport {
         self.dev.read_timeout(buf, ms).map_err(io)
     }
 }
+
+impl HidTransport {
+    /// The interface's HID report descriptor (reconstructed by the OS backend).
+    pub fn report_descriptor(&self) -> Result<Vec<u8>> {
+        let mut buf = vec![0u8; 4096];
+        let n = self.dev.get_report_descriptor(&mut buf).map_err(io)?;
+        buf.truncate(n);
+        Ok(buf)
+    }
+}
