@@ -1,0 +1,8 @@
+# gpui 0.2.2 depends on stacksafe 0.1 -> stacksafe-macro 0.1 -> proc-macro-error2
+# 2.0.1 (its latest release), which trips a future-incompatibility lint. We can't
+# update it from here (stacksafe 1.x needs a newer gpui), so don't print the
+# report on every build. Remove this once gpui moves to stacksafe 1.x; check with
+# `cargo report future-incompatibilities`. Our own code is unaffected: clippy
+# still runs with -D warnings.
+[future-incompat-report]
+frequency = "never"

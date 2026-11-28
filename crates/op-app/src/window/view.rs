@@ -110,6 +110,25 @@ impl Root {
                 if !still_there {
                     self.selected = self.devices.first().map(|d| d.key.clone());
                 }
+                // Debug builds only: `OP_WINDOW_PREVIEW=confirm` shows the
+                // confirmation banner at once, to check layouts without a write.
+                if cfg!(debug_assertions)
+                    && self.pending.is_none()
+                    && std::env::var("OP_WINDOW_PREVIEW").is_ok_and(|v| v == "confirm")
+                    && let Some(d) = self.device()
+                {
+                    self.pending = Some(Pending {
+                        device: d.key.clone(),
+                        tag: "preview".into(),
+                        req: Request::Refresh,
+                        title: "Change an untested device?".into(),
+                        body: format!(
+                            "{} hasn't been verified with open-peripherals yet. Each change is read back from the device afterwards, so the page always shows what the device really has.",
+                            d.name
+                        ),
+                        action: "Apply".into(),
+                    });
+                }
             }
             Msg::Lost(m) => self.lost = Some(m),
             Msg::Done { tag, reply } => {
@@ -361,6 +380,7 @@ impl Root {
         }
         div()
             .w(px(272.))
+            .flex_none()
             .h_full()
             .flex()
             .flex_col()
@@ -409,6 +429,9 @@ impl Root {
                     .flex_col()
                     .gap(px(4.))
                     .flex_1()
+                    // Flex items don't shrink below their content by default;
+                    // without this the body never wraps and the page widens.
+                    .min_w(px(0.))
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
@@ -417,7 +440,7 @@ impl Root {
                     )
                     .child(div().text_color(c(self.t.ink)).child(s(body))),
             )
-            .child(div().flex().gap(px(8.)).children(actions))
+            .child(div().flex().flex_none().gap(px(8.)).children(actions))
             .into_any_element()
     }
 
@@ -657,10 +680,12 @@ impl Root {
             .py(px(6.))
             .child(
                 div()
+                    .flex_1()
+                    .min_w(px(0.))
                     .font_weight(FontWeight::MEDIUM)
                     .child(s(st.label.clone())),
             )
-            .child(control)
+            .child(div().flex_none().child(control))
             .into_any_element()
     }
 
@@ -888,6 +913,7 @@ impl Render for Root {
                 div()
                     .id("main")
                     .flex_1()
+                    .min_w(px(0.))
                     .h_full()
                     .overflow_y_scroll()
                     .p(px(24.))

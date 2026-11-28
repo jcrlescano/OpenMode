@@ -61,7 +61,7 @@ Set `OP_TRACE=1` to print every frame the drivers send and receive. That's usefu
 | `crates/op-devices` | Drivers mapping protocol features to capabilities |
 | `crates/op-engine` | Worker thread owning all device I/O |
 | `crates/op-cli` | `op` developer CLI |
-| `crates/op-app` | Tray + control window (stub) |
+| `crates/op-app` | Tray, flyout, taskbar indicator, control window (`--window`) |
 | `spikes/` | Throwaway milestone-0 experiments, outside the workspace |
 | `docs/` | Plan, architecture, roadmap, decisions, protocol notes, designs |
 
