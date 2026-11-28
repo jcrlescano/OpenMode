@@ -178,10 +178,8 @@ fn experiment(
 ) -> Result<(), HidppError> {
     println!("\nRate check: press Enter, then move the mouse in fast circles for 3 seconds.");
     prompt();
-    println!(
-        "   measured before any change: ~{} Hz",
-        ratemeter::measure(3.0)
-    );
+    let m = ratemeter::measure("vid_046d&pid_c54d", 3.0);
+    println!("   measured before any change: ~{} Hz ({} reports in 3 s)", m.peak_hz, m.total);
 
     if mode != MODE_HOST {
         println!("\n-- setOnboardMode(host)");
@@ -228,10 +226,8 @@ fn experiment(
                 "Rate check again: press Enter, then move the mouse in fast circles for 3 seconds."
             );
             prompt();
-            println!(
-                "   measured after setReportRate: ~{} Hz",
-                ratemeter::measure(3.0)
-            );
+            let m = ratemeter::measure("vid_046d&pid_c54d", 3.0);
+            println!("   measured after setReportRate: ~{} Hz ({} reports in 3 s)", m.peak_hz, m.total);
             println!("Press Enter to restore.");
             prompt();
         }
