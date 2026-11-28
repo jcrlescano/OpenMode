@@ -4,7 +4,8 @@
 use std::time::{Duration, Instant};
 
 use op_core::{
-    Battery, Connection, Device, DeviceInfo, DeviceKey, DeviceKind, Error, Reading, Result, Support,
+    Battery, ChargeState, Connection, Device, DeviceInfo, DeviceKey, DeviceKind, Error, Reading,
+    Result, Support,
 };
 use op_hid::{HidInfo, Transport};
 use op_protocols::hyperx::{self, HyperxSpec, Query};
@@ -44,7 +45,7 @@ pub struct HyperxDevice {
     t: Box<dyn Transport>,
     info: DeviceInfo,
     connection: Connection,
-    last_charging: Option<u8>,
+    last_charge: Option<ChargeState>,
 }
 
 impl std::fmt::Debug for HyperxDevice {
@@ -79,7 +80,7 @@ impl HyperxDevice {
             t,
             info,
             connection: Connection::Connected,
-            last_charging: None,
+            last_charge: None,
         }
     }
 
@@ -87,8 +88,8 @@ impl HyperxDevice {
         self.spec
     }
 
-    /// Sends `q` and waits for its reply value.
-    fn query(&mut self, q: &Query) -> Result<u8> {
+    /// Sends `q` and waits for its reply. Returns the value byte and the whole report.
+    fn query(&mut self, q: &Query) -> Result<(u8, Vec<u8>)> {
         let out = hyperx::padded(self.spec, q.request);
         if crate::trace_enabled() {
             eprintln!("-> {}", op_hid::hex(&out));
@@ -110,9 +111,21 @@ impl HyperxDevice {
             if n > 0
                 && let Some(v) = q.value(&buf[..n])
             {
-                return Ok(v);
+                return Ok((v, buf[..n].to_vec()));
             }
         }
+    }
+}
+
+impl HyperxDevice {
+    /// A battery value this spec treats as "no reading" (headset off).
+    fn battery_is_off(&self, v: u8) -> bool {
+        self.spec.battery_max.is_some_and(|max| v > max)
+    }
+
+    fn off(&mut self) -> Result<Reading> {
+        self.connection = Connection::Asleep;
+        Err(Error::Asleep)
     }
 }
 
@@ -121,25 +134,27 @@ impl Battery for HyperxDevice {
         let spec = self.spec;
         let battery = spec.battery.ok_or(Error::Unsupported)?;
         if let Some(link) = spec.link {
-            if self.query(&link)? == 0 {
-                self.connection = Connection::Asleep;
-                return Err(Error::Asleep);
+            let (v, _) = self.query(&link)?;
+            if !spec.link_rule.connected(v) {
+                return self.off();
             }
         }
-        let pct = match self.query(&battery) {
-            Ok(v) => v,
-            Err(Error::Timeout) if spec.link.is_none() => {
-                // No link query: silence most likely means the headset is off.
-                self.connection = Connection::Asleep;
-                return Err(Error::Asleep);
-            }
+        let (pct, report) = match self.query(&battery) {
+            Ok(r) => r,
+            // No link query: silence most likely means the headset is off.
+            Err(Error::Timeout) if spec.link.is_none() => return self.off(),
             Err(e) => return Err(e),
         };
+        if self.battery_is_off(pct) {
+            return self.off();
+        }
         self.connection = Connection::Connected;
         if let Some(c) = spec.charging {
-            self.last_charging = self.query(&c).ok();
+            self.last_charge = self.query(&c).ok().map(|(v, _)| spec.charge_map.state(v));
         }
-        Ok(hyperx::reading(pct, self.last_charging))
+        let mut r = hyperx::reading(pct, self.last_charge);
+        r.millivolts = spec.millivolts(&report);
+        Ok(r)
     }
 }
 
@@ -200,17 +215,17 @@ impl Endpoint for HyperxEndpoint {
     fn on_input(&mut self, report: &[u8]) -> Vec<DeviceEvent> {
         let d = &mut self.device;
         if let Some(c) = d.spec.charging.and_then(|q| q.value(report)) {
-            d.last_charging = Some(c);
+            d.last_charge = Some(d.spec.charge_map.state(c));
         }
         match d.spec.battery.and_then(|q| q.value(report)) {
-            Some(pct) => {
+            Some(pct) if !d.battery_is_off(pct) => {
                 d.connection = Connection::Connected;
                 vec![DeviceEvent::Battery {
                     key: d.info.key.clone(),
-                    reading: hyperx::reading(pct, d.last_charging),
+                    reading: hyperx::reading(pct, d.last_charge),
                 }]
             }
-            None => Vec::new(),
+            _ => Vec::new(),
         }
     }
 }
@@ -282,11 +297,105 @@ mod tests {
         assert_eq!(devs[0].connection(), Connection::Asleep);
     }
 
+    fn c3s_req(cmd: u8) -> Vec<u8> {
+        vec![0x0C, 0x02, 0x03, 0x01, 0x00, cmd]
+    }
+
+    fn c3s_reply(cmd: u8, rest: &[u8]) -> Vec<u8> {
+        let mut v = c3s_req(cmd);
+        v.extend_from_slice(rest);
+        v.resize(64, 0);
+        v
+    }
+
     #[test]
-    fn cloud_iii_s_lists_without_battery() {
-        let mut ep = open(MockTransport::new(hid(0x06BE, 0xFF13, 1)));
+    fn cloud_iii_s_reads_link_battery_voltage_charging() {
+        let m = MockTransport::new(hid(0x06BE, 0x01C0, 1))
+            .exchange(&c3s_req(0x02), &c3s_reply(0x02, &[0x02]))
+            .exchange(&c3s_req(0x06), &c3s_reply(0x06, &[0x47, 0x0F, 0x40]))
+            .exchange(&c3s_req(0x48), &c3s_reply(0x48, &[0x01]));
+        let mut ep = open(m);
         let mut devs = ep.devices();
         assert_eq!(devs[0].info().name, "HyperX Cloud III S Wireless");
-        assert!(devs[0].battery().is_none());
+        let r = devs[0].battery().unwrap().read().unwrap();
+        assert_eq!(
+            (r.percent, r.charge, r.millivolts),
+            (71, ChargeState::Charging, Some(3904))
+        );
+        assert_eq!(devs[0].connection(), Connection::Connected);
+    }
+
+    #[test]
+    fn cloud_iii_s_headset_off() {
+        // Dongle says "not connected" (value 1, connected is 2).
+        let m = MockTransport::new(hid(0x06BE, 0x01C0, 1))
+            .exchange(&c3s_req(0x02), &c3s_reply(0x02, &[0x01]))
+            // Linked, but the battery answer is 0xFF: no reading.
+            .exchange(&c3s_req(0x02), &c3s_reply(0x02, &[0x02]))
+            .exchange(&c3s_req(0x06), &c3s_reply(0x06, &[0xFF]));
+        let mut ep = open(m);
+        let mut devs = ep.devices();
+        assert_eq!(devs[0].battery().unwrap().read(), Err(Error::Asleep));
+        assert_eq!(devs[0].connection(), Connection::Asleep);
+        assert_eq!(devs[0].battery().unwrap().read(), Err(Error::Asleep));
+    }
+
+    #[test]
+    fn cloud_iii_s_pushes() {
+        let mut ep = open(MockTransport::new(hid(0x06BE, 0x01C0, 1)));
+        // Charging push (type 10), then battery push (type 1).
+        assert!(ep.on_input(&[0x0D, 0, 0, 0, 0x0A, 0x01]).is_empty());
+        match &ep.on_input(&[0x0D, 0, 0, 0, 0x01, 0x40])[..] {
+            [DeviceEvent::Battery { reading, .. }] => {
+                assert_eq!(
+                    (reading.percent, reading.charge),
+                    (64, ChargeState::Charging)
+                );
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        // A 0xFF battery push is not a reading.
+        assert!(ep.on_input(&[0x0D, 0, 0, 0, 0x01, 0xFF]).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod fixture_tests {
+    use super::*;
+    use op_hid::MockTransport;
+
+    #[test]
+    fn replays_captured_cloud_iii_s_read() {
+        let text = include_str!("../../../tests/fixtures/hyperx/cloud-iii-s-06be-read.txt");
+        let info = HidInfo {
+            vid: 0x03F0,
+            pid: 0x06BE,
+            usage_page: 0x01C0,
+            usage: 1,
+            ..Default::default()
+        };
+        let mut m = MockTransport::new(info);
+        for line in text.lines() {
+            let Some((dir @ ("->" | "<-"), hex)) = line.split_once(' ') else {
+                continue;
+            };
+            let mut bytes: Vec<u8> = hex
+                .split_whitespace()
+                .map(|b| u8::from_str_radix(b, 16).unwrap())
+                .collect();
+            bytes.resize(64, 0);
+            m = match dir {
+                "->" => m.expect(&bytes),
+                "<-" => m.reply(&bytes),
+                _ => m,
+            };
+        }
+        let mut ep = HYPERX.open(Box::new(m), &mut crate::no_siblings).unwrap();
+        let mut devs = ep.devices();
+        let r = devs[0].battery().unwrap().read().unwrap();
+        assert_eq!(
+            (r.percent, r.charge, r.millivolts),
+            (31, ChargeState::Discharging, Some(3765))
+        );
     }
 }

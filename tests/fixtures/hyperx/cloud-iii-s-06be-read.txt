@@ -1,0 +1,9 @@
+# HyperX Cloud III S Wireless 03F0:06BE on 01C0:0001 (64-byte reports).
+# Captured 2026-11-28 with `OP_TRACE=1 op read`: link (02 = connected), battery (31 %, 0x0EB5 = 3765 mV), charging (0 = not charging).
+# Trailing zero padding is trimmed; '->' = sent by us, '<-' = received.
+-> 0C 02 03 01 00 02
+<- 0C 02 03 01 00 02 02
+-> 0C 02 03 01 00 06
+<- 0C 02 03 01 00 06 1F 0E B5
+-> 0C 02 03 01 00 48
+<- 0C 02 03 01 00 48

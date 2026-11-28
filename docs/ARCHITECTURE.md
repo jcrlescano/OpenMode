@@ -252,5 +252,7 @@ Release profile: `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip =
 | Solaar | HID++ 1.0/2.0 features (most complete reference) | GPL-2.0 |
 | libratbag | HID++ 2.0 onboard profiles, DPI, LEDs | MIT |
 | HeadsetControl | HyperX and other headset commands | GPL-3.0 |
+| LennardKittner/HyperHeadset | HyperX Cloud III S Wireless command set (battery, charging, link, settings) | MIT |
+| GuacamoleGH/HyperX-Battery-Tray | Cloud III S battery query and reply layout | MIT |
 
 Because we only re-implement documented byte layouts, we're free to pick our own license. MIT OR Apache-2.0 is the usual choice in Rust.

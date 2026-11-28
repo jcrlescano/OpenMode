@@ -65,9 +65,9 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
   - a battery capability that tries 0x1004 → 0x1000 → 0x1001
   - asleep (error 0x09) mapped to a connection state, not an error
   - push events through `on_input`
-- [ ] `op-protocols::hyperx` + `op-devices::hyperx`: a `HyperxSpec` for the **Cloud III S Wireless** (`03F0:06BE`, `FF13:0001`) with battery, charging and link (DECISIONS #9). *(Spec model, driver and report ids done; the battery and charging bytes wait for an NGENUITY capture, see protocols/hyperx.md.)*
+- [x] `op-protocols::hyperx` + `op-devices::hyperx`: a `HyperxSpec` for the **Cloud III S Wireless** (`03F0:06BE`, control on `01C0:0001`) with battery, charging and link (DECISIONS #9). Confirmed on hardware.
 - [x] `op read` prints every device with its battery, state and source.
-- [x] Fixtures: real captured frames in `tests/fixtures/logitech/` and `tests/fixtures/hyperx/`. (SUPERLIGHT 2 discovery + battery, Cloud III S descriptors; the HyperX battery frames come with the capture.)
+- [x] Fixtures: real captured frames in `tests/fixtures/logitech/` and `tests/fixtures/hyperx/` (SUPERLIGHT 2 discovery + battery; Cloud III S descriptors + link/battery/charging read).
 
 **Done when:**
 - `op read` shows both devices with the right percentage (compare against G HUB / NGENUITY).
@@ -75,13 +75,14 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 - The parsers have 100% branch coverage on the fixtures.
 
 **Status (2026-11-28):** in progress.
-- `op read` shows `PRO X 2 · mouse · connected · 49% · discharging · hidpp 0x1004`. It finds the device in ~75 ms and replays from the captured fixture.
+- `op read` shows both devices, each found in ~60–75 ms and each replayed from a captured fixture:
+  - `PRO X 2 · mouse · connected · 49% · discharging · hidpp 0x1004`
+  - `HyperX Cloud III S Wireless · headset · connected · 31% · discharging · 3765 mV`
 - The HID++ endpoint also listens on the receiver's short collection (`FF00:0001`). On Windows, that's where the "device unreachable" errors and the `0x41` connection notices arrive.
 - Still open:
-  1. The Cloud III S battery bytes, from an NGENUITY capture.
-  2. Checking "asleep" with the mouse switched off. The behaviour is covered by tests but hasn't been seen on hardware.
-  3. Comparing the percentages against G HUB and NGENUITY.
-  4. Branch coverage isn't measured yet.
+  1. Checking "asleep" with the mouse switched off. The behaviour is covered by tests but hasn't been seen on hardware.
+  2. Comparing the percentages against G HUB and NGENUITY.
+  3. Branch coverage isn't measured yet.
 
 ## M3: Engine
 

@@ -199,7 +199,10 @@ fn read() -> Result<(), String> {
                 Some(Ok(r)) => (
                     format!("{}{}%", if r.approximate { "~" } else { "" }, r.percent),
                     charge_word(r.charge).to_owned(),
-                    r.source.to_owned(),
+                    match r.millivolts {
+                        Some(mv) => format!("{} {mv}mV", r.source),
+                        None => r.source.to_owned(),
+                    },
                 ),
                 Some(Err(Error::Asleep)) => ("-".into(), "-".into(), "asleep/off".into()),
                 Some(Err(e)) => ("?".into(), "-".into(), format!("error: {e}")),

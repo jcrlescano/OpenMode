@@ -1,49 +1,62 @@
 # HyperX headsets
 
-Status: **design notes.**
-- The battery bytes are known from cngksy/wireless-battery.
-- The control commands (sidetone, auto-off, voice prompts, mic) are **not confirmed yet.** Take them from HeadsetControl's source, or capture them with `op sniff` while NGENUITY changes each setting.
+Status:
+- **Cloud III S Wireless:** battery, charging and link are **confirmed on hardware** (2026-11-28).
+- **Settings (M6):** the commands are known from HyperHeadset but **not confirmed yet**.
+- **Other models:** design notes only.
 
 ## Driver model
-Every HyperX headset is one data-driven `HyperxSpec`:
+Every HyperX headset is one data-driven `HyperxSpec` in `op-protocols/src/hyperx.rs`. The driver in `op-devices/src/hyperx.rs` never changes per model.
 
 ```rust
 pub struct HyperxSpec {
     pub name: &'static str,
     pub vid: u16, pub pids: &'static [u16],
     pub usage_page: u16, pub usage: u16, pub report_len: u16,
-    pub prefix: &'static [u8],            // e.g. [0x21, 0xBB]
-    pub battery: Query,                   // cmd + parser
-    pub charging: Option<Query>,
-    pub link: Option<Query>,
-    pub settings: &'static [HyperxSetting],  // SettingDesc + write cmd + optional read cmd
+    pub battery: Option<Query>,           // request + reply shapes (answer and push)
+    pub battery_max: Option<u8>,          // values above this = headset off
+    pub battery_mv_at: Option<usize>,     // big-endian millivolts in the battery reply
+    pub charging: Option<Query>, pub charge_map: ChargeMap,
+    pub link: Option<Query>,     pub link_rule: LinkRule,
+    pub confirmed: bool,
 }
+pub struct Query { pub request: &'static [u8], pub replies: &'static [Reply] }
+pub struct Reply { pub at: &'static [(usize, u8)], pub value_at: usize }  // bytes that must match + value offset
 ```
 
-## Cloud III S Wireless (first target, DECISIONS #9)
-- VID `0x03F0`, PID `0x06BE` (dongle), seen with `op probe` on 2026-11-28. One USB interface (MI_03) with six collections:
+Settings (`HyperxSetting`) get added in M6.
 
-| Page:Usage | In/Out | Use |
-|---|---|---|
-| `FF13:0001` | 62/62 | **vendor control page** (Cloud III family) |
-| `FFC0:0202` | 32/32 | second vendor page, purpose unknown |
-| `170F:0202` | 8/8 | unknown |
-| `01C0:0001` | 64/64 | unknown |
-| `000B:0005`, `000C:0001` | 2/2, 2/0 | telephony / consumer (mute, volume) |
+## Cloud III S Wireless (first target, DECISIONS #9) — monitoring works
+**Sources:** [HyperHeadset](https://github.com/LennardKittner/HyperHeadset) (`src/devices/cloud_iii_s_wireless.rs`) and [HyperX-Battery-Tray](https://github.com/GuacamoleGH/HyperX-Battery-Tray), both MIT. HyperX-Battery-Tray says it took the bytes from a HeadsetControl issue comment. We used the protocol facts only, then confirmed them on our own headset (fixture `tests/fixtures/hyperx/cloud-iii-s-06be-read.txt`).
 
-- **Report ids, from the descriptors (confirmed 2026-11-28 with `op desc`, fixture `tests/fixtures/hyperx/cloud-iii-s-06be-descriptors.txt`):**
+- VID `0x03F0`, PID `0x06BE` (also `0x02CC`). One USB interface (MI_03) with six collections:
 
-| Collection | Output report | Input report | Bytes on the wire |
+| Page:Usage | In/Out | Report ids (from `op desc`) | Use |
 |---|---|---|---|
-| `FF13:0001` | `0x06` | `0x07` | 62 |
-| `FFC0:0202` | `0x09` | `0x09` | 32 |
-| `01C0:0001` | `0x0C`, `0x0D` | `0x0C`, `0x0D` | 64 |
-| `170F:0202` | `0x1F` | `0x1F` | 8 |
+| **`01C0:0001`** | 64/64 | `0x0C` request/reply, `0x0D` push | **control: battery, charging, link, settings** |
+| `FF13:0001` | 62/62 | out `0x06`, in `0x07` | unknown (not the Cloud III protocol: `66 89` fails with error 87) |
+| `FFC0:0202` | 32/32 | `0x09` | unknown |
+| `170F:0202` | 8/8 | `0x1F` | unknown |
+| `000B:0005`, `000C:0001` | 2/2, 2/0 | | telephony / consumer (mute, volume) |
 
-- **The Cloud III commands don't apply.** Writing `66 89` to `FF13:0001` fails with Windows error 87 ("parameter is incorrect"), because `0x66` isn't an output report id here. The Cloud III S uses a different command set. Its battery query is probably `06 …` on `FF13`, but that is unconfirmed.
-- **Nothing is pushed while idle:** a 60 s `op sniff` on all four vendor collections (NGENUITY running, its window closed) saw no input reports.
-- **Next step, a capture:** open NGENUITY's headset page, which makes it poll the battery, while `op sniff` runs on `FF13:0001` and `FFC0:0202`. The replies show the command layout. Then toggle each setting (sidetone, mic monitoring, auto-off, voice prompts) and note the reports.
-- **Until then** the driver lists the headset with **no battery capability** (`op read` shows "not supported yet"). No guessed bytes are sent to it.
+- **Request:** `0C 02 03 01 00 <cmd>`, zero-padded to 64 bytes.
+- **Reply:** report `0x0C`, with the command echoed at byte 5 and the value at byte 6. `0xFF` means no answer, for example when the headset is off.
+- **Push:** report `0x0D`, with the type at byte 4 and the value at byte 5. The dongle sends these only when something changes, which is why a minute of `op sniff` with nothing changing showed nothing.
+
+| cmd (GET) | Value | Push type | Status here |
+|---|---|---|---|
+| `0x02` link | `2` = headset connected | `12` (value 1 = connected) | ✅ confirmed (`02`) |
+| `0x06` battery | percent; bytes 7–8 = mV (BE) | `1` | ✅ confirmed: 31%, `0E B5` = 3765 mV |
+| `0x48` charging | 0 not charging, 1 charging, 2 full, other = error | `10` | ✅ confirmed (`00`) |
+| `0x04` mic mute | 1 = muted | `3` | M6 |
+| `0x16` sidetone | 1 = on | `5` | M6 |
+| `0x14` voice prompts | 1 = on | | M6 |
+| `0x4B` auto power-off | seconds (2 bytes) | | M6 |
+| `0x4D` product colour | | | — |
+
+- **SET commands for M6** (from HyperHeadset, unconfirmed): sidetone `0x0D`, voice prompts `0x0B`, mic mute `0x01` (with byte 3 = `0x00`), auto shutdown `0C 02 03 00 00 4A <seconds hi, lo>`.
+- Check each one by ear and read it back before enabling it (ADDING-A-DEVICE rules).
+- Mic-state reports also arrive with report id `0x05` (bit 1 of byte 1 = muted), and button presses with `0x0F`.
 
 ## Cloud Alpha Wireless (later sibling)
 - VID `0x03F0`, PID `0x098D`, usage page `0xFF43`, usage `0x0202`, reports ≥ 31 bytes.

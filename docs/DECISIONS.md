@@ -59,3 +59,4 @@ These are short architecture decision records. Add a new entry instead of editin
 - **Consequences:**
   - The Cloud III S uses vendor page `FF13:0001` with 62-byte reports.
   - The Cloud III-family bytes (`66 89` battery, `66 8A` charging) come from the Cloud III Wireless (`05B7`/`06B7`) and still have to be confirmed on `06BE` (S1 `--cloud3`).
+- **Update (2026-11-28):** both points above turned out wrong. The Cloud III S is controlled on `01C0:0001` with 64-byte reports (`0C 02 03 01 00 <cmd>`), not with the Cloud III bytes. Battery, charging and link are now confirmed on the hardware; see protocols/hyperx.md.

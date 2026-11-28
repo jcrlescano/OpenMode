@@ -140,7 +140,7 @@ mod tests {
         let c3s = HidInfo {
             vid: 0x03F0,
             pid: 0x06BE,
-            usage_page: 0xFF13,
+            usage_page: 0x01C0,
             usage: 1,
             ..Default::default()
         };
