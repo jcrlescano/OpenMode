@@ -250,13 +250,20 @@ fn sleeping_mouse_shows_cached_name() {
         path: "hid#logi".into(),
         ..Default::default()
     };
-    // Ping answered with "unreachable": the mouse is off.
-    let mut err = vec![0x11, 0x01, 0xFF, 0x00, 0x1A, 0x09];
-    err.resize(20, 0);
-    let ping = ping_frame();
-    let m = MockTransport::new(info.clone()).exchange(&ping, &err);
+    let short = HidInfo {
+        usage: 1,
+        path: "hid#logi-short".into(),
+        ..info.clone()
+    };
+    // The receiver answers the ping on its short collection with HID++ 1.0
+    // "unreachable": the mouse is off. (`silence` = nothing queued at drain.)
+    let long = MockTransport::new(info.clone()).expect(&ping_frame());
+    let short_m = MockTransport::new(short.clone())
+        .silence()
+        .reply(&[0x10, 0x01, 0x8F, 0x00, 0x1A, 0x09, 0x00]);
     let world = Shared::default();
-    plug(&world, info, m);
+    plug(&world, info, long);
+    plug(&world, short, short_m);
     let mut core = core_with(&world, Some(cache_path));
     let t0 = Instant::now();
     core.rescan(t0).unwrap();
@@ -310,4 +317,46 @@ fn commands_on_devices_without_settings() {
             .percent,
         29
     );
+}
+
+#[test]
+fn failed_open_asks_for_a_retry() {
+    // Plugged in, but the first open fails (no script yet = "not ready").
+    let world = Shared::default();
+    world.borrow_mut().list.push(c3s_info());
+    let mut core = core_with(&world, None);
+    let t0 = Instant::now();
+    core.rescan(t0).unwrap();
+    assert!(core.wants_retry());
+    assert!(world.borrow().started.is_empty());
+
+    // Ready a moment later: the retry opens it and the flag clears.
+    world
+        .borrow_mut()
+        .scripts
+        .entry(c3s_info().path)
+        .or_default()
+        .push_back(c3s_read(MockTransport::new(c3s_info()), 31));
+    core.rescan(t0).unwrap();
+    assert!(!core.wants_retry());
+    assert_eq!(world.borrow().started, vec![1]);
+}
+
+#[test]
+fn receiver_without_short_collection_is_not_ready() {
+    let long = HidInfo {
+        vid: 0x046D,
+        pid: 0xC54D,
+        usage_page: 0xFF00,
+        usage: 2,
+        serial: Some("SER".into()),
+        path: "hid#logi-long".into(),
+        ..Default::default()
+    };
+    let world = Shared::default();
+    plug(&world, long, MockTransport::new(HidInfo::default()));
+    let mut core = core_with(&world, None);
+    core.rescan(Instant::now()).unwrap();
+    assert!(core.wants_retry());
+    assert!(world.borrow().started.is_empty());
 }

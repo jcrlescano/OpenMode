@@ -37,6 +37,10 @@ pub(crate) enum Msg {
 const RESCAN_DEBOUNCE: Duration = Duration::from_millis(300);
 /// How often a reader wakes up to check its stop flag.
 const READER_WAKE: Duration = Duration::from_secs(2);
+/// When a supported interface fails to open (often: not ready right after
+/// plug-in), rescan again after this long, up to `OPEN_RETRIES` times.
+const OPEN_RETRY: Duration = Duration::from_secs(1);
+const OPEN_RETRIES: u32 = 10;
 
 pub(crate) struct HidapiBackend(HidBackend);
 
@@ -79,7 +83,8 @@ fn read_loop(info: &HidInfo, endpoint: usize, tx: &Sender<Msg>, stop: &AtomicBoo
         let _ = tx.send(Msg::ReaderGone);
         return;
     };
-    let trace = op_devices::trace_enabled();
+    let trace = op_devices::trace_engine();
+    let trace_reports = op_devices::trace_enabled();
     if trace {
         eprintln!(
             "reader {endpoint}: listening on {:04X}:{:04X}",
@@ -91,7 +96,7 @@ fn read_loop(info: &HidInfo, endpoint: usize, tx: &Sender<Msg>, stop: &AtomicBoo
         match t.read_timeout(&mut buf, READER_WAKE) {
             Ok(0) => {}
             Ok(n) => {
-                if trace {
+                if trace_reports {
                     eprintln!("reader {endpoint} <- {}", op_hid::hex(&buf[..n]));
                 }
                 if tx
@@ -135,11 +140,11 @@ pub(crate) fn run(config: Config, cache_path: Option<std::path::PathBuf>, cmds: 
     };
     let mut core = Core::new(Box::new(backend), Box::new(readers), config, cache_path);
     let _ = core.rescan(Instant::now());
+    let mut retries = 0u32;
+    let mut rescan_at: Option<Instant> = core.wants_retry().then(|| Instant::now() + OPEN_RETRY);
 
     let mut subs: Vec<Sender<Arc<Snapshot>>> = Vec::new();
     let mut last: Arc<Snapshot> = Arc::new(Snapshot::default());
-    let mut rescan_at: Option<Instant> = None;
-
     loop {
         let now = Instant::now();
         core.poll_due(now);
@@ -176,8 +181,12 @@ pub(crate) fn run(config: Config, cache_path: Option<std::path::PathBuf>, cmds: 
             },
             recv(msgs) -> msg => match msg {
                 Ok(Msg::Input { endpoint, report }) => core.input(endpoint, &report, Instant::now()),
-                Ok(Msg::Hotplug | Msg::ReaderGone) => {
+                Ok(m @ (Msg::Hotplug | Msg::ReaderGone)) => {
+                    if op_devices::trace_engine() {
+                        eprintln!("engine: {m:?}, rescanning in 300 ms");
+                    }
                     rescan_at = Some(Instant::now() + RESCAN_DEBOUNCE);
+                    retries = 0;
                 }
                 Err(_) => break,
             },
@@ -187,6 +196,15 @@ pub(crate) fn run(config: Config, cache_path: Option<std::path::PathBuf>, cmds: 
         if rescan_at.is_some_and(|r| r <= Instant::now()) {
             rescan_at = None;
             let _ = core.rescan(Instant::now());
+            if core.wants_retry() && retries < OPEN_RETRIES {
+                retries += 1;
+                if op_devices::trace_engine() {
+                    eprintln!(
+                        "engine: an interface was not ready, retry {retries}/{OPEN_RETRIES} in 1 s"
+                    );
+                }
+                rescan_at = Some(Instant::now() + OPEN_RETRY);
+            }
         }
     }
     core.stop_all();

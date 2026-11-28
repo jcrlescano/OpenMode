@@ -88,8 +88,14 @@ pub trait Endpoint {
 }
 
 /// `OP_TRACE=1` prints every frame sent and received to stderr (for
-/// debugging and for capturing test fixtures).
+/// debugging and for capturing test fixtures). `OP_TRACE=engine` prints only
+/// the engine's decisions (opens, retries), see [`trace_engine`].
 pub fn trace_enabled() -> bool {
+    std::env::var_os("OP_TRACE").is_some_and(|v| !v.is_empty() && v != "0" && v != "engine")
+}
+
+/// Engine decisions are traced for `OP_TRACE=engine` and for full tracing.
+pub fn trace_engine() -> bool {
     std::env::var_os("OP_TRACE").is_some_and(|v| !v.is_empty() && v != "0")
 }
 

@@ -62,6 +62,8 @@ pub struct Core {
     dirty: bool,
     cache: Cache,
     cache_path: Option<PathBuf>,
+    /// Matching interfaces that could not be opened in the last rescan.
+    failed_opens: usize,
 }
 
 impl std::fmt::Debug for Core {
@@ -93,12 +95,21 @@ impl Core {
             dirty: true,
             cache,
             cache_path,
+            failed_opens: 0,
         }
+    }
+
+    /// True if the last rescan skipped a supported interface that failed to
+    /// open (often just not ready yet, right after it was plugged in).
+    pub fn wants_retry(&self) -> bool {
+        self.failed_opens > 0
     }
 
     /// Re-enumerates: drops endpoints whose interface is gone, opens new ones.
     pub fn rescan(&mut self, now: Instant) -> Result<()> {
         let list = self.backend.enumerate()?;
+        self.failed_opens = 0;
+        let trace = op_devices::trace_engine();
 
         let gone: Vec<usize> = self
             .entries
@@ -119,7 +130,17 @@ impl Core {
             };
             let t = match self.backend.open(info) {
                 Ok(t) => t,
-                Err(_) => continue, // e.g. held exclusively; try again on the next rescan
+                Err(e) => {
+                    // Not ready yet, or held exclusively: the worker retries.
+                    if trace {
+                        eprintln!(
+                            "engine: open {:04X}:{:04X} {:04X}:{:04X} failed: {e}",
+                            info.vid, info.pid, info.usage_page, info.usage
+                        );
+                    }
+                    self.failed_opens += 1;
+                    continue;
+                }
             };
             let mut opened = vec![info.clone()];
             let backend = &mut self.backend;
@@ -131,8 +152,30 @@ impl Core {
             };
             let ep = match driver.open(t, &mut siblings) {
                 Ok(ep) => ep,
-                Err(_) => continue,
+                Err(e) => {
+                    if trace {
+                        eprintln!(
+                            "engine: {} on {:04X}:{:04X} not ready: {e}",
+                            driver.name(),
+                            info.vid,
+                            info.pid
+                        );
+                    }
+                    self.failed_opens += 1;
+                    continue;
+                }
             };
+            if trace {
+                eprintln!(
+                    "engine: opened {} on {:04X}:{:04X} {:04X}:{:04X} ({} collections)",
+                    driver.name(),
+                    info.vid,
+                    info.pid,
+                    info.usage_page,
+                    info.usage,
+                    opened.len()
+                );
+            }
             let id = self.next_id;
             self.next_id += 1;
             self.readers.start(id, &opened);

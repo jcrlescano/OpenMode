@@ -68,6 +68,14 @@ impl Driver for HidppDriver {
         siblings: &mut Siblings<'_>,
     ) -> Result<Box<dyn Endpoint>> {
         let short = siblings(0xFF00, 0x0001);
+        // A receiver's "device linked" notices and "unreachable" errors only
+        // arrive on its short collection. Right after plug-in that collection
+        // may not be ready yet; refuse for now so the engine retries.
+        if short.is_none() && receiver_slots(transport.info().pid).is_some() {
+            return Err(Error::Io(
+                "receiver short-report collection (FF00:0001) not ready".into(),
+            ));
+        }
         Ok(Box::new(HidppEndpoint::open(transport, short)?))
     }
 }

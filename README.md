@@ -28,7 +28,7 @@ cargo run -p op-cli -- watch          # run the engine: hotplug, pushes, polling
 cargo run -p op-cli -- features       # HID++ feature table of each Logitech device
 ```
 
-Set `OP_TRACE=1` to print every frame the drivers send and receive. That's useful for debugging and for capturing test fixtures.
+Set `OP_TRACE=1` to print every frame the drivers send and receive. That's useful for debugging and for capturing test fixtures. `OP_TRACE=engine` prints only the engine's decisions: opens, retries and rescans.
 
 `op probe` shows VID, PID, usage page:usage, input/output report lengths (including the report id), USB interface, product, serial and path. Use it together with `op sniff` to capture bytes while a vendor app changes a setting.
 
