@@ -16,6 +16,22 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 ```
 
+## The app (tray)
+
+```powershell
+cargo build --release -p op-app
+.\target\release\open-peripherals.exe
+```
+
+- **The tray icon** shows the lowest battery. Hover for a tooltip with every device.
+- **Left-click** opens the flyout (Esc or click away to close).
+- **Right-click** opens the menu: Refresh now, Start with Windows, Exit.
+- **Notifications** appear for low and critical battery (thresholds in `%APPDATA%\open-peripherals\config.toml`).
+- Only one copy runs; starting it again opens the flyout.
+- Dev flags:
+  - `--crash-test` panics after 3 s, to check `crash.log` and icon cleanup.
+  - Built with `--features ui-snapshot`, `--ui-snapshot <dir>` renders the icons and the flyout to PNG.
+
 ## The `op` CLI
 
 ```powershell

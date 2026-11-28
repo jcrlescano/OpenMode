@@ -10,7 +10,7 @@ Each milestone ends with something you can run, plus a short list of **done when
 | 1 | Foundations + `op probe` | 1 week | ☑ |
 | 2 | Monitoring: Logitech + HyperX | 2 weeks | ☑ |
 | 3 | Engine | 2 weeks | ☑ |
-| 4 | Tray app (**first usable build, v0.1**) | 2 weeks | ☐ |
+| 4 | Tray app (**first usable build, v0.1**) | 2 weeks | ◐ |
 | 5 | Control: Logitech DPI and polling rate | 2 weeks | ☐ |
 | 6 | Control: HyperX headset settings | 1–2 weeks | ☐ |
 | 7 | GPUI control window, own process (**v0.2**) | 3 weeks | ☐ |
@@ -108,18 +108,26 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 ## M4: Tray app (v0.1, the first usable build)
 
-- [ ] `op-app` with no window: a tray icon on its own thread, with a tiny-skia icon renderer and an icon cache.
-- [ ] Tooltip, right-click menu (Open is disabled until M7, Refresh, Start with Windows, Exit).
-- [ ] Native tray flyout (DECISIONS #8): a Win32 popup drawn with tiny-skia from the design tokens, showing batteries and connection state. Quick switches are added in M5/M8.
-- [ ] Low/critical toasts, once per discharge cycle.
-- [ ] Autostart through an `HKCU\…\Run` value.
-- [ ] A single-instance guard (named mutex). Starting a second copy brings the first one forward.
-- [ ] Crash safety: a panic hook writes a crash log, and the tray icon is removed on exit.
+- [x] `op-app` with no window: the tray icon is on the UI thread and the engine on its own. The icon is rendered with tiny-skia (battery outline and fill, the number from 24 px, a bolt while charging, dashed when unknown), follows the taskbar theme, and is cached.
+- [x] Tooltip, right-click menu (Open is disabled until M7, Refresh, Start with Windows, Exit).
+- [x] Native tray flyout (DECISIONS #8): a Win32 popup drawn with tiny-skia from the design tokens, showing batteries and connection state. Quick switches are added in M5/M8.
+- [x] Low/critical notifications, once per discharge cycle (re-armed by charging or +5 points). They use shell balloon notifications, which Windows 10/11 shows as toasts, so no WinRT or Start-menu shortcut is needed.
+- [x] Autostart through an `HKCU\…\Run` value.
+- [x] A single-instance guard (named mutex). Starting a second copy brings the first one forward.
+- [x] Crash safety: a panic hook writes a crash log, and the tray icon is removed on exit.
 
 **Done when:**
 - It runs for a full day with the right numbers.
 - Idle RAM is under the target.
 - No icon is left behind after it's killed.
+
+**Status (2026-11-28):** built (101 tests; colours generated from `tokens.json` by `build.rs`), and run on this machine:
+- **Memory:** 2.3 MB private working set (the "Memory" column in Task Manager), 18 MB total working set including shared system DLLs.
+- A second launch exits in 27 ms and opens the first instance's flyout. A close message shuts the app down cleanly in 12 ms, removing the icon.
+- `--crash-test` writes `%APPDATA%open-peripheralsash.log`, removes the icon, and exits.
+- The tray icon has a fixed GUID, so a new instance removes the dead icon a killed one left behind.
+- The flyout and icons were checked as rendered images in both themes (`--features ui-snapshot`).
+- **Still open (you):** the clicks and visuals on your own taskbar, the notification test, the kill test, and a full day of running.
 
 ## M5: Control for Logitech
 

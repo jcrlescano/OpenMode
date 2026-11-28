@@ -1,10 +1,77 @@
-//! open-peripherals desktop app.
-//!
-//! Stub: the tray arrives in milestone 4 and the GPUI window in milestone 7.
+//! open-peripherals desktop app: tray icon + native flyout, engine on its own thread.
+//! The GPUI control window is a separate process (DECISIONS #8, milestone 7).
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+mod flyout;
+mod icon;
+mod model;
+#[cfg(feature = "ui-snapshot")]
+mod snapshot;
+mod theme;
+mod win;
+
+use op_engine::{Config, Engine, default_cache_path, default_config_path};
+use windows_sys::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW};
 
 fn main() {
-    println!(
-        "open-peripherals {}: the app is not built yet; use the `op` CLI.",
-        env!("CARGO_PKG_VERSION")
-    );
+    #[cfg(feature = "ui-snapshot")]
+    if let Some(i) = std::env::args().position(|a| a == "--ui-snapshot") {
+        let dir = std::env::args()
+            .nth(i + 1)
+            .unwrap_or_else(|| "ui-snapshot".into());
+        if let Err(e) = snapshot::run(std::path::Path::new(&dir)) {
+            eprintln!("ui-snapshot failed: {e}");
+        }
+        return;
+    }
+
+    // A second launch (Start menu, autostart twice) just opens the first one's flyout.
+    let Some(_instance) = win::single_instance() else {
+        let class = win::wide(app::TRAY_CLASS);
+        // SAFETY: valid class name; posting to another process's window is allowed.
+        unsafe {
+            let h = FindWindowW(class.as_ptr(), std::ptr::null());
+            if !h.is_null() {
+                PostMessageW(h, app::WM_APP_SHOW, 0, 0);
+            }
+        }
+        return;
+    };
+
+    // Crash safety: log the panic and take the tray icon down with us.
+    std::panic::set_hook(Box::new(|info| {
+        let bt = std::backtrace::Backtrace::force_capture();
+        win::write_crash(&format!("{info}\n{bt}"));
+        let h = app::TRAY_HWND.load(std::sync::atomic::Ordering::SeqCst);
+        if h != 0 {
+            app::remove_icon(h as _);
+        }
+    }));
+
+    // SAFETY: plain call before any window exists.
+    unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+
+    // `--crash-test`: panic on a helper thread after 3 s, to check the crash
+    // log and that the tray icon goes away (release builds abort on panic).
+    if std::env::args().any(|a| a == "--crash-test") {
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            panic!("--crash-test: deliberate panic");
+        });
+    }
+
+    let config = default_config_path()
+        .and_then(|p| Config::load(&p).ok())
+        .unwrap_or_default();
+    let thresholds = model::Thresholds {
+        low: config.low_battery_percent,
+        critical: config.critical_battery_percent,
+    };
+    let engine = Engine::start(config, default_cache_path());
+    app::run(engine, thresholds);
 }

@@ -216,7 +216,13 @@ GPUI can't keep running with zero windows on Windows, and it never gives its mem
   - App settings: poll interval, low-battery threshold, autostart, theme.
 
   Closing the window ends its process, so no GPU surface or GPUI memory stays alive while idle. If we want ready-made widgets, `gpui-component` provides them.
-- **Toasts:** low battery (once per discharge), device connected, profile switched (optional).
+- **Toasts:** low battery (once per discharge), device connected, profile switched (optional). They are shell balloon notifications from the tray icon.
+- **As built (M4):**
+  - `op-app/src/app.rs`: the UI thread (hidden tray window, menu, flyout window).
+  - `model.rs`: what to show, pure and tested.
+  - `icon.rs` and `flyout.rs`: tiny-skia drawing; the flyout text is GDI.
+  - `theme.rs`: generated from the tokens.
+  - A bridge thread forwards engine snapshots with `PostMessage`, so the UI thread never polls.
 
 ---
 

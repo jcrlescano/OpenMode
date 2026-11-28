@@ -27,7 +27,7 @@ Both links are private until you share them.
 | Tray icon | Always | 16/20/24/32 px (DPI-aware) | (drawn at runtime with tiny-skia) |
 | Tray flyout | Left-click on the tray icon | 360 × 480, anchored to the tray corner. Drawn natively in the main process with tiny-skia, not GPUI (DECISIONS #8) | TrayFlyout |
 | Main window | "Open", a double-click on the tray, or launching from Start | 1120 × 720 default, 720 × 480 minimum | Main, Headset, Profiles, Settings, Empty |
-| Toast | Low/critical battery, write failed, profile switched (optional) | Windows native | (WinRT toast) |
+| Toast | Low/critical battery, write failed, profile switched (optional) | Windows native | Shell balloon notification (`NIF_INFO`), which Windows 10/11 shows as a toast. No WinRT or Start-menu shortcut is needed (M4) |
 | Confirm dialog | Destructive or mode-changing actions | 440 wide, on `scrim` | (to design) |
 
 ### Tray icon
