@@ -137,19 +137,25 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 - [x] `Dpi` capability over 0x2202 (SUPERLIGHT 2): the sensor's segmented ranges are read at runtime (`op_core::DpiRange`, 100–44 000 in 9 segments), plus the current DPI. Writes keep the LOD and are read back. 0x2202 holds only the current DPI; the stages live in the onboard profile (M9).
 - [x] Generic settings: `report_rate` over 0x8061, with the choices taken from the device's supported-rate list (up to 8 kHz on newer firmware).
 - [ ] Legacy 0x2201/0x8060 paths only once a second mouse needs them.
-- [ ] 0x8100 host/onboard mode switch, with a clear warning.
-- [ ] `op get [device]` (done: DPI, range and every setting, read-only) / `op set <dev> <id> <value>` (part 2, after the S3 write test).
+- [x] 0x8100 host/onboard mode switch, with a clear warning (`op set DEVICE host_mode on|off`).
+- [x] `op get [device]` and `op set DEVICE SETTING VALUE` (`dpi`, `report_rate`, `host_mode`, or any listed id). Every write is read back. DPI and rate are refused in onboard mode, with an explanation.
 
 **Done when:**
 - Changing DPI from the CLI is confirmed by the mouse's behavior and by G HUB showing the same value.
 - The value survives a reconnect, or we document that it doesn't, for host mode.
 
-**Status (2026-11-28):** part 1 (read) is done.
+**Status (2026-11-28):** parts 1 (read) and 2 (write) are built.
+- **Writes confirmed on the mouse** (S3, and `op set`): DPI 1600 → 800 and polling rate 1000 → 500 Hz, both read back, then restored. The rate write is also confirmed by the mouse's own rate-change event.
+- **0x8061 reads take the link** (1 = Lightspeed, 0 = cable), a fact from OpenMouse. Without it the cable rate reads back.
+- **With G HUB running, G HUB keeps the mouse in host mode** and may re-apply its own values. Close G HUB when changing settings here.
+- Still open:
+  - the onboard-mode refusal of `op set`, seen on the real mouse (needs the mouse in onboard mode, so G HUB closed);
+  - whether host mode and the values survive a power cycle or receiver replug;
+  - G HUB showing the same value.
 - Codecs for 0x2202, 0x8061 and 0x8100, tested on the S3 bytes.
 - The driver exposes `Dpi` plus the `report_rate` and `host_mode` settings.
 - `op get` on the mouse: 1600 DPI, range 100–44 000, 1000 Hz of 125 Hz–8 kHz, host mode on.
 - The fixture was re-recorded with the full discovery.
-- **Part 2 (writes) waits for the S3 write test**, which decides how host and onboard mode are handled. The `set` code exists and is unit-tested, including the read-back check, but nothing calls it yet.
 
 ## M6: Control for HyperX
 

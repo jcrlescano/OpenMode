@@ -5,6 +5,7 @@
 //! - `op desc <path | #row>` lists the report ids and lengths an interface declares.
 //! - `op read` prints every supported device with its battery and state.
 //! - `op get [device]` prints DPI and every setting (read-only).
+//! - `op set <device> <setting> <value>` changes DPI or a setting, then reads it back.
 //! - `op watch` runs the engine and prints every change until Ctrl+C.
 
 use std::process::ExitCode;
@@ -31,6 +32,10 @@ USAGE:
                               device (read-only).
     op get [DEVICE]           DPI (with the sensor range) and every setting of each
                               device, or of those whose name or key contains DEVICE.
+    op set DEVICE SETTING VALUE
+                              Change a setting and read it back. SETTING is dpi,
+                              report_rate (Hz) or host_mode (on/off), or any id
+                              that `op get` lists. Example: op set \"PRO X\" dpi 800
     op watch                  Run the engine (hotplug, pushes, polling) and print
                               every change until Ctrl+C.
     op desc <path | #N>       Show the report ids, directions and lengths the
@@ -55,6 +60,10 @@ fn main() -> ExitCode {
         },
         Some("read") => read(),
         Some("get") => get(args.get(1).map(String::as_str)),
+        Some("set") => match (args.get(1), args.get(2), args.get(3)) {
+            (Some(d), Some(id), Some(v)) => set(d, id, v),
+            _ => Err("usage: op set DEVICE SETTING VALUE (e.g. op set \"PRO X\" dpi 800)".into()),
+        },
         Some("watch") => watch(),
         Some("features") => features(),
         Some("desc") => match args.get(1) {
@@ -379,6 +388,206 @@ fn get(filter: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
+const ONBOARD_HELP: &str = "\
+The mouse is in onboard mode: it applies the DPI and polling rate stored in
+its own memory, so it ignores changes sent from here.
+
+Switch it to host mode first:
+    op set DEVICE host_mode on
+
+In host mode the mouse ignores its stored profile until you switch back
+(op set DEVICE host_mode off), which brings the stored values back.";
+
+const HOST_MODE_WARNING: &str = "\
+Host mode: the mouse stops applying the profile stored in its memory (DPI,
+polling rate) and uses what this app sends instead. Nothing in the mouse's
+memory is changed; `host_mode off` brings the stored settings back. The mouse
+may return to onboard mode by itself when it is switched off and on.";
+
+fn parse_bool(v: &str) -> Result<bool, String> {
+    match v.to_ascii_lowercase().as_str() {
+        "on" | "true" | "1" | "yes" => Ok(true),
+        "off" | "false" | "0" | "no" => Ok(false),
+        _ => Err(format!("`{v}` is not on/off")),
+    }
+}
+
+fn parse_int(v: &str) -> Result<i32, String> {
+    let t = v.to_ascii_lowercase();
+    let t = t.trim_end_matches("hz").trim_end_matches("dpi").trim();
+    t.parse().map_err(|_| format!("`{v}` is not a number"))
+}
+
+/// `800` or `800x1600`.
+fn parse_dpi(v: &str) -> Result<(u32, u32), String> {
+    let lower = v.to_ascii_lowercase();
+    let mut parts = lower.split(['x', '×']);
+    let x = parts.next().unwrap_or("");
+    let x: u32 = x
+        .trim()
+        .parse()
+        .map_err(|_| format!("`{v}` is not a DPI value"))?;
+    let y = match parts.next() {
+        Some(y) => y
+            .trim()
+            .parse()
+            .map_err(|_| format!("`{v}` is not a DPI value"))?,
+        None => x,
+    };
+    Ok((x, y))
+}
+
+fn host_mode(d: &mut dyn op_core::Device) -> Option<bool> {
+    let s = d.settings()?;
+    s.find(op_core::ids::HOST_MODE)?;
+    match s.get(op_core::ids::HOST_MODE) {
+        Ok(op_core::Value::Bool(b)) => Some(b),
+        _ => None,
+    }
+}
+
+fn set(device: &str, id: &str, value: &str) -> Result<(), String> {
+    use op_core::{DpiStage, DpiState, SettingKind, Value};
+
+    let mut eps = open_endpoints()?;
+    let needle = device.to_lowercase();
+    let mut found: Vec<(usize, usize, String)> = Vec::new();
+    for (ei, ep) in eps.iter_mut().enumerate() {
+        for (di, d) in ep.devices().into_iter().enumerate() {
+            let i = d.info();
+            if i.name.to_lowercase().contains(&needle)
+                || i.key.as_str().to_lowercase().contains(&needle)
+            {
+                found.push((ei, di, i.name.clone()));
+            }
+        }
+    }
+    let (ei, di) = match &found[..] {
+        [(e, d, _)] => (*e, *d),
+        [] => {
+            return Err(format!(
+                "no device matches `{device}` (`op read` lists them)"
+            ));
+        }
+        many => {
+            let names: Vec<_> = many.iter().map(|(_, _, n)| n.as_str()).collect();
+            return Err(format!(
+                "`{device}` matches several devices: {}",
+                names.join(", ")
+            ));
+        }
+    };
+    let mut devs = eps[ei].devices();
+    let d = &mut devs[di];
+    let name = d.info().name.clone();
+
+    match id {
+        "dpi" => {
+            if host_mode(*d) == Some(false) {
+                return Err(ONBOARD_HELP.replace("DEVICE", &format!("\"{device}\"")));
+            }
+            let (x, y) = parse_dpi(value)?;
+            let dpi = d
+                .dpi()
+                .ok_or_else(|| format!("{name} has no DPI control"))?;
+            let caps = dpi.caps();
+            for v in [x, y] {
+                if caps.validate(v).is_err() {
+                    return Err(format!(
+                        "{v} DPI is not a value this sensor supports ({}–{}); nearest: {}",
+                        caps.min(),
+                        caps.max(),
+                        caps.nearest(v)
+                    ));
+                }
+            }
+            let before = dpi.get().ok().and_then(|s| s.current());
+            dpi.set(&DpiState {
+                stages: vec![DpiStage { x, y }],
+                active: 0,
+            })
+            .map_err(|e| format!("DPI write failed: {e}"))?;
+            let after = dpi.get().map_err(|e| e.to_string())?.current();
+            let show = |s: Option<DpiStage>| match s {
+                Some(s) if s.x == s.y => s.x.to_string(),
+                Some(s) => format!("{}x{}", s.x, s.y),
+                None => "?".into(),
+            };
+            println!(
+                "{name}: DPI {} -> {} (read back from the mouse)",
+                show(before),
+                show(after)
+            );
+            Ok(())
+        }
+        _ => {
+            let s = d
+                .settings()
+                .ok_or_else(|| format!("{name} has no settings"))?;
+            let alias = match id {
+                "rate" | "polling_rate" | "polling" => "report_rate",
+                other => other,
+            };
+            let desc = *s
+                .describe()
+                .iter()
+                .find(|x| x.id.as_str() == alias)
+                .ok_or_else(|| {
+                    let ids: Vec<_> = s.describe().iter().map(|x| x.id.as_str()).collect();
+                    format!(
+                        "{name} has no setting `{id}` (it has: dpi, {})",
+                        ids.join(", ")
+                    )
+                })?;
+            let v = match desc.kind {
+                SettingKind::Toggle => Value::Bool(parse_bool(value)?),
+                _ => Value::Int(parse_int(value)?),
+            };
+            if desc.id == op_core::ids::REPORT_RATE
+                && matches!(s.get(op_core::ids::HOST_MODE), Ok(Value::Bool(false)))
+            {
+                return Err(ONBOARD_HELP.replace("DEVICE", &format!("\"{device}\"")));
+            }
+            if desc.id == op_core::ids::HOST_MODE && v == Value::Bool(true) {
+                eprintln!("{HOST_MODE_WARNING}\n");
+            }
+            let before = s.get(desc.id).ok();
+            desc.validate(v).map_err(|e| e.to_string())?;
+            s.set(desc.id, v)
+                .map_err(|e| format!("write failed: {e}"))?;
+            // Read back; a wireless rate change can take a moment to apply.
+            let mut after = s.get(desc.id).map_err(|e| e.to_string())?;
+            if after != v {
+                std::thread::sleep(Duration::from_millis(500));
+                after = s.get(desc.id).map_err(|e| e.to_string())?;
+            }
+            let show = |x: Option<Value>| match (x, desc.kind) {
+                (Some(Value::Bool(b)), _) => if b { "on" } else { "off" }.to_owned(),
+                (Some(Value::Int(i)), SettingKind::Choice(c)) => c
+                    .iter()
+                    .find(|(k, _)| *k == i)
+                    .map_or(i.to_string(), |(_, l)| (*l).to_owned()),
+                (Some(Value::Int(i)), _) => i.to_string(),
+                (None, _) => "?".into(),
+            };
+            println!(
+                "{name}: {} {} -> {} (read back from the mouse)",
+                desc.label,
+                show(before),
+                show(Some(after))
+            );
+            if after != v {
+                return Err(format!(
+                    "the mouse reports {} instead of {}",
+                    show(Some(after)),
+                    show(Some(v))
+                ));
+            }
+            Ok(())
+        }
+    }
+}
+
 /// Names for the HID++ features we know of (for `op features`).
 fn hidpp_feature_name(id: u16) -> &'static str {
     match id {
@@ -694,6 +903,20 @@ mod tests {
         assert_eq!(sniff_targets("03f0:06be", &l).unwrap()[0].path, l[0].path);
         assert!(sniff_targets("046D:C54D", &l).is_err());
         assert_eq!(sniff_targets("#1", &l).unwrap()[0].path, l[1].path);
+    }
+
+    #[test]
+    fn parse_values() {
+        assert_eq!(parse_dpi("800").unwrap(), (800, 800));
+        assert_eq!(parse_dpi("800x1600").unwrap(), (800, 1600));
+        assert_eq!(parse_dpi("800X1600").unwrap(), (800, 1600));
+        assert!(parse_dpi("fast").is_err());
+        assert_eq!(parse_int("500hz").unwrap(), 500);
+        assert_eq!(parse_int("1000 Hz").unwrap(), 1000);
+        assert!(parse_int("x").is_err());
+        assert!(parse_bool("ON").unwrap());
+        assert!(!parse_bool("off").unwrap());
+        assert!(parse_bool("maybe").is_err());
     }
 
     #[test]
