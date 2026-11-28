@@ -259,7 +259,20 @@ pub enum Event {
     Snapshot {
         generation: u64,
         devices: Vec<DeviceDto>,
+        /// The profile in force, if any.
+        #[serde(default)]
+        profile: Option<ProfileDto>,
+        /// Id of the profile picked by hand (what an app rule returns to).
+        #[serde(default)]
+        base_profile: Option<String>,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileDto {
+    pub id: String,
+    pub name: String,
+    pub by_rule: bool,
 }
 
 impl Event {
@@ -267,6 +280,12 @@ impl Event {
         Event::Snapshot {
             generation: s.generation,
             devices: s.devices.iter().map(DeviceDto::from).collect(),
+            profile: s.profile.as_ref().map(|p| ProfileDto {
+                id: p.id.clone(),
+                name: p.name.clone(),
+                by_rule: p.by_rule,
+            }),
+            base_profile: s.base_profile.clone(),
         }
     }
 }
@@ -285,6 +304,10 @@ pub enum Request {
         device: String,
         x: u32,
         y: u32,
+    },
+    /// Use a saved profile (by file id), or none.
+    ApplyProfile {
+        id: Option<String>,
     },
 }
 
@@ -325,6 +348,29 @@ pub fn handle(engine: &Engine, latest: Option<&Snapshot>, req: Request) -> Reply
             };
             match engine.set(op_core::DeviceKey::new(device), id, value.into()) {
                 Ok(v) => Reply::Value { value: v.into() },
+                Err(e) => err(e),
+            }
+        }
+        Request::ApplyProfile { id } => {
+            let profile = match id {
+                Some(id) => {
+                    let Some(dir) = crate::profiles::default_dir() else {
+                        return Reply::Error {
+                            message: "APPDATA isn't set".into(),
+                        };
+                    };
+                    match crate::profiles::load(&dir, &id) {
+                        Ok(p) => Some(p),
+                        Err(e) => return err(e),
+                    }
+                }
+                None => None,
+            };
+            match engine.apply_profile(profile, false) {
+                Ok(errors) if errors.is_empty() => Reply::Ok,
+                Ok(errors) => Reply::Error {
+                    message: errors.join("; "),
+                },
                 Err(e) => err(e),
             }
         }
@@ -403,6 +449,7 @@ mod tests {
         let s = Snapshot {
             generation: 7,
             devices: vec![device()],
+            ..Snapshot::default()
         };
         let line = to_line(&Event::snapshot(&s));
         assert!(!line.contains('\n'));
@@ -410,6 +457,7 @@ mod tests {
         let Event::Snapshot {
             generation,
             devices,
+            ..
         } = back
         else {
             panic!()

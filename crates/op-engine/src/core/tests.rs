@@ -419,3 +419,171 @@ fn c3s_controls_with_sidetone_on(m: MockTransport) -> MockTransport {
         .exchange(&q(0x14), &r(0x14, &[0x01]))
         .exchange(&q(0x4B), &r(0x4B, &[0x04, 0xB0]))
 }
+
+// ---------------------------------------------------------------- profiles
+
+fn sidetone_profile(on: bool) -> Profile {
+    Profile::parse(
+        "p",
+        &format!("name = \"P\"\n[devices.\"{KEY}\"]\nsettings = {{ sidetone = {on} }}\n"),
+    )
+    .unwrap()
+}
+
+fn set_sidetone(m: MockTransport, on: bool) -> MockTransport {
+    let v = u8::from(on);
+    m.expect(&[0x0C, 0x02, 0x03, 0x00, 0x00, 0x0D, v])
+        .exchange(&q(0x16), &r(0x16, &[v]))
+}
+
+#[test]
+fn profile_is_applied_when_the_device_shows_up() {
+    let world = Shared::default();
+    // Discovery reads the controls (sidetone off), the profile turns it on
+    // (write, read back, reload), then the first battery poll.
+    let script = c3s_controls(MockTransport::new(c3s_info()));
+    let script = c3s_controls_with_sidetone_on(set_sidetone(script, true));
+    plug(&world, c3s_info(), c3s_read(script, 31));
+    let mut core = core_with(&world, None);
+    let t0 = Instant::now();
+
+    // Picked while nothing is connected: nothing to write yet.
+    assert!(
+        core.apply_profile(Some(sidetone_profile(true)), false)
+            .is_empty()
+    );
+    core.rescan(t0).unwrap();
+    core.apply_pending();
+    core.poll_due(t0);
+    let s = core.take_snapshot().unwrap();
+    let p = s.profile.as_ref().unwrap();
+    assert_eq!((p.id.as_str(), p.by_rule), ("p", false));
+    assert_eq!(s.base_profile.as_deref(), Some("p"));
+    let side = s.devices[0]
+        .settings
+        .iter()
+        .find(|x| x.desc.id == ids::SIDETONE)
+        .unwrap();
+    assert_eq!(side.value, Some(Value::Bool(true)));
+
+    // Applying it again writes nothing (the mock would reject a write).
+    assert!(
+        core.apply_profile(Some(sidetone_profile(true)), false)
+            .is_empty()
+    );
+}
+
+#[test]
+fn app_rule_switches_and_puts_back_what_it_changed() {
+    let world = Shared::default();
+    let script = c3s_controls(MockTransport::new(c3s_info()));
+    let script = c3s_read(script, 31);
+    // Rule on: sidetone on. Rule ends: sidetone back off.
+    let script = c3s_controls_with_sidetone_on(set_sidetone(script, true));
+    let script = c3s_controls(set_sidetone(script, false));
+    plug(&world, c3s_info(), script);
+    let mut core = core_with(&world, None);
+    let t0 = Instant::now();
+    core.rescan(t0).unwrap();
+    core.poll_due(t0);
+
+    let mut rule = sidetone_profile(true);
+    rule.id = "game".into();
+    assert!(core.apply_profile(Some(rule), true).is_empty());
+    let s = core.take_snapshot().unwrap();
+    assert_eq!(s.profile.as_ref().map(|p| p.by_rule), Some(true));
+    assert_eq!(s.base_profile, None);
+
+    assert!(core.apply_profile(None, true).is_empty());
+    let s = core.take_snapshot().unwrap();
+    assert_eq!(s.profile, None);
+    let side = s.devices[0]
+        .settings
+        .iter()
+        .find(|x| x.desc.id == ids::SIDETONE)
+        .unwrap();
+    assert_eq!(side.value, Some(Value::Bool(false)));
+}
+
+fn mouse_state(host: bool, rate: i32, dpi: u32) -> DeviceState {
+    use op_core::{DpiCaps, DpiRange, Group, SettingDesc, SettingKind, Support};
+    const RATES: &[(i32, &str)] = &[(500, "500 Hz"), (1000, "1000 Hz")];
+    let desc = |id: &'static str, kind| SettingDesc {
+        id: SettingId(id),
+        label: id,
+        group: Group::Performance,
+        kind,
+        write_only: false,
+    };
+    DeviceState {
+        key: DeviceKey::new("046d:c54d/1"),
+        name: "PRO X 2".into(),
+        vendor: "Logitech",
+        kind: DeviceKind::Mouse,
+        support: Support::Verified,
+        connection: Connection::Connected,
+        battery: None,
+        error: None,
+        has_battery: true,
+        dpi: Some(DpiInfo {
+            current: DpiStage { x: dpi, y: dpi },
+            caps: DpiCaps {
+                ranges: vec![DpiRange {
+                    min: 100,
+                    max: 32000,
+                    step: 50,
+                }],
+                max_stages: 1,
+                separate_xy: false,
+            },
+        }),
+        settings: vec![
+            SettingState {
+                desc: desc("report_rate", SettingKind::Choice(RATES)),
+                value: Some(Value::Int(rate)),
+            },
+            SettingState {
+                desc: desc("host_mode", SettingKind::Toggle),
+                value: Some(Value::Bool(host)),
+            },
+        ],
+    }
+}
+
+fn mouse_profile(text: &str) -> DeviceProfile {
+    toml::from_str(text).unwrap()
+}
+
+#[test]
+fn plan_writes_host_mode_first_and_only_what_differs() {
+    let state = mouse_state(false, 1000, 1600);
+    let dp = mouse_profile("dpi = 800\nsettings = { report_rate = 500, host_mode = true }\n");
+    assert_eq!(
+        plan(&state, &dp),
+        vec![
+            Write::Setting(SettingId("host_mode"), Value::Bool(true)),
+            Write::Setting(SettingId("report_rate"), Value::Int(500)),
+            Write::Dpi(800),
+        ]
+    );
+    // Already there: nothing.
+    let same = mouse_profile("dpi = 1600\nsettings = { report_rate = 1000, host_mode = false }\n");
+    assert!(plan(&state, &same).is_empty());
+    // Unknown settings, values the device would refuse, and DPI off the
+    // sensor's grid are left out.
+    let odd = mouse_profile("dpi = 825\nsettings = { lift_off = 2, report_rate = 333 }\n");
+    assert!(plan(&state, &odd).is_empty());
+}
+
+#[test]
+fn restore_values_are_what_the_device_had() {
+    let state = mouse_state(true, 1000, 1600);
+    let dp = mouse_profile("dpi = 400\nsettings = { report_rate = 500, lift_off = 1 }\n");
+    let before = current_values(&state, &dp);
+    assert_eq!(before.dpi, Some(1600));
+    assert_eq!(
+        before.settings.get("report_rate"),
+        Some(&crate::profiles::ProfileValue::Int(1000))
+    );
+    assert!(!before.settings.contains_key("lift_off"));
+}

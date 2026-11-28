@@ -12,7 +12,8 @@ use op_devices::{DeviceEvent, Endpoint, driver_for, find_sibling};
 use op_hid::{HidInfo, Transport};
 
 use crate::config::{Cache, CachedDevice, Config, kind_from_str, kind_to_str};
-use crate::state::{DeviceState, DpiInfo, SettingState, Snapshot};
+use crate::profiles::{DeviceProfile, Profile};
+use crate::state::{ActiveProfile, DeviceState, DpiInfo, SettingState, Snapshot};
 
 /// Backoff for sleeping devices: 60 s, then 2 min, then 5 min.
 const ASLEEP_BACKOFF: [Duration; 3] = [
@@ -52,6 +53,9 @@ struct Tracked {
     /// DPI and settings should be read again at the next successful poll
     /// (the device woke up, or a refresh was asked for).
     controls_stale: bool,
+    /// The device just connected: apply the active profile once its controls
+    /// have been read.
+    apply_on_read: bool,
 }
 
 /// Reads DPI and every setting value. A value that fails to read stays `None`.
@@ -90,6 +94,15 @@ pub struct Core {
     cache_path: Option<PathBuf>,
     /// Matching interfaces that could not be opened in the last rescan.
     failed_opens: usize,
+    /// The profile picked by hand (tray, window), if any.
+    base: Option<Profile>,
+    /// The profile an app rule switched to; wins over `base` while set.
+    rule: Option<Profile>,
+    /// What the rule profile replaced, by device: put back when the rule ends
+    /// (where `base` doesn't say otherwise).
+    restore: BTreeMap<String, DeviceProfile>,
+    /// Devices whose controls were just read after connecting.
+    to_apply: Vec<DeviceKey>,
 }
 
 impl std::fmt::Debug for Core {
@@ -122,6 +135,10 @@ impl Core {
             cache,
             cache_path,
             failed_opens: 0,
+            base: None,
+            rule: None,
+            restore: BTreeMap::new(),
+            to_apply: Vec::new(),
         }
     }
 
@@ -276,7 +293,11 @@ impl Core {
                     next_poll: now,
                     asleep_polls: 0,
                     controls_stale: true,
+                    apply_on_read: true,
                 });
+            if connection == Connection::Connected && t.state.connection != Connection::Connected {
+                t.apply_on_read = true;
+            }
             let mut new = DeviceState {
                 name,
                 kind,
@@ -289,6 +310,9 @@ impl Core {
             if connection == Connection::Connected {
                 (new.dpi, new.settings) = read_controls(d);
                 t.controls_stale = false;
+                if std::mem::take(&mut t.apply_on_read) {
+                    self.to_apply.push(info.key.clone());
+                }
             }
             if new != t.state {
                 t.state = new;
@@ -323,6 +347,11 @@ impl Core {
                 let mut new = t.state.clone();
                 match d.battery().map(|b| b.read()) {
                     Some(Ok(r)) => {
+                        if t.state.connection != Connection::Connected {
+                            // Answered after sleeping: re-read controls, re-apply the profile.
+                            t.controls_stale = true;
+                            t.apply_on_read = true;
+                        }
                         new.battery = Some(r);
                         new.error = None;
                         t.asleep_polls = 0;
@@ -330,6 +359,9 @@ impl Core {
                         if t.controls_stale {
                             (new.dpi, new.settings) = read_controls(d);
                             t.controls_stale = false;
+                            if std::mem::take(&mut t.apply_on_read) {
+                                self.to_apply.push(key.clone());
+                            }
                         }
                     }
                     Some(Err(Error::Asleep)) => {
@@ -371,6 +403,7 @@ impl Core {
             match ev {
                 DeviceEvent::Battery { key, reading } => {
                     if let Some(t) = self.devices.get_mut(&key) {
+                        let woke = t.state.connection != Connection::Connected;
                         let new = DeviceState {
                             battery: Some(reading),
                             error: None,
@@ -379,6 +412,13 @@ impl Core {
                         };
                         t.asleep_polls = 0;
                         t.next_poll = now + interval;
+                        if woke {
+                            // A report from a device we thought was off: read
+                            // its controls now and re-apply the profile.
+                            t.controls_stale = true;
+                            t.apply_on_read = true;
+                            t.next_poll = now;
+                        }
                         if new != t.state {
                             t.state = new;
                             self.dirty = true;
@@ -392,6 +432,10 @@ impl Core {
                             t.asleep_polls = 0;
                             t.next_poll = now;
                             t.controls_stale = true;
+                            if t.state.connection != Connection::Connected {
+                                // Host settings are lost when a mouse is switched off.
+                                t.apply_on_read = true;
+                            }
                         }
                         if t.state.connection != state {
                             t.state.connection = state;
@@ -451,6 +495,111 @@ impl Core {
         Ok(back)
     }
 
+    /// The profile in force: an app rule's, else the one picked by hand.
+    fn active(&self) -> Option<&Profile> {
+        self.rule.as_ref().or(self.base.as_ref())
+    }
+
+    /// Sets the hand-picked profile (`by_rule == false`) or the app-rule
+    /// profile (`by_rule == true`; `None` ends the rule), and applies the
+    /// result to every connected device. Returns one message per write that
+    /// failed; devices that are away get it when they connect.
+    pub fn apply_profile(&mut self, profile: Option<Profile>, by_rule: bool) -> Vec<String> {
+        let target = if by_rule {
+            match profile {
+                Some(p) => {
+                    // Remember what the rule replaces (the first rule's view of
+                    // things, if rules follow each other).
+                    for (key, dp) in &p.devices {
+                        let Some(t) = self.devices.get(&DeviceKey::new(key.clone())) else {
+                            continue;
+                        };
+                        let before = current_values(&t.state, dp);
+                        let r = self.restore.entry(key.clone()).or_default();
+                        if r.dpi.is_none() {
+                            r.dpi = before.dpi;
+                        }
+                        for (id, v) in before.settings {
+                            r.settings.entry(id).or_insert(v);
+                        }
+                    }
+                    self.rule = Some(p);
+                    self.rule.clone()
+                }
+                None => {
+                    self.rule.take();
+                    // Back to the hand-picked profile, and put back whatever
+                    // the rule changed that it doesn't cover.
+                    let mut back = Profile {
+                        id: String::new(),
+                        name: String::new(),
+                        devices: std::mem::take(&mut self.restore),
+                    };
+                    if let Some(b) = &self.base {
+                        for (key, dp) in &b.devices {
+                            let r = back.devices.entry(key.clone()).or_default();
+                            if dp.dpi.is_some() {
+                                r.dpi = dp.dpi;
+                            }
+                            r.settings.extend(dp.settings.clone());
+                        }
+                    }
+                    Some(back)
+                }
+            }
+        } else {
+            self.base = profile;
+            self.active().cloned()
+        };
+        self.dirty = true;
+        let Some(target) = target else {
+            return Vec::new();
+        };
+        let keys: Vec<DeviceKey> = self.devices.keys().cloned().collect();
+        keys.iter()
+            .flat_map(|k| self.apply_to(k, &target))
+            .collect()
+    }
+
+    /// Applies the active profile to devices that just connected.
+    pub fn apply_pending(&mut self) {
+        if self.to_apply.is_empty() {
+            return;
+        }
+        let keys = std::mem::take(&mut self.to_apply);
+        let Some(p) = self.active().cloned() else {
+            return;
+        };
+        for k in keys {
+            // Failures show up as the device's state; nothing to report to.
+            let _ = self.apply_to(&k, &p);
+        }
+    }
+
+    /// Writes what `p` sets for `key` and the device doesn't have yet.
+    fn apply_to(&mut self, key: &DeviceKey, p: &Profile) -> Vec<String> {
+        let Some(dp) = p.devices.get(key.as_str()) else {
+            return Vec::new();
+        };
+        let Some(t) = self.devices.get(key) else {
+            return Vec::new();
+        };
+        if t.state.connection != Connection::Connected {
+            return Vec::new();
+        }
+        let mut errors = Vec::new();
+        for w in plan(&t.state, dp) {
+            let r = match w {
+                Write::Setting(id, v) => self.set(key, id, v).map(|_| ()),
+                Write::Dpi(x) => self.set_dpi(key, DpiStage { x, y: x }).map(|_| ()),
+            };
+            if let Err(e) = r {
+                errors.push(format!("{}: {e}", t_name(&self.devices, key)));
+            }
+        }
+        errors
+    }
+
     /// Re-reads one device's DPI and settings into the state store.
     fn reload_controls(&mut self, key: &DeviceKey) {
         let Ok(d) = self.device_mut(key) else { return };
@@ -503,6 +652,12 @@ impl Core {
         Snapshot {
             generation: self.generation,
             devices: self.devices.values().map(|t| t.state.clone()).collect(),
+            profile: self.active().map(|p| ActiveProfile {
+                id: p.id.clone(),
+                name: p.name.clone(),
+                by_rule: self.rule.is_some(),
+            }),
+            base_profile: self.base.as_ref().map(|p| p.id.clone()),
         }
     }
 
@@ -512,6 +667,68 @@ impl Core {
             self.readers.stop(e.id);
         }
     }
+}
+
+/// One write a profile needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Write {
+    Setting(SettingId, Value),
+    Dpi(u32),
+}
+
+/// The writes that bring `state` to what `dp` says: only values that differ,
+/// only settings the device has, host mode first (DPI and polling rate need
+/// it), DPI last. Values the device would reject are left out.
+fn plan(state: &DeviceState, dp: &DeviceProfile) -> Vec<Write> {
+    let mut writes = Vec::new();
+    let mut settings: Vec<_> = dp.settings.iter().collect();
+    settings.sort_by_key(|(id, _)| id.as_str() != "host_mode");
+    for (id, v) in settings {
+        let Some(s) = state.settings.iter().find(|s| s.desc.id.as_str() == id) else {
+            continue;
+        };
+        let v = Value::from(*v);
+        if s.value == Some(v) || s.desc.validate(v).is_err() {
+            continue;
+        }
+        writes.push(Write::Setting(s.desc.id, v));
+    }
+    if let (Some(x), Some(info)) = (dp.dpi, &state.dpi)
+        && (info.current.x != x || info.current.y != x)
+        && info.caps.nearest(x) == x
+    {
+        writes.push(Write::Dpi(x));
+    }
+    writes
+}
+
+/// What the device has now for every value `dp` sets (for restoring later).
+fn current_values(state: &DeviceState, dp: &DeviceProfile) -> DeviceProfile {
+    let mut out = DeviceProfile::default();
+    if dp.dpi.is_some() {
+        out.dpi = state
+            .dpi
+            .as_ref()
+            .filter(|i| i.current.x == i.current.y)
+            .map(|i| i.current.x);
+    }
+    for id in dp.settings.keys() {
+        if let Some(v) = state
+            .settings
+            .iter()
+            .find(|s| s.desc.id.as_str() == id)
+            .and_then(|s| s.value)
+        {
+            out.settings.insert(id.clone(), v.into());
+        }
+    }
+    out
+}
+
+fn t_name(devices: &BTreeMap<DeviceKey, Tracked>, key: &DeviceKey) -> String {
+    devices
+        .get(key)
+        .map_or_else(|| key.to_string(), |t| t.state.name.clone())
 }
 
 #[cfg(test)]

@@ -16,6 +16,7 @@ mod core;
 #[cfg(windows)]
 mod hotplug;
 pub mod ipc;
+pub mod profiles;
 mod state;
 mod worker;
 
@@ -26,9 +27,10 @@ use std::thread::JoinHandle;
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use op_core::{DeviceKey, DpiStage, Error, Result, SettingId, Value};
 
-pub use config::{Cache, Config, ThemePref};
+pub use config::{AppRule, Cache, Config, ThemePref};
 pub use core::{Backend, Core, Readers};
-pub use state::{DeviceState, DpiInfo, SettingState, Snapshot};
+pub use profiles::Profile;
+pub use state::{ActiveProfile, DeviceState, DpiInfo, SettingState, Snapshot};
 
 /// Requests to the worker. Every request that needs an answer carries a reply channel.
 #[derive(Debug)]
@@ -54,6 +56,14 @@ pub enum Command {
         dev: DeviceKey,
         stage: DpiStage,
         reply: Sender<Result<DpiStage>>,
+    },
+    /// Use a profile: picked by hand (`by_rule == false`), or by an app rule
+    /// (`by_rule == true`, `None` ends the rule). The reply lists writes that
+    /// failed; devices that are away get it when they connect.
+    ApplyProfile {
+        profile: Option<profiles::Profile>,
+        by_rule: bool,
+        reply: Sender<Vec<String>>,
     },
     /// Receive the current snapshot now and every new one after.
     Subscribe {
@@ -115,6 +125,21 @@ impl Engine {
         let (reply, rx) = bounded(1);
         self.send(Command::SetDpi { dev, stage, reply })?;
         rx.recv().map_err(|_| Error::Disconnected)?
+    }
+
+    /// See [`Command::ApplyProfile`].
+    pub fn apply_profile(
+        &self,
+        profile: Option<profiles::Profile>,
+        by_rule: bool,
+    ) -> Result<Vec<String>> {
+        let (reply, rx) = bounded(1);
+        self.send(Command::ApplyProfile {
+            profile,
+            by_rule,
+            reply,
+        })?;
+        rx.recv().map_err(|_| Error::Disconnected)
     }
 
     fn send(&self, cmd: Command) -> Result<()> {

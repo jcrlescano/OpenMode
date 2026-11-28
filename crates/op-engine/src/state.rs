@@ -47,6 +47,18 @@ pub struct Snapshot {
     pub generation: u64,
     /// Sorted by key.
     pub devices: Vec<DeviceState>,
+    /// The profile in force (an app rule's, else the one picked by hand).
+    pub profile: Option<ActiveProfile>,
+    /// Id of the profile picked by hand, if any (what to return to).
+    pub base_profile: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveProfile {
+    pub id: String,
+    pub name: String,
+    /// An app rule switched to it.
+    pub by_rule: bool,
 }
 
 impl Snapshot {

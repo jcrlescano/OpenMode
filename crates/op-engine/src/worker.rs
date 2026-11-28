@@ -148,6 +148,7 @@ pub(crate) fn run(config: Config, cache_path: Option<std::path::PathBuf>, cmds: 
     loop {
         let now = Instant::now();
         core.poll_due(now);
+        core.apply_pending();
         if let Some(s) = core.take_snapshot() {
             last = Arc::clone(&s);
             subs.retain(|tx| tx.send(Arc::clone(&s)).is_ok());
@@ -177,6 +178,9 @@ pub(crate) fn run(config: Config, cache_path: Option<std::path::PathBuf>, cmds: 
                 }
                 Ok(Command::SetDpi { dev, stage, reply }) => {
                     let _ = reply.send(core.set_dpi(&dev, stage));
+                }
+                Ok(Command::ApplyProfile { profile, by_rule, reply }) => {
+                    let _ = reply.send(core.apply_profile(profile, by_rule));
                 }
                 Ok(Command::Set { dev, id, value, reply }) => {
                     let _ = reply.send(core.set(&dev, id, value));

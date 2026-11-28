@@ -704,6 +704,7 @@ fn ipc(cmd: Option<&str>) -> Result<(), String> {
             Event::Snapshot {
                 generation,
                 devices,
+                ..
             } => {
                 println!(
                     "{t:>8.3}s  snapshot gen {generation}: {} devices",

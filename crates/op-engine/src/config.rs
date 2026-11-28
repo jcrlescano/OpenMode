@@ -21,6 +21,35 @@ pub struct Config {
     pub show_taskbar: bool,
     /// Light or dark for the flyout and the control window: follow Windows, or fixed.
     pub theme: ThemePref,
+    /// Id of the profile picked by hand (applied at start and on connect).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    /// App rules: switch profile while an app is in front. Off until you add one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<AppRule>,
+}
+
+/// "When `exe` is in front, use `profile`; go back when it closes."
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppRule {
+    /// Executable file name, compared without case (`VALORANT-Win64-Shipping.exe`).
+    pub exe: String,
+    /// Profile id.
+    pub profile: String,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl AppRule {
+    /// True if `exe_path` (a full path or a file name) is this rule's app.
+    pub fn matches(&self, exe_path: &str) -> bool {
+        let name = exe_path.rsplit(['\\', '/']).next().unwrap_or(exe_path);
+        self.enabled && name.eq_ignore_ascii_case(self.exe.trim())
+    }
 }
 
 impl Default for Config {
@@ -31,6 +60,8 @@ impl Default for Config {
             critical_battery_percent: 15,
             show_taskbar: true,
             theme: ThemePref::System,
+            profile: None,
+            rules: Vec::new(),
         }
     }
 }
@@ -202,6 +233,33 @@ mod tests {
         assert!(ThemePref::Dark.dark(false) && !ThemePref::Light.dark(true));
         let c: Config = toml::from_str("theme = \"light\"\n").unwrap();
         assert_eq!(c.theme, ThemePref::Light);
+    }
+
+    #[test]
+    fn app_rules() {
+        let c: Config = toml::from_str(
+            "profile = \"work\"\n[[rules]]\nexe = \"VALORANT-Win64-Shipping.exe\"\nprofile = \"valorant\"\n",
+        )
+        .unwrap();
+        assert_eq!(c.profile.as_deref(), Some("work"));
+        let r = &c.rules[0];
+        assert!(r.enabled);
+        assert!(r.matches(
+            r"C:\Riot Games\VALORANT\live\ShooterGame\Binaries\Win64\valorant-win64-shipping.exe"
+        ));
+        assert!(r.matches("VALORANT-Win64-Shipping.exe"));
+        assert!(!r.matches(r"C:\Windows\explorer.exe"));
+        let off = AppRule {
+            enabled: false,
+            ..r.clone()
+        };
+        assert!(!off.matches("VALORANT-Win64-Shipping.exe"));
+        // Defaults leave both out of the file.
+        let text = toml::to_string(&Config::default()).unwrap();
+        assert!(
+            !text.contains("rules") && !text.contains("profile"),
+            "{text}"
+        );
     }
 
     #[test]
