@@ -4603,6 +4603,7 @@ dependencies = [
  "ctrlc",
  "op-hid",
  "spike-util",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

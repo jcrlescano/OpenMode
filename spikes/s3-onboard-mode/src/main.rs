@@ -23,6 +23,8 @@
 //!   0x8061: fn1 getReportRateList -> bitmap(2), fn2 getReportRate -> index, fn3 setReportRate(index)
 //!           index: 0=125 Hz 1=250 2=500 3=1000 4=2000 5=4000 6=8000
 
+mod ratemeter;
+
 use std::io::{BufRead, Write as _};
 use std::sync::{Arc, Mutex};
 
@@ -174,6 +176,13 @@ fn experiment(
     dpi: &DpiRead,
     rate: Option<(u8, u16)>,
 ) -> Result<(), HidppError> {
+    println!("\nRate check: press Enter, then move the mouse in fast circles for 3 seconds.");
+    prompt();
+    println!(
+        "   measured before any change: ~{} Hz",
+        ratemeter::measure(3.0)
+    );
+
     if mode != MODE_HOST {
         println!("\n-- setOnboardMode(host)");
         h.request(f8100, 0x1, &[MODE_HOST])?;
@@ -205,12 +214,25 @@ fn experiment(
             println!("   setReportRate reply params: [{}]", hex(&reply[..4]));
             // A wireless rate change may only apply after the link renegotiates:
             // read back over a few seconds instead of once.
-            for (label, wait_ms) in [("at once", 0u64), ("after 300 ms", 300), ("after 1 s", 700), ("after 3 s", 2000)] {
+            for (label, wait_ms) in [
+                ("at once", 0u64),
+                ("after 300 ms", 300),
+                ("after 1 s", 700),
+                ("after 3 s", 2000),
+            ] {
                 std::thread::sleep(std::time::Duration::from_millis(wait_ms));
                 print!("   {label:<13}");
                 read_rate(h, f, false);
             }
-            println!("Check the rate (e.g. a polling-rate tester), then press Enter to restore.");
+            println!(
+                "Rate check again: press Enter, then move the mouse in fast circles for 3 seconds."
+            );
+            prompt();
+            println!(
+                "   measured after setReportRate: ~{} Hz",
+                ratemeter::measure(3.0)
+            );
+            println!("Press Enter to restore.");
             prompt();
         }
     }
