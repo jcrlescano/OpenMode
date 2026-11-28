@@ -149,9 +149,13 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 - **0x8061 reads take the link** (1 = Lightspeed, 0 = cable), a fact from OpenMouse. Without it the cable rate reads back.
 - **With G HUB running, G HUB keeps the mouse in host mode** and may re-apply its own values. Close G HUB when changing settings here.
 - Still open:
-  - the onboard-mode refusal of `op set`, seen on the real mouse (needs the mouse in onboard mode, so G HUB closed);
-  - whether host mode and the values survive a power cycle or receiver replug;
-  - G HUB showing the same value.
+  - receiver replug (optional; the mouse stays powered, so host mode probably survives);
+  - G HUB showing the same value (optional).
+- **Checked with you (G HUB closed):**
+  - The onboard-mode refusal works: `op set dpi 800` was refused and nothing changed.
+  - `host_mode on` then `dpi 800` works (1600 → 800, read back).
+  - **Host mode does not survive a power-off.** Off and on again, the mouse is back on its stored profile: 1600 DPI, 1000 Hz, which you had saved to onboard memory with G HUB.
+  - So host-mode settings must be re-applied every time the mouse connects. That is M8 (profiles applied on connect); the engine already reports connections.
 - Codecs for 0x2202, 0x8061 and 0x8100, tested on the S3 bytes.
 - The driver exposes `Dpi` plus the `report_rate` and `host_mode` settings.
 - `op get` on the mouse: 1600 DPI, range 100–44 000, 1000 Hz of 125 Hz–8 kHz, host mode on.
