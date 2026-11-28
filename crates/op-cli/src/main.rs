@@ -4,6 +4,7 @@
 //! - `op sniff <path | #row>` hex-dumps input reports until Ctrl+C.
 //! - `op desc <path | #row>` lists the report ids and lengths an interface declares.
 //! - `op read` prints every supported device with its battery and state.
+//! - `op watch` runs the engine and prints every change until Ctrl+C.
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -25,6 +26,10 @@ USAGE:
                               #N is the row number printed by `op probe --all`.
     op read                   Every supported device with battery, charging and
                               connection state.
+    op features               List the HID++ feature table of every Logitech
+                              device (read-only).
+    op watch                  Run the engine (hotplug, pushes, polling) and print
+                              every change until Ctrl+C.
     op desc <path | #N>       Show the report ids, directions and lengths the
                               interface declares (from its report descriptor).
     op help                   Show this text.
@@ -46,6 +51,8 @@ fn main() -> ExitCode {
             None => Err("sniff needs a path or #row (see `op probe --all`)".into()),
         },
         Some("read") => read(),
+        Some("watch") => watch(),
+        Some("features") => features(),
         Some("desc") => match args.get(1) {
             Some(target) => desc(target),
             None => Err("desc needs a path or #row (see `op probe`)".into()),
@@ -250,6 +257,164 @@ fn read() -> Result<(), String> {
     if count == 0 {
         println!("(no supported devices found; `op probe` lists what is plugged in)");
     }
+    Ok(())
+}
+
+/// Names for the HID++ features we know of (for `op features`).
+fn hidpp_feature_name(id: u16) -> &'static str {
+    match id {
+        0x0000 => "IRoot",
+        0x0001 => "IFeatureSet",
+        0x0002 => "IFeatureInfo",
+        0x0003 => "DeviceInfo",
+        0x0005 => "DeviceNameType",
+        0x0007 => "DeviceFriendlyName",
+        0x0020 => "ConfigChange",
+        0x00C2 => "DFUControl",
+        0x00D0 => "DFU",
+        0x1000 => "BatteryStatus",
+        0x1001 => "BatteryVoltage",
+        0x1004 => "UnifiedBattery",
+        0x1802 => "DeviceReset",
+        0x1803 => "GPIOAccess",
+        0x1806 => "ConfigurableDeviceProperties",
+        0x1811 => "?",
+        0x1815 => "HostsInfo",
+        0x18A1 => "?",
+        0x1B04 => "ReprogControlsV4",
+        0x1D4B => "WirelessDeviceStatus",
+        0x1DF3 => "?",
+        0x1E00 => "EnableHiddenFeatures",
+        0x1E02 => "ManageDeactivatableFeatures",
+        0x1EB0 => "TDE",
+        0x1F20 => "ADCMeasurement",
+        0x2201 => "AdjustableDpi",
+        0x2202 => "ExtendedAdjustableDpi",
+        0x2250 => "AnalysisMode",
+        0x8060 => "ReportRate",
+        0x8061 => "ExtendedReportRate",
+        0x8070 => "ColorLedEffects",
+        0x8071 => "RgbEffects",
+        0x8081 => "PerKeyLighting",
+        0x8090 => "ModeStatus",
+        0x80A4 => "AxisResponseCurve",
+        0x8100 => "OnboardProfiles",
+        0x8110 => "MouseButtonSpy",
+        0x8111 => "LatencyMonitoring",
+        _ => "?",
+    }
+}
+
+fn features() -> Result<(), String> {
+    use op_devices::{find_sibling, logitech::HidppEndpoint};
+
+    let mut hid = HidBackend::new().map_err(|e| e.to_string())?;
+    let list = hid.enumerate().map_err(|e| e.to_string())?;
+    for info in list.iter().filter(|i| i.is(0x046D, 0xFF00, 0x0002)) {
+        let t = hid.open(info).map_err(|e| e.to_string())?;
+        let short = find_sibling(&list, info, 0xFF00, 0x0001)
+            .and_then(|s| hid.open(s).ok())
+            .map(|t| Box::new(t) as Box<dyn Transport>);
+        let mut ep = HidppEndpoint::open(Box::new(t), short).map_err(|e| e.to_string())?;
+        for d in ep.hidpp_devices_mut() {
+            let (maj, min) = d.protocol();
+            println!(
+                "{} (index 0x{:02X}, HID++ {maj}.{min}) on {:04X}:{:04X}",
+                op_core::Device::info(d).name,
+                d.index(),
+                info.vid,
+                info.pid
+            );
+            match d.list_features() {
+                Ok(fs) => {
+                    println!(
+                        "  {:<5} {:<6} {:<5} {:<3} NAME",
+                        "INDEX", "ID", "FLAGS", "VER"
+                    );
+                    for (i, id, flags, ver) in fs {
+                        println!(
+                            "  0x{i:02X}  0x{id:04X} 0x{flags:02X}  {ver:<3} {}",
+                            hidpp_feature_name(id)
+                        );
+                    }
+                }
+                Err(e) => println!("  feature table unavailable: {e}"),
+            }
+        }
+    }
+    Ok(())
+}
+
+fn watch() -> Result<(), String> {
+    use op_devices::{charge_word, connection_word};
+    use op_engine::{Config, DeviceState, Engine, default_cache_path, default_config_path};
+
+    let config = match default_config_path() {
+        Some(p) => Config::load(&p).map_err(|e| e.to_string())?,
+        None => Config::default(),
+    };
+    eprintln!(
+        "engine running (poll every {} s); unplug, replug or charge a device to see events. Ctrl+C to stop.",
+        config.poll_interval().as_secs()
+    );
+    let engine = Engine::start(config, default_cache_path());
+    let snapshots = engine.subscribe();
+
+    let stop = Arc::new(AtomicBool::new(false));
+    {
+        let stop = Arc::clone(&stop);
+        ctrlc::set_handler(move || stop.store(true, Ordering::SeqCst))
+            .map_err(|e| e.to_string())?;
+    }
+
+    let describe = |d: &DeviceState| {
+        let batt = match d.battery {
+            Some(r) => format!(
+                "{}% {}{}",
+                r.percent,
+                charge_word(r.charge),
+                r.millivolts
+                    .map(|mv| format!(" {mv}mV"))
+                    .unwrap_or_default()
+            ),
+            None if d.has_battery => "battery ?".into(),
+            None => "no battery info".into(),
+        };
+        let err = d
+            .error
+            .as_deref()
+            .map(|e| format!("  (error: {e})"))
+            .unwrap_or_default();
+        format!(
+            "{:<28} {:<10} {batt}{err}",
+            truncate(&d.name, 28),
+            connection_word(d.connection)
+        )
+    };
+
+    let start = Instant::now();
+    let mut prev: Vec<DeviceState> = Vec::new();
+    while !stop.load(Ordering::SeqCst) {
+        let Ok(s) = snapshots.recv_timeout(Duration::from_millis(250)) else {
+            continue;
+        };
+        let t = start.elapsed().as_secs_f64();
+        for d in &s.devices {
+            match prev.iter().find(|p| p.key == d.key) {
+                None => println!("{t:>9.3}s  gen {:<4} + {}", s.generation, describe(d)),
+                Some(p) if p != d => {
+                    println!("{t:>9.3}s  gen {:<4} ~ {}", s.generation, describe(d))
+                }
+                _ => {}
+            }
+        }
+        for p in prev.iter().filter(|p| s.device(&p.key).is_none()) {
+            println!("{t:>9.3}s  gen {:<4} - {} (removed)", s.generation, p.name);
+        }
+        prev = s.devices.clone();
+    }
+    drop(engine);
+    eprintln!("stopped");
     Ok(())
 }
 

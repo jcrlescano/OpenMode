@@ -85,8 +85,10 @@ fn asleep_at_open_then_wakes_and_pushes() {
         1,
         &[0, 0, 0xAA],
     )));
-    let short =
-        MockTransport::new(receiver(0xC54D, 1)).reply(&[0x10, 0x01, 0x8F, 0x00, 0x1A, 0x09, 0x00]);
+    // `silence` = nothing queued when the client drains before writing.
+    let short = MockTransport::new(receiver(0xC54D, 1))
+        .silence()
+        .reply(&[0x10, 0x01, 0x8F, 0x00, 0x1A, 0x09, 0x00]);
     let mut ep = HidppEndpoint::open(Box::new(long), Some(Box::new(short))).unwrap();
     assert!(ep.client.has_short());
 

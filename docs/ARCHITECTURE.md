@@ -168,6 +168,9 @@ Discovery tools: `op probe` lists HID interfaces, and `op sniff <path>` dumps re
   - `Command` from the UI or CLI. Commands have priority over polls.
   - Hotplug wake-ups (`RegisterDeviceNotification`, GUID_DEVINTERFACE_HID).
   - Input reports from a per-endpoint reader. The reader blocks on `read_timeout` and forwards to the worker through a channel. Replies to our own requests are routed back by matching the HID++ software id or the request echo.
+    - *As built (M3):* one small reader thread per HID collection, each with **its own handle**. Windows gives every open handle a copy of each input report, so the readers never steal replies from the worker's handles. The worker drains its handles before each request, so stale pushes are never taken for the answer. A Logitech receiver gets two readers (`FF00:0001` and `FF00:0002`).
+    - Hotplug events are debounced for 300 ms, then trigger a single re-enumeration.
+    - The logic is in `op-engine/src/core.rs`, with no threads and an explicit clock, so it is tested with `MockTransport`. The threads are in `worker.rs` and `hotplug.rs`.
   - The poll timer (default 60 s, with per-device backoff when a device is asleep).
 - The commands:
 

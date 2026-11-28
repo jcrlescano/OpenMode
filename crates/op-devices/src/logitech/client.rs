@@ -56,6 +56,7 @@ impl Client {
         params: &[u8],
     ) -> Result<[u8; 16]> {
         let req = hidpp::encode(device, feature, function, params);
+        self.drain();
         if self.trace {
             eprintln!("-> {}", op_hid::hex(&req));
         }
@@ -99,6 +100,20 @@ impl Client {
                 None
             }
             _ => None,
+        }
+    }
+
+    /// Handles queued while nobody was asking (another reader thread already
+    /// forwarded them). Notifications are kept; the rest is dropped.
+    fn drain(&self) {
+        let mut buf = [0u8; 64];
+        for t in std::iter::once(&self.long).chain(self.short.as_ref()) {
+            for _ in 0..64 {
+                match t.borrow_mut().read_timeout(&mut buf, Duration::ZERO) {
+                    Ok(n) if n > 0 => {}
+                    _ => break,
+                }
+            }
         }
     }
 

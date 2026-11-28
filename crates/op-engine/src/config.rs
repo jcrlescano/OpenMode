@@ -1,0 +1,182 @@
+//! `config.toml` and the device cache, both under `%APPDATA%\open-peripherals`.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use op_core::{DeviceKind, Error, Result};
+use serde::{Deserialize, Serialize};
+
+/// User settings. Every field has a default, so a partial or missing file works.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    /// Battery poll interval for connected devices, in seconds.
+    pub poll_interval_secs: u64,
+    /// "Low battery" threshold in percent (tray colour, toast).
+    pub low_battery_percent: u8,
+    /// "Critical battery" threshold in percent.
+    pub critical_battery_percent: u8,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            poll_interval_secs: 60,
+            low_battery_percent: 30,
+            critical_battery_percent: 15,
+        }
+    }
+}
+
+impl Config {
+    pub fn poll_interval(&self) -> Duration {
+        Duration::from_secs(self.poll_interval_secs.clamp(5, 3600))
+    }
+
+    /// Loads `path`; a missing file gives the defaults.
+    pub fn load(path: &Path) -> Result<Self> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => toml::from_str(&text)
+                .map_err(|e| Error::InvalidValue(format!("{}: {e}", path.display()))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(Error::Io(format!("{}: {e}", path.display()))),
+        }
+    }
+
+    pub fn save(&self, path: &Path) -> Result<()> {
+        write_toml(path, self)
+    }
+}
+
+/// What we remember about a device between runs, so a device that is asleep
+/// at startup still shows its real name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CachedDevice {
+    pub name: String,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Cache {
+    #[serde(default)]
+    pub devices: BTreeMap<String, CachedDevice>,
+}
+
+impl Cache {
+    /// Loads `path`; a missing or unreadable cache is simply empty.
+    pub fn load(path: &Path) -> Self {
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|t| toml::from_str(&t).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, path: &Path) -> Result<()> {
+        write_toml(path, self)
+    }
+}
+
+pub fn kind_to_str(kind: DeviceKind) -> &'static str {
+    match kind {
+        DeviceKind::Mouse => "mouse",
+        DeviceKind::Keyboard => "keyboard",
+        DeviceKind::Headset => "headset",
+        DeviceKind::Receiver => "receiver",
+        _ => "other",
+    }
+}
+
+pub fn kind_from_str(s: &str) -> DeviceKind {
+    match s {
+        "mouse" => DeviceKind::Mouse,
+        "keyboard" => DeviceKind::Keyboard,
+        "headset" => DeviceKind::Headset,
+        "receiver" => DeviceKind::Receiver,
+        _ => DeviceKind::Other,
+    }
+}
+
+/// `%APPDATA%\open-peripherals`, or `None` if APPDATA is not set.
+pub fn data_dir() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("open-peripherals"))
+}
+
+fn write_toml<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    let text = toml::to_string_pretty(value).map_err(|e| Error::Io(e.to_string()))?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| Error::Io(format!("{}: {e}", dir.display())))?;
+    }
+    // Write to a temp file and rename, so a crash never leaves half a file.
+    let tmp = path.with_extension("toml.tmp");
+    std::fs::write(&tmp, text).map_err(|e| Error::Io(format!("{}: {e}", tmp.display())))?;
+    std::fs::rename(&tmp, path).map_err(|e| Error::Io(format!("{}: {e}", path.display())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("op-engine-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir.join("file.toml")
+    }
+
+    #[test]
+    fn config_defaults_and_partial_files() {
+        let p = temp("cfg");
+        assert_eq!(Config::load(&p).unwrap(), Config::default());
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, "poll_interval_secs = 30\n").unwrap();
+        let c = Config::load(&p).unwrap();
+        assert_eq!(c.poll_interval_secs, 30);
+        assert_eq!(c.low_battery_percent, 30);
+        std::fs::write(&p, "poll_interval_secs = \"x\"\n").unwrap();
+        assert!(Config::load(&p).is_err());
+    }
+
+    #[test]
+    fn config_round_trip_and_clamp() {
+        let p = temp("cfg-rt");
+        let c = Config {
+            poll_interval_secs: 1,
+            ..Config::default()
+        };
+        c.save(&p).unwrap();
+        assert_eq!(Config::load(&p).unwrap(), c);
+        assert_eq!(c.poll_interval(), Duration::from_secs(5));
+    }
+
+    #[test]
+    fn cache_round_trip() {
+        let p = temp("cache");
+        assert_eq!(Cache::load(&p), Cache::default());
+        let mut c = Cache::default();
+        c.devices.insert(
+            "046d:c54d/315236653432.1".into(),
+            CachedDevice {
+                name: "PRO X 2".into(),
+                kind: "mouse".into(),
+            },
+        );
+        c.save(&p).unwrap();
+        assert_eq!(Cache::load(&p), c);
+        std::fs::write(&p, "garbage = [").unwrap();
+        assert_eq!(Cache::load(&p), Cache::default());
+    }
+
+    #[test]
+    fn kinds() {
+        for k in [
+            DeviceKind::Mouse,
+            DeviceKind::Keyboard,
+            DeviceKind::Headset,
+            DeviceKind::Receiver,
+            DeviceKind::Other,
+        ] {
+            assert_eq!(kind_from_str(kind_to_str(k)), k);
+        }
+    }
+}

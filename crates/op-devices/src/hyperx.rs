@@ -90,6 +90,14 @@ impl HyperxDevice {
 
     /// Sends `q` and waits for its reply. Returns the value byte and the whole report.
     fn query(&mut self, q: &Query) -> Result<(u8, Vec<u8>)> {
+        // Drop queued pushes so a stale one is not taken for the answer.
+        let mut junk = [0u8; 128];
+        for _ in 0..64 {
+            match self.t.read_timeout(&mut junk, Duration::ZERO) {
+                Ok(n) if n > 0 => {}
+                _ => break,
+            }
+        }
         let out = hyperx::padded(self.spec, q.request);
         if crate::trace_enabled() {
             eprintln!("-> {}", op_hid::hex(&out));
@@ -214,15 +222,29 @@ impl Endpoint for HyperxEndpoint {
 
     fn on_input(&mut self, report: &[u8]) -> Vec<DeviceEvent> {
         let d = &mut self.device;
+        if let Some(v) = d.spec.link_push.and_then(|r| r.value(report)) {
+            let state = if d.spec.link_push_rule.connected(v) {
+                Connection::Connected
+            } else {
+                Connection::Asleep
+            };
+            d.connection = state;
+            return vec![DeviceEvent::Connection {
+                key: d.info.key.clone(),
+                state,
+            }];
+        }
         if let Some(c) = d.spec.charging.and_then(|q| q.value(report)) {
             d.last_charge = Some(d.spec.charge_map.state(c));
         }
         match d.spec.battery.and_then(|q| q.value(report)) {
             Some(pct) if !d.battery_is_off(pct) => {
                 d.connection = Connection::Connected;
+                let mut reading = hyperx::reading(pct, d.last_charge);
+                reading.millivolts = d.spec.millivolts(report);
                 vec![DeviceEvent::Battery {
                     key: d.info.key.clone(),
-                    reading: hyperx::reading(pct, d.last_charge),
+                    reading,
                 }]
             }
             _ => Vec::new(),
@@ -356,6 +378,22 @@ mod tests {
         }
         // A 0xFF battery push is not a reading.
         assert!(ep.on_input(&[0x0D, 0, 0, 0, 0x01, 0xFF]).is_empty());
+        // Link pushes (type 12): 0 = headset off, 1 = on again.
+        assert!(matches!(
+            &ep.on_input(&[0x0D, 0, 0, 0, 0x0C, 0x00])[..],
+            [DeviceEvent::Connection {
+                state: Connection::Asleep,
+                ..
+            }]
+        ));
+        assert_eq!(ep.devices()[0].connection(), Connection::Asleep);
+        assert!(matches!(
+            &ep.on_input(&[0x0D, 0, 0, 0, 0x0C, 0x01])[..],
+            [DeviceEvent::Connection {
+                state: Connection::Connected,
+                ..
+            }]
+        ));
     }
 }
 

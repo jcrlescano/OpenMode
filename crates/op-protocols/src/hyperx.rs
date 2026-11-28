@@ -97,6 +97,9 @@ pub struct HyperxSpec {
     /// queries are skipped and the headset is shown as off.
     pub link: Option<Query>,
     pub link_rule: LinkRule,
+    /// Unsolicited "headset connected or disconnected" report, and how to read it.
+    pub link_push: Option<Reply>,
+    pub link_push_rule: LinkRule,
     /// The bytes were confirmed on this exact model by someone with the hardware.
     pub confirmed: bool,
 }
@@ -110,8 +113,10 @@ impl HyperxSpec {
     }
 
     /// Millivolts from a battery reply, if the spec has them and they look sane.
+    /// Only the direct answer to the battery query carries them, not pushes.
     pub fn millivolts(&self, report: &[u8]) -> Option<u16> {
         let i = self.battery_mv_at?;
+        self.battery?.replies.first()?.value(report)?;
         let mv = u16::from_be_bytes([*report.get(i)?, *report.get(i + 1)?]);
         (2500..=5000).contains(&mv).then_some(mv)
     }
@@ -168,6 +173,11 @@ pub const CLOUD_III_S_WIRELESS: HyperxSpec = HyperxSpec {
         }],
     }),
     link_rule: LinkRule::Equals(2),
+    link_push: Some(Reply {
+        at: &[(0, 0x0D), (4, 0x0C)],
+        value_at: 5,
+    }),
+    link_push_rule: LinkRule::Equals(1),
     confirmed: false,
 };
 
@@ -210,6 +220,8 @@ pub const CLOUD_III_WIRELESS: HyperxSpec = HyperxSpec {
     charge_map: ChargeMap::NonZero,
     link: None,
     link_rule: LinkRule::NonZero,
+    link_push: None,
+    link_push_rule: LinkRule::NonZero,
     confirmed: false,
 };
 
@@ -246,6 +258,8 @@ pub const CLOUD_ALPHA_WIRELESS: HyperxSpec = HyperxSpec {
         }],
     }),
     link_rule: LinkRule::NonZero,
+    link_push: None,
+    link_push_rule: LinkRule::NonZero,
     confirmed: false,
 };
 
@@ -298,6 +312,11 @@ mod tests {
 
     #[test]
     fn cloud_iii_s_battery_reply_and_push() {
+        // Millivolts only come from the direct answer, never from a push.
+        assert_eq!(
+            CLOUD_III_S_WIRELESS.millivolts(&[0x0D, 0, 0, 0, 0x01, 0x40, 0, 0x0F, 0x40]),
+            None
+        );
         let s = CLOUD_III_S_WIRELESS;
         let q = s.battery.unwrap();
         // Published capture: 71 %, 3904 mV.

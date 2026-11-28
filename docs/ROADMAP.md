@@ -9,7 +9,7 @@ Each milestone ends with something you can run, plus a short list of **done when
 | 0 | Spikes | 1 week | ◐ |
 | 1 | Foundations + `op probe` | 1 week | ☑ |
 | 2 | Monitoring: Logitech + HyperX | 2 weeks | ☑ |
-| 3 | Engine | 2 weeks | ☐ |
+| 3 | Engine | 2 weeks | ◐ |
 | 4 | Tray app (**first usable build, v0.1**) | 2 weeks | ☐ |
 | 5 | Control: Logitech DPI and polling rate | 2 weeks | ☐ |
 | 6 | Control: HyperX headset settings | 1–2 weeks | ☐ |
@@ -85,17 +85,23 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 ## M3: Engine
 
-- [ ] A worker thread with `select!` over: commands, hotplug, input reports, and the poll timer.
-- [ ] Per-device backoff when asleep (60 s → 2 m → 5 m, reset on any event).
-- [ ] State store + `Arc<Snapshot>` publication with a generation number.
-- [ ] `Command::{Refresh, Get, Set}` with replies, and read-back verification.
-- [ ] Config file (`config.toml`) with load/save and defaults. Device names and feature indexes are cached on disk.
-- [ ] `op watch`: a CLI that subscribes to snapshots and prints changes. This is the engine's test harness.
+- [x] A worker thread with `select!` over: commands, hotplug, input reports, and the poll timer.
+- [x] Per-device backoff when asleep (60 s → 2 m → 5 m, reset on any event).
+- [x] State store + `Arc<Snapshot>` publication with a generation number.
+- [x] `Command::{Refresh, Get, Set}` with replies, and read-back verification.
+- [x] Config file (`config.toml`) with load/save and defaults. Device names are cached on disk (`cache.toml`), so a device that is asleep at startup still shows its real name. *(Caching feature indexes is deferred: discovery already takes only ~60–75 ms.)*
+- [x] `op watch`: a CLI that subscribes to snapshots and prints changes. This is the engine's test harness.
 
 **Done when:**
 - Unplugging and replugging the receiver is picked up within 1 s with no polling.
 - A battery change arrives through a push event.
 - Idle CPU is 0.0% in Task Manager over 5 minutes.
+
+**Status (2026-11-28):** built and tested (10 engine tests with mock devices and a fake clock), and run on the hardware with `op watch`:
+- **Push event: confirmed.** The headset pushed 31% → 30% without being polled.
+- **Idle CPU:** 0.03 s in 85 s (~0.04%) quiet. With G HUB running, each mouse click arrives as a MouseButtonSpy (`0x8110`) report that G HUB turned on. That costs ~0.15 ms per report, ~0.1% while clicking.
+- **RAM:** 8.9–9.7 MB working set (release build).
+- **Still open:** the replug test (unplug and replug the receiver and the dongle with `op watch` running), and a 5-minute Task Manager check.
 
 ## M4: Tray app (v0.1, the first usable build)
 

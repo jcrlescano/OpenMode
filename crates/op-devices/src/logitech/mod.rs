@@ -105,6 +105,29 @@ impl HidppDevice {
         self.protocol
     }
 
+    /// The full feature table over IFeatureSet (0x0001): `(index, id, flags, version)`.
+    /// Read-only; used by `op features` and when adding a device.
+    pub fn list_features(&mut self) -> Result<Vec<(u8, u16, u8, u8)>> {
+        let fs = self
+            .lookup(feature::FEATURE_SET)?
+            .ok_or(Error::Unsupported)?;
+        let count = root::parse_feature_count(&self.client.request(
+            self.index,
+            fs,
+            root::FEATURE_SET_FN_COUNT,
+            &[],
+        )?)?;
+        let mut out = vec![(0, feature::ROOT, 0, 0)];
+        for i in 1..=count {
+            let p = self
+                .client
+                .request(self.index, fs, root::FEATURE_SET_FN_ID, &[i])?;
+            let (id, flags, version) = root::parse_feature_id(&p)?;
+            out.push((i, id, flags, version));
+        }
+        Ok(out)
+    }
+
     /// Index of a feature, if the device has it.
     pub fn feature_index(&self, id: u16) -> Option<u8> {
         self.features
@@ -308,6 +331,10 @@ impl HidppEndpoint {
 
     pub fn hidpp_devices(&self) -> &[HidppDevice] {
         &self.devices
+    }
+
+    pub fn hidpp_devices_mut(&mut self) -> &mut [HidppDevice] {
+        &mut self.devices
     }
 
     fn key(&self, index: u8) -> DeviceKey {

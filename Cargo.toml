@@ -15,9 +15,13 @@ op-core = { path = "crates/op-core" }
 op-hid = { path = "crates/op-hid" }
 op-protocols = { path = "crates/op-protocols" }
 op-devices = { path = "crates/op-devices" }
+op-engine = { path = "crates/op-engine" }
 hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
 windows-sys = "0.61"
 ctrlc = "3.5"
+crossbeam-channel = "0.5"
+serde = { version = "1", features = ["derive"] }
+toml = "1"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
