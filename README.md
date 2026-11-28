@@ -1,0 +1,47 @@
+# open-peripherals
+
+A native Rust app for Windows that **monitors** wireless peripherals (battery, connection) and **controls** them (DPI, polling rate, buttons, lighting, profiles, headset settings) without vendor software.
+
+Status: **early development** (milestones 0–1). Nothing user-facing yet beyond the `op` developer CLI.
+
+First devices: Logitech PRO X SUPERLIGHT 2 (HID++ 2.0 over Lightspeed) and HyperX wireless headsets.
+
+## Build
+
+Requires a stable Rust toolchain (MSVC target on Windows). No C toolchain is needed: HID goes through `hidapi`'s pure-Rust `windows-native` backend.
+
+```powershell
+cargo build
+cargo test
+cargo clippy --all-targets -- -D warnings
+```
+
+## The `op` CLI
+
+```powershell
+cargo run -p op-cli -- probe          # Logitech/HyperX HID interfaces
+cargo run -p op-cli -- probe --all    # every HID interface, with row numbers
+cargo run -p op-cli -- sniff "#15"    # hex-dump input reports from row 15 until Ctrl+C
+```
+
+`op probe` shows VID, PID, usage page:usage, input/output report lengths (including the report id), USB interface, product, serial and path. Use it together with `op sniff` to capture bytes while a vendor app changes a setting.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `crates/op-core` | Device model, capability traits, setting schema, errors |
+| `crates/op-hid` | `Transport` trait, hidapi backend, `MockTransport` |
+| `crates/op-protocols` | Pure codecs (HID++, HyperX); no I/O |
+| `crates/op-devices` | Drivers mapping protocol features to capabilities |
+| `crates/op-engine` | Worker thread owning all device I/O |
+| `crates/op-cli` | `op` developer CLI |
+| `crates/op-app` | Tray + control window (stub) |
+| `spikes/` | Throwaway milestone-0 experiments, outside the workspace |
+| `docs/` | Plan, architecture, roadmap, decisions, protocol notes, designs |
+
+Start with [docs/PLAN.md](docs/PLAN.md).
+
+## License
+
+Not decided yet (see [docs/DECISIONS.md](docs/DECISIONS.md) #6). Protocol facts are re-implemented from public references; no code is copied from the GPL/AGPL projects listed in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §8.

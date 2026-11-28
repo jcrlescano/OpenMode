@@ -1,0 +1,22 @@
+[package]
+name = "op-hid"
+description = "HID transport for open-peripherals: Transport trait, hidapi backend, MockTransport."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+op-core.workspace = true
+hidapi.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_Security",
+    "Win32_Devices_HumanInterfaceDevice",
+] }
+
+[lints]
+workspace = true

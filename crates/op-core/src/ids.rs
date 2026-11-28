@@ -1,0 +1,21 @@
+//! Well-known setting ids. Drivers reuse these so the same knob looks and
+//! behaves the same across vendors, and profiles stay portable.
+
+use crate::SettingId;
+
+/// Polling / report rate in Hz.
+pub const REPORT_RATE: SettingId = SettingId("report_rate");
+/// Lift-off distance.
+pub const LIFT_OFF: SettingId = SettingId("lift_off");
+/// Host mode (true) vs the mouse's onboard profiles (false).
+pub const HOST_MODE: SettingId = SettingId("host_mode");
+/// Sidetone on/off.
+pub const SIDETONE: SettingId = SettingId("sidetone");
+/// Sidetone level.
+pub const SIDETONE_LEVEL: SettingId = SettingId("sidetone.level");
+/// Auto power-off delay in minutes (0 = never).
+pub const AUTO_OFF_MINUTES: SettingId = SettingId("auto_off.minutes");
+/// Voice prompts on/off.
+pub const VOICE_PROMPTS: SettingId = SettingId("voice_prompts");
+/// Microphone monitoring on/off.
+pub const MIC_MONITOR: SettingId = SettingId("mic_monitor");

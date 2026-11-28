@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["spikes"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+# license: undecided, see docs/DECISIONS.md #6
+
+[workspace.dependencies]
+op-core = { path = "crates/op-core" }
+op-hid = { path = "crates/op-hid" }
+hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
+windows-sys = "0.61"
+ctrlc = "3.5"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "warn"
+dbg_macro = "warn"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
