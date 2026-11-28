@@ -8,7 +8,7 @@ Each milestone ends with something you can run, plus a short list of **done when
 |---|---|---|---|
 | 0 | Spikes | 1 week | ◐ |
 | 1 | Foundations + `op probe` | 1 week | ☑ |
-| 2 | Monitoring: Logitech + HyperX | 2 weeks | ◐ |
+| 2 | Monitoring: Logitech + HyperX | 2 weeks | ☑ |
 | 3 | Engine | 2 weeks | ☐ |
 | 4 | Tray app (**first usable build, v0.1**) | 2 weeks | ☐ |
 | 5 | Control: Logitech DPI and polling rate | 2 weeks | ☐ |
@@ -74,15 +74,14 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 - Turning the mouse off shows "asleep", not an error.
 - The parsers have 100% branch coverage on the fixtures.
 
-**Status (2026-11-28):** in progress.
+**Status (2026-11-28):** done.
 - `op read` shows both devices, each found in ~60–75 ms and each replayed from a captured fixture:
   - `PRO X 2 · mouse · connected · 49% · discharging · hidpp 0x1004`
   - `HyperX Cloud III S Wireless · headset · connected · 31% · discharging · 3765 mV`
 - The HID++ endpoint also listens on the receiver's short collection (`FF00:0001`). On Windows, that's where the "device unreachable" errors and the `0x41` connection notices arrive.
 - **Mouse off, checked on hardware:** the receiver answered "unreachable" on the short collection in 20 ms, and `op read` lists the mouse as asleep instead of failing.
-- Still open:
-  1. Comparing the percentages against G HUB and NGENUITY.
-  2. Branch coverage isn't measured yet.
+- **The percentages match G HUB and NGENUITY**, as you confirmed.
+- **Deferred:** branch coverage isn't measured. It moves to M10 (`cargo llvm-cov` in CI).
 
 ## M3: Engine
 
@@ -163,6 +162,7 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 ## M10: Packaging, CI and releases (starts with M4)
 
 - [ ] GitHub Actions: fmt, clippy, test, cargo-deny, and a release build on tags.
+- [ ] Coverage report (`cargo llvm-cov`), with branch coverage for the `op-protocols` parsers (deferred from M2).
 - [ ] Artifacts: a portable zip, then an installer (Inno Setup or MSIX). Code signing once there's a certificate.
 - [ ] An update check against GitHub Releases, which can be turned off.
 - [ ] A size budget enforced in CI: the release exe should be under 15 MB.
@@ -180,6 +180,6 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 | Device | Transport | Owner | Verified features |
 |---|---|---|---|
-| Logitech PRO X SUPERLIGHT 2 | Lightspeed receiver `C54D` (confirmed), USB-C wired (`C09B` expected) | you | HID++ 4.2 on index 0x01; 0x1004 battery read; 0x8100/0x2202/0x8061 read (S1, S3) |
+| Logitech PRO X SUPERLIGHT 2 | Lightspeed receiver `C54D` (confirmed), USB-C wired (`C09B` expected) | you | battery (0x1004) matches G HUB; asleep detected; 0x8100/0x2202/0x8061 read (S3) |
 | HyperX Cloud Alpha Wireless | USB dongle 03F0:098D | later sibling (DECISIONS #9) | none yet |
-| HyperX Cloud III S Wireless | USB dongle 03F0:06BE, vendor page `FF13:0001` (62 bytes) | you (first headset target) | enumerated (S1) |
+| HyperX Cloud III S Wireless | USB dongle 03F0:06BE, control on `01C0:0001` (64 bytes) | you (first headset target) | battery, voltage, charging, link; battery matches NGENUITY |
