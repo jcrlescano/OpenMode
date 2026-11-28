@@ -1,0 +1,249 @@
+# open-peripherals — Architecture
+
+open-peripherals is one lightweight native app for two jobs:
+1. **Monitor** wireless peripherals: battery and connection, in the tray.
+2. **Control** them: DPI, polling rate, buttons, lighting, profiles, and headset sidetone, auto-off, mic and so on. The aim is to replace vendor apps (G HUB, NGENUITY), the way [OpenMouse](https://github.com/OpenMouse-Project) does in the browser.
+
+It has to stay fast and small, and adding a device, a protocol or a whole new kind of control has to be cheap.
+
+---
+
+## 1. Layers
+
+```
+┌────────────────────────────── op-app (binary) ──────────────────────────────┐
+│ Tray thread (Win32)   GPUI control window (on demand)   Toasts   Autostart  │
+└───────────────▲──────────────────────────────┬──────────────────────────────┘
+        Event (Arc<Snapshot>)            Command + reply
+┌───────────────┴──────────────────────────────▼──────────────────────────────┐
+│ op-engine   Worker thread: owns every device, serialises all I/O            │
+│             Scheduler · Hotplug · State store · Profiles · App-switch rules │
+└──────────────────────────────────────┬──────────────────────────────────────┘
+                                       │ DRIVERS registry
+┌──────────────────────────────────────▼──────────────────────────────────────┐
+│ op-devices  Drivers: logitech::Hidpp, hyperx::CloudAlpha, ...               │
+│             Turn protocol features into Capabilities                        │
+├─────────────────────────────────────────────────────────────────────────────┤
+│ op-protocols  Pure codecs: no I/O, no OS. Encode request → bytes,           │
+│               decode bytes → typed value. 100% unit-testable.               │
+├─────────────────────────────────────────────────────────────────────────────┤
+│ op-hid       trait Transport · hidapi (windows-native) · MockTransport      │
+├─────────────────────────────────────────────────────────────────────────────┤
+│ op-core      DeviceInfo, Capability traits, Setting schema, Value, Error    │
+└─────────────────────────────────────────────────────────────────────────────┘
+          op-cli: `op probe | read | get | set | sniff` (dev tool, no UI)
+```
+
+The rule: **lower layers never know about higher ones.**
+- `op-protocols` has no dependencies beyond `op-core`, so it can be fuzzed, tested and reused, and could even target WASM later.
+- Only `op-app` depends on GPUI.
+
+### Workspace
+
+```
+open-peripherals/
+├─ Cargo.toml                # [workspace]
+├─ crates/
+│  ├─ op-core/
+│  ├─ op-hid/
+│  ├─ op-protocols/          # hidpp/, hyperx/, ...
+│  ├─ op-devices/            # logitech/, hyperx/, registry.rs
+│  ├─ op-engine/
+│  ├─ op-cli/
+│  └─ op-app/
+├─ docs/                     # all docs, plans, designs
+└─ tests/fixtures/           # captured byte frames per device
+```
+
+---
+
+## 2. Device model: capabilities
+
+A device is **a set of capabilities**, found at runtime. A Logitech mouse might have Battery + Dpi + ReportRate + Buttons + Lighting. A HyperX headset might have Battery + Sidetone + AutoOff. The UI, the profiles and the CLI all work on capabilities and never on vendors.
+
+There are two kinds of capability.
+
+### 2a. Typed capabilities (complex, structured)
+
+```rust
+pub trait Device {
+    fn info(&self) -> &DeviceInfo;                     // key, name, kind, vendor, verified-level
+
+    // Each returns None by default. A driver overrides only what the device supports.
+    fn battery(&mut self)  -> Option<&mut dyn Battery>  { None }
+    fn dpi(&mut self)      -> Option<&mut dyn Dpi>      { None }  // stages, current stage, min/max/step
+    fn buttons(&mut self)  -> Option<&mut dyn Buttons>  { None }  // list controls, remap, reset
+    fn lighting(&mut self) -> Option<&mut dyn Lighting> { None }  // zones + effects
+    fn profiles(&mut self) -> Option<&mut dyn OnboardProfiles> { None }
+
+    // Generic knobs, see 2b
+    fn settings(&mut self) -> Option<&mut dyn Settings> { None }
+}
+
+pub trait Battery { fn read(&mut self) -> Result<Reading>; }
+pub trait Dpi {
+    fn caps(&self) -> DpiCaps;                       // range, step, max stages
+    fn get(&mut self) -> Result<DpiState>;           // stages + active stage
+    fn set(&mut self, s: &DpiState) -> Result<()>;
+}
+```
+
+**To add a new kind of control** (for example `Haptics` or `Equalizer`), add a trait and one default-`None` accessor. **No existing driver changes.**
+
+### 2b. Generic settings (the long tail)
+
+Most knobs are a single scalar: polling rate, lift-off distance, debounce, sidetone on/off and level, auto-off minutes, mic mute, voice prompts, angle snapping, and so on. Instead of a trait for each, a driver *describes* them:
+
+```rust
+pub struct SettingDesc {
+    pub id: SettingId,                 // stable string, e.g. "report_rate", "sidetone.level"
+    pub label: &'static str,
+    pub group: Group,                  // Performance | Audio | Power | Lighting | ...
+    pub kind: SettingKind,
+}
+pub enum SettingKind {
+    Toggle,
+    Range  { min: i32, max: i32, step: i32, unit: Unit },
+    Choice (&'static [(i32, &'static str)]),     // e.g. [(1000,"1000 Hz"), (500,"500 Hz"), ...]
+}
+pub enum Value { Bool(bool), Int(i32) }
+
+pub trait Settings {
+    fn describe(&self) -> &[SettingDesc];
+    fn get(&mut self, id: &SettingId) -> Result<Value>;
+    fn set(&mut self, id: &SettingId, v: Value) -> Result<()>;
+}
+```
+
+- **The UI draws these on its own:** a toggle, a slider or a dropdown, grouped. A new headset setting needs *zero* UI code.
+- **Profiles store them as `id = value`,** so they work the same for every device.
+- **Well-known ids** (`report_rate`, `lift_off`, `sidetone.level`, `auto_off.minutes`, ...) live in `op-core::ids`. That way the same knob looks and behaves the same across vendors.
+
+### 2c. Support level
+
+Every `DeviceInfo` has `support: Verified | Untested | ReadOnly`, the same idea OpenMouse uses. Writes to `Untested` devices ask the user to confirm once.
+
+---
+
+## 3. Drivers and endpoints (the extension point)
+
+```rust
+pub struct HidMatch { vid: u16, pids: &'static [u16], usage_page: u16, usage: u16, min_report_len: u16 }
+
+pub trait Driver: Sync {
+    fn name(&self) -> &'static str;
+    fn matches(&self) -> &'static [HidMatch];
+    fn open(&self, t: Box<dyn Transport>, info: &HidInfo) -> Result<Box<dyn Endpoint>>;
+}
+
+/// One open HID interface. A receiver is one endpoint holding several devices.
+pub trait Endpoint {
+    fn devices(&mut self) -> &mut [Box<dyn Device>];   // re-enumerated on pairing/connection events
+    fn on_input(&mut self, report: &[u8]) -> Vec<DeviceEvent>; // push: battery changed, connected, DPI button pressed...
+}
+
+pub static DRIVERS: &[&dyn Driver] = &[&logitech::HIDPP, &hyperx::CLOUD_ALPHA /* add here */];
+```
+
+Devices on the same receiver share the endpoint's transport through `Rc<RefCell<…>>`. This is safe because everything runs on the single engine worker thread, so nothing needs `Send` or locks.
+
+### How to add things
+
+| You want to add | You touch |
+|---|---|
+| A new product on a known protocol (new Logitech receiver, new HID++ mouse) | One PID in a match table. Features are discovered at runtime. |
+| A sibling device with different bytes (another HyperX headset) | One `const HyperxSpec { … }` |
+| A new vendor protocol | `op-protocols/foo/` (codec) + `op-devices/foo/` (driver) + one line in `DRIVERS` |
+| A new kind of control | One trait in `op-core` + a default accessor on `Device` + one UI panel |
+| A new scalar knob | Nothing structural: add a `SettingDesc` in the driver |
+
+Discovery tools: `op probe` lists HID interfaces, and `op sniff <path>` dumps reports. Use them while G HUB or NGENUITY makes a change, to capture the bytes for a new device.
+
+---
+
+## 4. Engine
+
+- **One worker thread** owns every endpoint. That gives us no locks and no async runtime, and it means monitoring and control can never send interleaved bytes to a device.
+- Event sources, multiplexed with `crossbeam_channel::select!`:
+  - `Command` from the UI or CLI. Commands have priority over polls.
+  - Hotplug wake-ups (`RegisterDeviceNotification`, GUID_DEVINTERFACE_HID).
+  - Input reports from a per-endpoint reader. The reader blocks on `read_timeout` and forwards to the worker through a channel. Replies to our own requests are routed back by matching the HID++ software id or the request echo.
+  - The poll timer (default 60 s, with per-device backoff when a device is asleep).
+- The commands:
+
+```rust
+enum Command {
+    Refresh,
+    Get      { dev: DeviceKey, id: SettingId,          reply: Reply<Value> },
+    Set      { dev: DeviceKey, id: SettingId, v: Value, reply: Reply<()> },
+    SetDpi   { dev: DeviceKey, state: DpiState,         reply: Reply<()> },
+    Remap    { dev: DeviceKey, control: u16, action: Action, reply: Reply<()> },
+    ApplyProfile { dev: DeviceKey, profile: ProfileId,  reply: Reply<()> },
+}
+```
+
+- **Writes are verified:** after a `set`, the value is read back and the snapshot is updated from the device, not from what we asked for.
+- **State store:** `HashMap<DeviceKey, DeviceState>`. It holds battery, connection, and the last-known values of every capability. After each change the worker publishes an `Arc<Snapshot>` (generation-numbered). The UI redraws only on new generations.
+- **Caching:** HID++ feature indexes, device names and capability descriptions are discovered once per connection and cached on disk by serial or unit-id. A reconnect costs a single round trip.
+
+### Profiles and app switching
+
+- **Host profiles** are TOML files under `%APPDATA%\open-peripherals\profiles\`. Each holds per-device `SettingId = Value` entries, plus DPI stages, button maps and lighting. A profile is applied when the device connects or when you pick it.
+- **Onboard profiles** (Logitech 0x8100) are shown through `OnboardProfiles`, so the user can choose "host mode" (we apply the settings) or "onboard mode" (the mouse's own memory).
+- **App rules** switch profiles when a given app is in the foreground. This uses `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)`, which is push-based and costs nothing while idle. It's off by default.
+
+### Process model
+
+We start with **one process** (engine + tray + UI), which is the lightest option. The `Command`/`Event` API is plain data (serde-able), so splitting later into a background service + UI over a named pipe (`\\.\pipe\open-peripherals`) is mechanical: `op-cli` and other tools would then talk to the running app instead of fighting it for the device.
+
+---
+
+## 5. UI (`op-app`)
+
+- **Tray (always on):** a Win32 message loop on its own thread. The icon is drawn with `tiny-skia` and cached. The tooltip shows every battery, and the menu has quick switches for profiles and DPI.
+- **Control window (GPUI, opened on demand):**
+  - A sidebar with the devices (battery and connection state).
+  - A main area with **one panel per capability.** Battery, DPI stages and buttons have hand-made panels. Generic settings are drawn from `SettingDesc` by group.
+  - Profiles editor and app rules.
+  - App settings: poll interval, low-battery threshold, autostart, theme.
+
+  Closing the window drops it, so no GPU surface stays alive while idle. If we want ready-made widgets, `gpui-component` provides them.
+- **Toasts:** low battery (once per discharge), device connected, profile switched (optional).
+
+---
+
+## 6. Performance budget
+
+| Item | Target |
+|---|---|
+| Idle CPU | ~0%: everything is event-driven, plus one tiny poll per device per minute |
+| Idle RAM (window closed) | < 15 MB (to be measured in the GPUI spike) |
+| A steady-state battery poll | 1 HID round trip (cached feature index) |
+| Setting a value | < 50 ms including the read-back |
+| Startup to tray icon | < 150 ms (cached device info, so no blocking discovery) |
+
+Release profile: `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = true`, plus `windows_subsystem = "windows"`.
+
+---
+
+## 7. Safety rules
+
+- **Never write firmware.** Firmware update and DFU features are not implemented.
+- Writes to onboard memory (0x8100 profile sectors) go through a full read → modify → CRC → write → verify cycle. They are only enabled per device once a capture has been checked.
+- Every write goes through the engine (one serialised path), and every write is logged when debug logging is on.
+- Remaps are undoable: a factory "reset controls" is always available.
+- Other software can talk to the device at the same time (G HUB, NGENUITY, OpenMouse Bridge). We use our own HID++ software id and ignore replies that aren't ours. If a conflict is detected, the UI says so.
+
+---
+
+## 8. References (protocol facts only; no code copied)
+
+| Project | Use | License |
+|---|---|---|
+| cngksy/wireless-battery | battery bytes, receiver PIDs | GPL-3.0 |
+| OpenMouse-Project/mouse-protocol | HID++ control features, device catalogs | AGPL-3.0 |
+| Solaar | HID++ 1.0/2.0 features (most complete reference) | GPL-2.0 |
+| libratbag | HID++ 2.0 onboard profiles, DPI, LEDs | MIT |
+| HeadsetControl | HyperX and other headset commands | GPL-3.0 |
+
+Because we only re-implement documented byte layouts, we're free to pick our own license. MIT OR Apache-2.0 is the usual choice in Rust.

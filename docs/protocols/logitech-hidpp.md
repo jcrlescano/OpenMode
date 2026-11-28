@@ -1,0 +1,81 @@
+# Logitech HID++ 2.0
+
+Status: **design notes.** Every item still needs checking against captures from our own hardware.
+
+## Transport
+- VID `0x046D`.
+- USB receiver or wired: usage page `0xFF00`. Usage `1` = short reports (`0x10`, 7 bytes), usage `2` = long reports (`0x11`, 20 bytes).
+- Bluetooth and some headsets: usage page `0xFF43`, usage `0x0202`, long reports only.
+- Frame: `[report_id, device_index, feature_index, (function << 4) | sw_id, args…]`
+- `sw_id`: we use `0x0A`. `0x00` is reserved for notifications the device sends on its own. G HUB, OpenMouse and the other tools each use their own id, which is how we tell our replies apart.
+- Device index: `0x01..=0x06` = receiver slots, `0xFF` = direct connection.
+  - Probe order on a receiver: 1, 2–6, 0xFF.
+  - Probe order on a direct device: 0xFF, 1.
+- Errors:
+  - HID++ 2.0: feature index `0xFF`, then `[feat_idx, fn|sw, code]`.
+  - HID++ 1.0: sub-id `0x8F`.
+  - Error code `0x09` / "unreachable" = the device is asleep or off. That is a connection state, not a failure.
+
+## Receivers seen so far
+| PID | Kind | Slots |
+|---|---|---|
+| C52B | Unifying | 6 |
+| C532 | Unifying | 6 |
+| C548 | Bolt | 6 |
+| C52E C52F C531 C537 C539 C53A C53D C53F C541 C545 C547 C54D | Lightspeed / Nano | 1 |
+
+## Features we use
+| ID | Name | Use | Capability |
+|---|---|---|---|
+| 0x0000 | IRoot | `getFeature(id)` → index (fn 0) | discovery |
+| 0x0001 | IFeatureSet | enumerate all features | discovery, `op probe` |
+| 0x0003 | DeviceInfo | firmware, serial (cache key) | info |
+| 0x0005 | DeviceNameType | name (fn0 len, fn1 chunk), type (fn2) | info |
+| 0x1000 | BatteryStatus | fn0 → `[level, next, status]` | Battery |
+| 0x1001 | BatteryVoltage | fn0 → `[mv_hi, mv_lo, flags]` | Battery (approx.) |
+| 0x1004 | UnifiedBattery | fn1 → `[percent, level_flags, charging, ext_power]` | Battery |
+| 0x1B04 | ReprogControlsV4 | fn0 count, fn1 info, fn2 get, fn3 set | Buttons |
+| 0x2201 | AdjustableDpi (legacy) | older DPI interface | Dpi |
+| 0x2202 | ExtendedAdjustableDpi | newer DPI interface | Dpi |
+| 0x2110 | SmartShift | ratchet/free-spin threshold | Settings |
+| 0x2121 | HiResWheel | hi-res/invert | Settings |
+| 0x8060 | ReportRate | bitmap: bit i = (i+1) ms | Settings `report_rate` |
+| 0x8061 | ExtendedReportRate | higher rates (up to 8 kHz) | Settings `report_rate` |
+| 0x8070 / 0x8071 | ColorLedEffects / RgbEffects | lighting zones and effects | Lighting |
+| 0x8100 | OnboardProfiles | host/onboard mode, profile sectors | OnboardProfiles |
+
+**Important:** many G-series mice ignore host-side DPI and report-rate writes while they're in **onboard mode** (0x8100). To apply host settings, the driver must switch the device to host mode first, and tell the user what that means.
+
+## First target: PRO X SUPERLIGHT 2
+
+**Status:** expected values from public sources. Confirm each one in spikes S1 and S3 with `op probe` and IFeatureSet.
+
+| Item | Expected | Check |
+|---|---|---|
+| Receiver | Lightspeed, single slot, PID `C54D` | `op probe` |
+| Wired (USB-C) | direct, device index `0xFF`, PID `C09B` | `op probe` with the cable in |
+| Device index on receiver | `0x01` | IRoot ping |
+| Battery | 0x1004 UnifiedBattery | IFeatureSet |
+| DPI | 0x2202 ExtendedAdjustableDpi, 100–32 000 (newer firmware may go higher), 5 stages | read sensor DPI ranges |
+| Report rate | 0x8061 ExtendedReportRate: 125/250/500/1000/2000 Hz; 4000/8000 Hz with newer firmware | read the supported-rate list |
+| Onboard profiles | 0x8100, **onboard mode by default** | read mode |
+| Buttons | 0x1B04, 5 buttons | count + info |
+| Lighting | none | expect 0x8070/0x8071 to be missing |
+| Wheel | no SmartShift or hi-res wheel | expect 0x2110/0x2121 to be missing |
+
+What this means for the plan:
+- **DPI and report rate go through 0x2202 and 0x8061**, not the legacy 0x2201 and 0x8060.
+- **Onboard mode is the main risk.** Host writes probably do nothing until we switch 0x8100 to host mode, so S3 decides how M5 works. If switching modes is unpleasant, the fallback is to write the active onboard profile (M9 work, brought forward).
+- **The mouse page drops the Lighting panel** because the capability is `None`. No UI code is needed for that.
+- **Version-dependent values** (max DPI, 8 kHz) come from the device's own range queries at runtime. Nothing is hard-coded.
+
+## Battery parsing
+- 0x1004, charging byte: 0 = discharging, 1 = charging, 2 = charging slowly, 3 = full.
+  - If percent is 0, fall back to `level_flags`: 1/2/4/8 → ~5/15/60/100% (approximate).
+- 0x1000, status byte: 0 = discharging, 1 = recharging, 2 = almost full, 3 = full, 4 = slow recharge. Anything above 4 is invalid.
+- Push: battery-change events come as unsolicited reports carrying the cached feature index, fn 0 and sw_id 0.
+
+## 0x1B04 flags (from OpenMouse notes)
+- Info flags: mouseButton 0x01, fkey 0x02, hotkey 0x04, fnToggle 0x08, reprogrammable 0x10, divertable 0x20, persistentlyDivertable 0x40, virtual 0x80.
+- Reporting flags: diverted 0x0001, persistentlyDiverted 0x0004, rawXY 0x0010.
+- Remap payload: `[cid_hi, cid_lo, flags, target_hi, target_lo]`.

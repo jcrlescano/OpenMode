@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Headset device page</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="ds/openperipherals/components/bundle.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+</style>
+</helmet>
+<div class="win" data-theme="{{theme}}">
+  <header class="win__bar">
+    <span class="win__brand">open-peripherals</span>
+    <span class="win__ctl">
+      <button aria-label="Minimize"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1 6h10" stroke="currentColor" stroke-width="1.2"></path></svg></button>
+      <button aria-label="Maximize"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.2"></rect></svg></button>
+      <button aria-label="Close"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.2"></path></svg></button>
+    </span>
+  </header>
+  <div class="win__body">
+    <dc-import name="Sidebar" selected="headset" theme="{{theme}}" hint-size="264px,680px"></dc-import>
+    <main class="win__main">
+      <div class="dev-head">
+        <span class="dev-head__glyph"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 15v-3a8 8 0 0 1 16 0v3"></path><rect x="3" y="14" width="5" height="7" rx="2"></rect><rect x="16" y="14" width="5" height="7" rx="2"></rect></svg></span>
+        <div class="dev-head__text">
+          <h1 class="op-title">HyperX Cloud Alpha Wireless</h1>
+          <div class="row"><span class="op-pill op-pill--charging">Charging</span><span class="op-pill op-pill--warn">Untested</span><span class="op-caption">USB dongle 03F0:098D</span></div>
+        </div>
+        <button class="op-btn op-btn--ghost" aria-label="Refresh now"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg></button>
+      </div>
+      <div class="op-banner">
+        <span class="op-banner__icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3 2 20h20L12 3z"></path><path d="M12 10v4M12 17h.01"></path></svg></span>
+        <div style="flex: 1;"><strong>NGENUITY is running.</strong><div class="op-caption" style="color: var(--ink);">It can change these settings at the same time. Close NGENUITY to keep your changes from being overwritten.</div></div>
+      </div>
+      <div class="cols">
+        <div class="stack">
+          <section class="op-panel">
+            <div class="op-panel__head"><h2 class="op-heading">Battery</h2><span class="op-caption">Read 30 s ago</span></div>
+            <div class="op-battery op-battery--lg op-battery--charging">
+              <div class="op-battery__cells"><i class="op-battery__cell is-on"></i><i class="op-battery__cell is-on"></i><i class="op-battery__cell is-on"></i><i class="op-battery__cell is-on"></i><i class="op-battery__cell is-on"></i><i class="op-battery__cell is-on"></i><i class="op-battery__cell"></i><i class="op-battery__cell"></i><i class="op-battery__cell"></i><i class="op-battery__cell"></i></div>
+              <span class="op-mono" style="font-size: 40px; line-height: 44px; font-weight: 500; letter-spacing: -0.02em;">58%</span>
+            </div>
+            <dl class="kv"><dt>Status</dt><dd>Charging over USB</dd><dt>Source</dt><dd>HyperX 21 BB 0B / 0C</dd></dl>
+          </section>
+          <section class="op-panel">
+            <div class="op-label">POWER</div>
+            <div>
+              <div class="op-setting"><div><div class="op-setting__label">Auto shut-off (min)</div><div class="op-setting__desc">Turns the headset off after this long with no audio.</div></div>
+                <div class="op-seg" role="group" aria-label="Auto shut-off"><button aria-pressed="false">Off</button><button aria-pressed="false">10</button><button aria-pressed="true">20</button><button aria-pressed="false">30</button></div></div>
+            </div>
+          </section>
+        </div>
+        <div class="stack">
+          <section class="op-panel">
+            <div class="op-label">AUDIO</div>
+            <div>
+              <div class="op-setting"><div><div class="op-setting__label">Sidetone</div><div class="op-setting__desc">Plays your voice back through the headset.</div></div>
+                <span class="op-switch"><input type="checkbox" id="st" checked aria-label="Sidetone"><span class="op-switch__track"></span></span></div>
+              <div class="op-setting"><div><div class="op-setting__label">Sidetone level</div></div>
+                <div class="op-slider" style="width: 200px;"><input type="range" id="stl" min="0" max="100" value="60" aria-label="Sidetone level"><span class="op-slider__value">60%</span></div></div>
+              <div class="op-setting"><div><div class="op-setting__label">Voice prompts</div><div class="op-setting__desc">Spoken alerts for power and battery.</div></div>
+                <span class="op-switch"><input type="checkbox" id="vp" aria-label="Voice prompts"><span class="op-switch__track"></span></span></div>
+              <div class="op-setting"><div><div class="op-setting__label">Mic monitoring</div></div>
+                <span class="op-switch"><input type="checkbox" id="mm" checked aria-label="Mic monitoring"><span class="op-switch__track"></span></span></div>
+            </div>
+          </section>
+          <p class="op-caption" style="margin: 0;">These settings come from the HyperX driver's setting list. A new headset that has them gets this same panel with no new UI code.</p>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1120,"height":720}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { theme: this.props.theme ?? 'light' };
+  }
+}
+</script>
+</body>
+</html>

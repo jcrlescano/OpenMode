@@ -1,0 +1,47 @@
+<!-- @dsCard height=288 -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400&family=Space+Grotesk:wght@600&display=swap">
+<style>
+  html, body { margin: 0; background: var(--surface-0); }
+  .cv { position: relative; width: 960px; height: 288px; background: var(--surface-0); overflow: hidden; }
+  .cv svg { position: absolute; inset: 0; }
+  .accent { fill: var(--accent); }
+  .ink { fill: var(--ink); }
+  .soft { fill: var(--accent-soft); }
+  .warn { fill: var(--warn); }
+  .ground { fill: var(--surface-0); }
+  .cell { rx: var(--radius-sm); }
+  .md { rx: var(--radius-md); }
+  .name { position: absolute; left: 32px; bottom: 32px; max-width: 440px; }
+  .name h1 { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: 64px; line-height: .95; letter-spacing: -0.02em; color: var(--ink); }
+  .name p { margin: 12px 0 0; font-family: var(--font-sans); font-size: 14px; line-height: 20px; color: var(--ink-muted); }
+</style>
+<div class="cv">
+  <!--
+    blocks: accent 368x288 slab (bleeds top/right/bottom); ink 80x168 (bleeds top); accent-soft 80x48 (bleeds bottom); warn 80x32 small, it is a state color
+    arrangement: one tall slab with two satellites stacked in a column at x=496, all right of x=480
+    pattern: geometric modular tiles cut by radius-sm: a 10-cell battery, 7 cells in ink and 3 in the ground, because the system's own signature is the segmented BatteryGauge
+    scales: cells 24 wide (space-6) on an 8px gap (space-2), 80 tall; column blocks 80 wide; radii radius-sm (cells), radius-md (warn)
+  -->
+  <svg width="960" height="288" viewBox="0 0 960 288" aria-hidden="true">
+    <rect class="accent" x="592" y="0" width="368" height="288"/>
+    <rect class="ink" x="496" y="0" width="80" height="168"/>
+    <rect class="warn md" x="496" y="184" width="80" height="32"/>
+    <rect class="soft" x="496" y="240" width="80" height="48"/>
+    <g>
+      <rect class="ink cell" x="624" y="104" width="24" height="80"/>
+      <rect class="ink cell" x="656" y="104" width="24" height="80"/>
+      <rect class="ink cell" x="688" y="104" width="24" height="80"/>
+      <rect class="ink cell" x="720" y="104" width="24" height="80"/>
+      <rect class="ink cell" x="752" y="104" width="24" height="80"/>
+      <rect class="ink cell" x="784" y="104" width="24" height="80"/>
+      <rect class="ink cell" x="816" y="104" width="24" height="80"/>
+      <rect class="ground cell" x="848" y="104" width="24" height="80"/>
+      <rect class="ground cell" x="880" y="104" width="24" height="80"/>
+      <rect class="ground cell" x="912" y="104" width="24" height="80"/>
+    </g>
+  </svg>
+  <div class="name">
+    <h1>open-<br>peripherals</h1>
+    <p>Monitor and control your wireless mouse and headset, without vendor software.</p>
+  </div>
+</div>

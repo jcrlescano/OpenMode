@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Profiles and app rules</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="ds/openperipherals/components/bundle.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+</style>
+</helmet>
+<div class="win" data-theme="{{theme}}">
+  <header class="win__bar">
+    <span class="win__brand">open-peripherals</span>
+    <span class="win__ctl">
+      <button aria-label="Minimize"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1 6h10" stroke="currentColor" stroke-width="1.2"></path></svg></button>
+      <button aria-label="Maximize"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.2"></rect></svg></button>
+      <button aria-label="Close"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.2"></path></svg></button>
+    </span>
+  </header>
+  <div class="win__body">
+    <dc-import name="Sidebar" selected="profiles" theme="{{theme}}" hint-size="264px,680px"></dc-import>
+    <main class="win__main">
+      <div class="dev-head">
+        <div class="dev-head__text"><h1 class="op-title">Profiles</h1><span class="op-caption">A profile saves settings for each device. Apply it yourself, or let an app rule switch to it.</span></div>
+        <button class="op-btn op-btn--secondary">Import</button>
+        <button class="op-btn op-btn--primary">New profile</button>
+      </div>
+      <div style="display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; align-items: start;">
+        <section class="op-panel" style="padding: 8px; gap: 2px;" aria-label="Profile list">
+          <a href="#" class="op-navrow" style="display: flex; justify-content: space-between; padding: 8px 12px; border-radius: var(--radius-md);"><span style="font-weight: 500;">Default</span><span class="op-caption">2 devices</span></a>
+          <a href="#" class="op-navrow is-selected" style="display: flex; justify-content: space-between; padding: 8px 12px; border-radius: var(--radius-md);"><span style="font-weight: 500;">Valorant</span><span class="op-pill op-pill--connected" style="font-size: 11px; line-height: 16px;">Active</span></a>
+          <a href="#" class="op-navrow" style="display: flex; justify-content: space-between; padding: 8px 12px; border-radius: var(--radius-md);"><span style="font-weight: 500;">Work</span><span class="op-caption">1 device</span></a>
+        </section>
+        <div class="stack">
+          <section class="op-panel">
+            <div class="op-panel__head"><h2 class="op-heading">Valorant</h2><div class="row"><button class="op-btn op-btn--ghost">Duplicate</button><button class="op-btn op-btn--danger">Delete</button></div></div>
+            <div class="op-label">G PRO X SUPERLIGHT 2</div>
+            <dl class="kv"><dt>DPI stages</dt><dd>400 · 800 (active) · 1600 · 3200</dd><dt>Polling rate</dt><dd>1000 Hz</dd><dt>Lift-off</dt><dd>1 mm</dd><dt>Buttons</dt><dd>Forward → DPI shift (400)</dd></dl>
+            <div class="op-label">HYPERX CLOUD ALPHA WIRELESS</div>
+            <dl class="kv"><dt>Sidetone</dt><dd>On · 60%</dd><dt>Auto shut-off</dt><dd>20 min</dd></dl>
+          </section>
+          <section class="op-panel">
+            <div class="op-panel__head"><h2 class="op-heading">App rules</h2><button class="op-btn op-btn--secondary" style="padding: 4px 12px; font-size: 13px;">Add rule</button></div>
+            <div>
+              <div class="op-setting"><div><div class="op-setting__label">When <span class="op-mono">VALORANT-Win64-Shipping.exe</span> is in front</div><div class="op-setting__desc">Switch to Valorant. Switch back to Default when it closes.</div></div>
+                <span class="op-switch"><input type="checkbox" id="rule1" checked aria-label="Valorant rule"><span class="op-switch__track"></span></span></div>
+              <div class="op-setting"><div><div class="op-setting__label">When <span class="op-mono">Code.exe</span> is in front</div><div class="op-setting__desc">Switch to Work.</div></div>
+                <span class="op-switch"><input type="checkbox" id="rule2" aria-label="Work rule"><span class="op-switch__track"></span></span></div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1120,"height":720}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { theme: this.props.theme ?? 'light' };
+  }
+}
+</script>
+</body>
+</html>

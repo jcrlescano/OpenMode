@@ -1,0 +1,164 @@
+# open-peripherals — Roadmap
+
+Each milestone ends with something you can run, plus a short list of **done when** checks.
+- **Estimates** are for one developer working part-time (about 10 h/week), so treat them as relative sizes.
+- **Status:** ☐ not started · ◐ in progress · ☑ done.
+
+| # | Milestone | Size | Status |
+|---|---|---|---|
+| 0 | Spikes | 1 week | ☐ |
+| 1 | Foundations + `op probe` | 1 week | ☐ |
+| 2 | Monitoring: Logitech + HyperX | 2 weeks | ☐ |
+| 3 | Engine | 2 weeks | ☐ |
+| 4 | Tray app (**first usable build, v0.1**) | 2 weeks | ☐ |
+| 5 | Control: Logitech DPI and polling rate | 2 weeks | ☐ |
+| 6 | Control: HyperX headset settings | 1–2 weeks | ☐ |
+| 7 | GPUI control window (**v0.2**) | 3 weeks | ☐ |
+| 8 | Profiles + app rules (**v0.3**) | 2 weeks | ☐ |
+| 9 | Buttons, lighting, onboard profiles | 4+ weeks | ☐ |
+| 10 | Packaging, CI, releases (runs alongside from M4) | ongoing | ☐ |
+
+---
+
+## M0: Spikes (prove the risky parts first)
+
+Throwaway code goes in `spikes/`, which is not part of the workspace.
+
+- [ ] **S1 HID access:** with `hidapi` (windows-native backend), open the Logitech receiver's `FF00:0002` interface and the HyperX `FF43:0202` interface. Try it both with G HUB/NGENUITY running and with them closed. Send IRoot `getFeature(0x1004)` and HyperX `21 BB 0B`, and print the replies.
+- [ ] **S2 GPUI + tray:** a GPUI app that starts with no window, plus a tray icon on its own thread. A click opens a window and closing it destroys the window. Measure working set (Task Manager → Details): idle with no window, with the window open, and after closing it.
+- [ ] **S3 Onboard mode:** on the SUPERLIGHT 2, read 0x8100 mode, switch to host mode, set DPI over 0x2202 and report rate over 0x8061, then switch back. Note whether the onboard values come back afterwards.
+- [ ] **S4 Hotplug:** `RegisterDeviceNotification` fires on unplug/replug of the receiver and the HyperX dongle.
+
+**Done when:**
+- Every spike has a short write-up in `docs/spikes/Sx.md`: works / doesn't, the numbers, and the bytes captured.
+- The RAM target in ARCHITECTURE §6 is confirmed or adjusted.
+
+## M1: Foundations
+
+- [ ] Cargo workspace with `op-core`, `op-hid`, `op-protocols`, `op-devices`, `op-engine`, `op-cli`, `op-app` (empty).
+- [ ] `op-core`: `DeviceKey`, `DeviceInfo`, `Reading`, `ChargeState`, the `Device` accessor trait, the capability traits (Battery, Dpi), `SettingDesc`/`SettingKind`/`Value`, `Error`.
+- [ ] `op-hid`: `Transport` trait (`write`, `read_timeout`, `info`), the hidapi implementation, enumeration that returns `HidInfo { vid, pid, usage_page, usage, in_len, out_len, path, serial }`, and `MockTransport` (a scripted request → reply list).
+- [ ] `op-cli`: `op probe` (table of every HID interface) and `op sniff <path>` (hex dump of input reports, Ctrl+C to stop).
+- [ ] Repo hygiene: `rustfmt.toml`, `clippy.toml`, `deny.toml` (cargo-deny for licenses), `.gitignore`, README, and a license file once decided.
+
+**Done when:**
+- `op probe` lists your receiver and the HyperX dongle with the right usage pages.
+- `cargo clippy --all-targets -- -D warnings` is clean.
+
+## M2: Monitoring for your two devices
+
+- [ ] `op-protocols::hidpp`:
+  - frame encode/decode and error decode
+  - IRoot getFeature, IFeatureSet, DeviceName
+  - battery parsers for 0x1000, 0x1001 and 0x1004
+- [ ] `op-devices::logitech`:
+  - receiver endpoint with a slot scan
+  - a feature-index cache
+  - a battery capability that tries 0x1004 → 0x1000 → 0x1001
+  - asleep (error 0x09) mapped to a connection state, not an error
+  - push events through `on_input`
+- [ ] `op-protocols::hyperx` + `op-devices::hyperx`: a `HyperxSpec` for the Cloud Alpha Wireless with link, battery and charging.
+- [ ] `op read` prints every device with its battery, state and source.
+- [ ] Fixtures: real captured frames in `tests/fixtures/logitech/` and `tests/fixtures/hyperx/`.
+
+**Done when:**
+- `op read` shows both devices with the right percentage (compare against G HUB / NGENUITY).
+- Turning the mouse off shows "asleep", not an error.
+- The parsers have 100% branch coverage on the fixtures.
+
+## M3: Engine
+
+- [ ] A worker thread with `select!` over: commands, hotplug, input reports, and the poll timer.
+- [ ] Per-device backoff when asleep (60 s → 2 m → 5 m, reset on any event).
+- [ ] State store + `Arc<Snapshot>` publication with a generation number.
+- [ ] `Command::{Refresh, Get, Set}` with replies, and read-back verification.
+- [ ] Config file (`config.toml`) with load/save and defaults. Device names and feature indexes are cached on disk.
+- [ ] `op watch`: a CLI that subscribes to snapshots and prints changes. This is the engine's test harness.
+
+**Done when:**
+- Unplugging and replugging the receiver is picked up within 1 s with no polling.
+- A battery change arrives through a push event.
+- Idle CPU is 0.0% in Task Manager over 5 minutes.
+
+## M4: Tray app (v0.1, the first usable build)
+
+- [ ] `op-app` with no window: a tray icon on its own thread, with a tiny-skia icon renderer and an icon cache.
+- [ ] Tooltip, right-click menu (Open is disabled until M7, Refresh, Start with Windows, Exit).
+- [ ] Low/critical toasts, once per discharge cycle.
+- [ ] Autostart through an `HKCU\…\Run` value.
+- [ ] A single-instance guard (named mutex). Starting a second copy brings the first one forward.
+- [ ] Crash safety: a panic hook writes a crash log, and the tray icon is removed on exit.
+
+**Done when:**
+- It runs for a full day with the right numbers.
+- Idle RAM is under the target.
+- No icon is left behind after it's killed.
+
+## M5: Control for Logitech
+
+- [ ] `Dpi` capability over 0x2202 (SUPERLIGHT 2): read the sensor range and stages, set the active stage, set values.
+- [ ] Generic settings: `report_rate` over 0x8061, with the choices taken from the device's supported-rate list (up to 8 kHz on newer firmware).
+- [ ] Legacy 0x2201/0x8060 paths only once a second mouse needs them.
+- [ ] 0x8100 host/onboard mode switch, with a clear warning.
+- [ ] `op get <dev> <id>` / `op set <dev> <id> <value>`.
+
+**Done when:**
+- Changing DPI from the CLI is confirmed by the mouse's behavior and by G HUB showing the same value.
+- The value survives a reconnect, or we document that it doesn't, for host mode.
+
+## M6: Control for HyperX
+
+- [ ] Capture with `op sniff` while NGENUITY toggles each setting: sidetone, sidetone level, auto shut-off, voice prompts, mic monitoring. Write the bytes into `docs/protocols/hyperx.md`.
+- [ ] Add them as `HyperxSetting` entries. Settings that can't be read back are marked write-only, and the UI shows the last value that was set.
+
+**Done when:** each setting changes the headset's behavior and is confirmed by ear or by NGENUITY.
+
+## M7: GPUI control window (v0.2)
+
+- [ ] A `build.rs` theme generator from `docs/design/system/tokens.json`, and embedded fonts.
+- [ ] Components: BatteryGauge, StatusPill, Banner, Button, Switch, Slider, SegmentedControl, SettingRow, DpiStages, DeviceListItem.
+- [ ] Screens: Sidebar, device page (mouse and headset), Settings, Empty state, and the tray flyout.
+- [ ] Theme follows the system with a live switch, plus the Settings override.
+- [ ] Keyboard navigation and focus rings.
+
+**Done when:**
+- The screens match the canvas in both themes.
+- The window opens in under 200 ms.
+- Closing it gives the memory back (measured as in S2).
+
+## M8: Profiles and app rules (v0.3)
+
+- [ ] Profile files (`profiles/*.toml`): create, duplicate, delete, import/export.
+- [ ] Apply on connect, and a quick switch in the tray and the flyout.
+- [ ] App rules with `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)`: switch on focus, and switch back when the app closes.
+
+**Done when:** alt-tabbing into a game switches DPI within 100 ms, and back on exit.
+
+## M9: Advanced control
+
+- [ ] Button remapping over 0x1B04 (remap, divert, reset), with the remap editor UI.
+- [ ] Lighting over 0x8070/0x8071 for devices that have it.
+- [ ] Onboard profile read/edit/write over 0x8100, using read → CRC → write → verify, and only for devices with a verified capture.
+
+## M10: Packaging, CI and releases (starts with M4)
+
+- [ ] GitHub Actions: fmt, clippy, test, cargo-deny, and a release build on tags.
+- [ ] Artifacts: a portable zip, then an installer (Inno Setup or MSIX). Code signing once there's a certificate.
+- [ ] An update check against GitHub Releases, which can be turned off.
+- [ ] A size budget enforced in CI: the release exe should be under 15 MB.
+
+---
+
+## Later
+- Bluetooth/WinRT battery for any BLE device, XInput controllers, and keyboards.
+- More vendors: Razer, SteelSeries, and the other HyperX models (one spec each).
+- A background service + named-pipe IPC so other tools can share devices.
+- Linux support (hidapi + hidraw, a tray via StatusNotifierItem).
+- A taskbar-embedded indicator like wireless-battery.
+
+## Test hardware matrix
+
+| Device | Transport | Owner | Verified features |
+|---|---|---|---|
+| Logitech PRO X SUPERLIGHT 2 | Lightspeed receiver (PID `C54D` expected), USB-C wired (`C09B` expected) | you | none yet |
+| HyperX Cloud Alpha Wireless | USB dongle 03F0:098D | you | none yet |

@@ -1,0 +1,38 @@
+{
+  "v": 3,
+  "createdOnFiles": { "v": 1, "at": "2026-11-28T12:30:00Z" },
+  "title": "open-peripherals screens",
+  "launch": { "view": "canvas", "page": "light" },
+  "pages": [
+    { "id": "light", "name": "Light" },
+    { "id": "dark", "name": "Dark" }
+  ],
+  "boards": {
+    "Main.dc.html": { "x": 0, "y": 0, "w": 1120, "h": 720, "title": "Mouse: device page", "page": "light" },
+    "Headset.dc.html": { "x": 1200, "y": 0, "w": 1120, "h": 720, "title": "Headset: device page", "page": "light" },
+    "Profiles.dc.html": { "x": 0, "y": 840, "w": 1120, "h": 720, "title": "Profiles and app rules", "page": "light" },
+    "Settings.dc.html": { "x": 1200, "y": 840, "w": 1120, "h": 720, "title": "App settings", "page": "light" },
+    "Empty.dc.html": { "x": 0, "y": 1680, "w": 1120, "h": 720, "title": "No devices (first run)", "page": "light" },
+    "TrayFlyout.dc.html": { "x": 1200, "y": 1680, "w": 360, "h": 480, "title": "Tray flyout", "page": "light" },
+    "Sidebar.dc.html": { "x": 1640, "y": 1680, "w": 264, "h": 680, "title": "Sidebar (shared)", "page": "light" },
+    "MainDark.dc.html": { "x": 0, "y": 0, "w": 1120, "h": 720, "title": "Mouse: device page (dark)", "page": "dark" },
+    "HeadsetDark.dc.html": { "x": 1200, "y": 0, "w": 1120, "h": 720, "title": "Headset: device page (dark)", "page": "dark" },
+    "ProfilesDark.dc.html": { "x": 0, "y": 840, "w": 1120, "h": 720, "title": "Profiles and app rules (dark)", "page": "dark" },
+    "SettingsDark.dc.html": { "x": 1200, "y": 840, "w": 1120, "h": 720, "title": "App settings (dark)", "page": "dark" },
+    "EmptyDark.dc.html": { "x": 0, "y": 1680, "w": 1120, "h": 720, "title": "No devices (dark)", "page": "dark" },
+    "TrayFlyoutDark.dc.html": { "x": 1200, "y": 1680, "w": 360, "h": 480, "title": "Tray flyout (dark)", "page": "dark" }
+  },
+  "order": [
+    "Main.dc.html", "Headset.dc.html", "Profiles.dc.html", "Settings.dc.html", "Empty.dc.html", "TrayFlyout.dc.html", "Sidebar.dc.html",
+    "MainDark.dc.html", "HeadsetDark.dc.html", "ProfilesDark.dc.html", "SettingsDark.dc.html", "EmptyDark.dc.html", "TrayFlyoutDark.dc.html"
+  ],
+  "notes": {
+    "lightTitle": { "x": 0, "y": -300, "text": "open-peripherals · Light theme", "kind": "title1", "maxW": 2320, "page": "light" },
+    "darkTitle": { "x": 0, "y": -300, "text": "open-peripherals · Dark theme", "kind": "title1", "maxW": 2320, "page": "dark" },
+    "lightNote": { "x": 2400, "y": 0, "w": 360, "text": "Window 1120 × 720 (the app's minimum is 720 × 480). The sidebar is shared, and each screen imports Sidebar.dc.html. Every control maps to an engine capability: the Switch, Slider and Segmented rows are drawn from SettingDesc, and DPI stages and buttons are typed panels.", "fill": "blue", "page": "light" },
+    "darkNote": { "x": 2400, "y": 0, "w": 360, "text": "The dark screens reuse the light screens with theme=\"dark\". There's one source per screen, so the two themes can't drift apart.", "fill": "blue", "page": "dark" }
+  },
+  "designSystems": [
+    { "title": "open-peripherals", "namespace": "openperipherals", "artifact": "https://claude.ai/artifact/Efj6Dkt6dsyJMMi34GEehm", "version": "1795842627-c467", "copiedAt": "2026-11-28T12:30:00Z" }
+  ]
+}

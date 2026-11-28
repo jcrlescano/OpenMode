@@ -1,0 +1,52 @@
+/* open-peripherals theme variables, copied from the design system's tokens.json. Light is the default; dark is scoped by data-theme. */
+:root, [data-theme="light"] {
+  --surface-0: #f2f4f7; --surface-1: #ffffff; --surface-2: #e7eaf0; --surface-3: #dce1e9;
+  --line: #d3d8e0; --line-strong: #8a93a3;
+  --ink: #121722; --ink-muted: #586172;
+  --accent: #2b55c9; --on-accent: #ffffff; --accent-soft: #e3e9fb;
+  --warn: #9a5600; --warn-soft: #fbecd6; --danger: #b3261e; --danger-soft: #fbe3e1;
+  --scrim: rgba(18, 23, 34, 0.32);
+  --shadow-flyout: 0 8px 24px rgba(18, 23, 34, 0.16), 0 1px 2px rgba(18, 23, 34, 0.08);
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  --surface-0: #0e1117; --surface-1: #151a22; --surface-2: #1c222c; --surface-3: #252c38;
+  --line: #2a313d; --line-strong: #5d6676;
+  --ink: #e7eaf0; --ink-muted: #97a0b0;
+  --accent: #8ea9ff; --on-accent: #0d1633; --accent-soft: #1c2544;
+  --warn: #f0a640; --warn-soft: #33240f; --danger: #ff7a6e; --danger-soft: #3a1714;
+  --scrim: rgba(0, 0, 0, 0.55);
+  --shadow-flyout: 0 8px 24px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.4);
+  color-scheme: dark;
+}
+:root {
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px; --space-8: 32px;
+  --radius-sm: 4px; --radius-md: 8px; --radius-lg: 12px; --radius-pill: 999px;
+  --font-display: "Space Grotesk", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "IBM Plex Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+}
+/* Window chrome used by every screen mockup */
+.win { width: 1120px; height: 720px; display: flex; flex-direction: column; background: var(--surface-0); color: var(--ink); font-family: var(--font-sans); font-size: 14px; line-height: 20px; overflow: hidden; border: 1px solid var(--line); box-sizing: border-box; }
+.win__bar { height: 40px; flex: none; display: flex; align-items: center; justify-content: space-between; padding-left: 16px; background: var(--surface-2); border-bottom: 1px solid var(--line); }
+.win__brand { font-family: var(--font-display); font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.win__ctl { display: flex; height: 100%; }
+.win__ctl button { width: 46px; height: 100%; border: 0; background: transparent; color: var(--ink-muted); display: grid; place-items: center; cursor: pointer; }
+.win__ctl button:hover { background: var(--surface-3); }
+.win__body { flex: 1; display: flex; min-height: 0; }
+.win__main { flex: 1; min-width: 0; padding: 24px; display: flex; flex-direction: column; gap: 24px; overflow: hidden; }
+.dev-head { display: flex; align-items: center; gap: 16px; }
+.dev-head__glyph { width: 48px; height: 48px; border-radius: var(--radius-lg); background: var(--surface-1); border: 1px solid var(--line); display: grid; place-items: center; color: var(--accent); flex: none; }
+.dev-head__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.row { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
+.stack { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; margin: 0; font-size: 13px; }
+.kv dt { color: var(--ink-muted); }
+.kv dd { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.map { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px 12px; font-size: 13px; }
+.map__to { font-weight: 500; }
+.op-navrow { color: var(--ink); }
+.op-navrow:hover { background: var(--surface-3); }
+.op-navrow.is-selected { background: var(--accent-soft); color: var(--accent); }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: var(--surface-1); font: 500 13px/18px var(--font-sans); color: var(--ink); cursor: pointer; }
