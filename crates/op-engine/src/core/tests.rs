@@ -286,7 +286,7 @@ fn ping_frame() -> Vec<u8> {
 }
 
 #[test]
-fn commands_on_devices_without_settings() {
+fn commands_on_unsupported_settings() {
     let world = Shared::default();
     plug(
         &world,
@@ -300,13 +300,16 @@ fn commands_on_devices_without_settings() {
     core.take_snapshot();
 
     let key = DeviceKey::new(KEY);
-    assert_eq!(core.get(&key, ids::SIDETONE), Err(Error::Unsupported));
+    assert_eq!(core.get(&key, ids::SIDETONE_LEVEL), Err(Error::Unsupported));
     assert_eq!(
-        core.set(&key, ids::SIDETONE, Value::Bool(true)),
+        core.set(&key, ids::SIDETONE_LEVEL, Value::Int(5)),
         Err(Error::Unsupported)
     );
     let nobody = DeviceKey::new("nope");
-    assert_eq!(core.get(&nobody, ids::SIDETONE), Err(Error::Disconnected));
+    assert_eq!(
+        core.get(&nobody, ids::SIDETONE_LEVEL),
+        Err(Error::Disconnected)
+    );
 
     // Refresh reads again even though the interval has not passed.
     core.refresh(t0 + Duration::from_secs(1));

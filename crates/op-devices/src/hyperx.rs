@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use op_core::{
     Battery, ChargeState, Connection, Device, DeviceInfo, DeviceKey, DeviceKind, Error, Reading,
-    Result, Support,
+    Result, SettingDesc, SettingId, Settings, Support, Value,
 };
 use op_hid::{HidInfo, Transport};
 use op_protocols::hyperx::{self, HyperxSpec, Query};
@@ -46,6 +46,8 @@ pub struct HyperxDevice {
     info: DeviceInfo,
     connection: Connection,
     last_charge: Option<ChargeState>,
+    /// The spec's setting descriptions, contiguous for `Settings::describe`.
+    descs: Vec<SettingDesc>,
 }
 
 impl std::fmt::Debug for HyperxDevice {
@@ -81,6 +83,7 @@ impl HyperxDevice {
             info,
             connection: Connection::Connected,
             last_charge: None,
+            descs: spec.settings.iter().map(|s| s.desc).collect(),
         }
     }
 
@@ -181,6 +184,52 @@ impl Device for HyperxDevice {
         } else {
             None
         }
+    }
+
+    fn settings(&mut self) -> Option<&mut dyn Settings> {
+        if self.descs.is_empty() {
+            None
+        } else {
+            Some(self)
+        }
+    }
+}
+
+impl Settings for HyperxDevice {
+    fn describe(&self) -> &[SettingDesc] {
+        &self.descs
+    }
+
+    fn get(&mut self, id: SettingId) -> Result<Value> {
+        let s = *self
+            .spec
+            .settings
+            .iter()
+            .find(|s| s.desc.id == id)
+            .ok_or(Error::Unsupported)?;
+        let (_, report) = self.query(&s.get)?;
+        s.decode(&report)
+            .ok_or_else(|| Error::Protocol(format!("{id}: reply too short")))
+    }
+
+    /// Writes the value. The caller (engine, `op set`) reads it back.
+    fn set(&mut self, id: SettingId, value: Value) -> Result<()> {
+        let s = *self
+            .spec
+            .settings
+            .iter()
+            .find(|s| s.desc.id == id)
+            .ok_or(Error::Unsupported)?;
+        s.desc.validate(value)?;
+        let bytes = s
+            .encode(value)
+            .ok_or_else(|| Error::InvalidValue(format!("{id}: {value:?}")))?;
+        let out = hyperx::padded(self.spec, &bytes);
+        if crate::trace_enabled() {
+            eprintln!("-> {}", op_hid::hex(&out));
+        }
+        self.t.write(&out)?;
+        Ok(())
     }
 }
 
@@ -360,6 +409,37 @@ mod tests {
         assert_eq!(devs[0].battery().unwrap().read(), Err(Error::Asleep));
         assert_eq!(devs[0].connection(), Connection::Asleep);
         assert_eq!(devs[0].battery().unwrap().read(), Err(Error::Asleep));
+    }
+
+    #[test]
+    fn cloud_iii_s_settings_read_and_write() {
+        use op_core::{Value, ids};
+        let m = MockTransport::new(hid(0x06BE, 0x01C0, 1))
+            .exchange(&c3s_req(0x16), &c3s_reply(0x16, &[0x01]))
+            .exchange(&c3s_req(0x4B), &c3s_reply(0x4B, &[0x07, 0x08]))
+            .expect(&[0x0C, 0x02, 0x03, 0x00, 0x00, 0x0D, 0x00])
+            .exchange(&c3s_req(0x16), &c3s_reply(0x16, &[0x00]));
+        let mut ep = open(m);
+        let mut devs = ep.devices();
+        let s = devs[0].settings().unwrap();
+        let ids_: Vec<_> = s.describe().iter().map(|d| d.id).collect();
+        assert_eq!(
+            ids_,
+            vec![
+                ids::SIDETONE,
+                ids::MIC_MUTE,
+                ids::VOICE_PROMPTS,
+                ids::AUTO_OFF_MINUTES
+            ]
+        );
+        assert_eq!(s.get(ids::SIDETONE).unwrap(), Value::Bool(true));
+        assert_eq!(s.get(ids::AUTO_OFF_MINUTES).unwrap(), Value::Int(30));
+        // Invalid values never reach the wire.
+        assert!(s.set(ids::AUTO_OFF_MINUTES, Value::Int(15)).is_err());
+        assert!(s.set(ids::SIDETONE, Value::Int(1)).is_err());
+        s.set(ids::SIDETONE, Value::Bool(false)).unwrap();
+        assert_eq!(s.get(ids::SIDETONE).unwrap(), Value::Bool(false));
+        assert_eq!(s.get(ids::SIDETONE_LEVEL), Err(Error::Unsupported));
     }
 
     #[test]

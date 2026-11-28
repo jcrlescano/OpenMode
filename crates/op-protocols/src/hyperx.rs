@@ -3,7 +3,7 @@
 //! battery, charging and link state, and how to read the replies (including
 //! the unsolicited reports the dongle pushes on its own).
 
-use op_core::{ChargeState, Reading};
+use op_core::{ChargeState, Group, Reading, SettingDesc, SettingKind, Value, ids};
 
 /// A reply shape: required bytes at fixed offsets, and where the value is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,6 +100,8 @@ pub struct HyperxSpec {
     /// Unsolicited "headset connected or disconnected" report, and how to read it.
     pub link_push: Option<Reply>,
     pub link_push_rule: LinkRule,
+    /// Scalar settings (sidetone, auto-off, …) with their get and set bytes.
+    pub settings: &'static [HyperxSetting],
     /// The bytes were confirmed on this exact model by someone with the hardware.
     pub confirmed: bool,
 }
@@ -121,6 +123,149 @@ impl HyperxSpec {
         (2500..=5000).contains(&mv).then_some(mv)
     }
 }
+
+/// How a setting's value travels on the wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Encoding {
+    /// One byte, 0 = off, 1 = on.
+    Bool,
+    /// The setting is in minutes; the wire carries seconds, 16-bit big-endian.
+    MinutesAsSecondsBe,
+}
+
+/// One scalar setting: how to read it, how to write it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HyperxSetting {
+    pub desc: SettingDesc,
+    /// Read: request and reply; the value starts at the reply's `value_at`.
+    pub get: Query,
+    /// Write: these bytes, then the encoded value.
+    pub set: &'static [u8],
+    pub encoding: Encoding,
+}
+
+impl HyperxSetting {
+    /// Decodes the value from a report that answers `get`.
+    pub fn decode(&self, report: &[u8]) -> Option<Value> {
+        let reply = self
+            .get
+            .replies
+            .iter()
+            .find(|r| r.value(report).is_some())?;
+        let i = reply.value_at;
+        match self.encoding {
+            Encoding::Bool => Some(Value::Bool(*report.get(i)? != 0)),
+            Encoding::MinutesAsSecondsBe => {
+                let secs = u16::from_be_bytes([*report.get(i)?, *report.get(i + 1)?]);
+                Some(Value::Int(i32::from(secs) / 60))
+            }
+        }
+    }
+
+    /// The write request for `v` (unpadded).
+    pub fn encode(&self, v: Value) -> Option<Vec<u8>> {
+        let mut out = self.set.to_vec();
+        match (self.encoding, v) {
+            (Encoding::Bool, Value::Bool(b)) => out.push(u8::from(b)),
+            (Encoding::MinutesAsSecondsBe, Value::Int(min)) => {
+                let secs = u16::try_from(min.checked_mul(60)?).ok()?;
+                out.extend_from_slice(&secs.to_be_bytes());
+            }
+            _ => return None,
+        }
+        Some(out)
+    }
+}
+
+/// Cloud III S GET: `0C 02 03 01 00 <cmd>`; reply `0C … [5]=cmd [6..]=value`.
+const fn c3s_get(cmd: u8) -> Query {
+    Query {
+        request: match cmd {
+            0x16 => &[0x0C, 0x02, 0x03, 0x01, 0x00, 0x16],
+            0x14 => &[0x0C, 0x02, 0x03, 0x01, 0x00, 0x14],
+            0x04 => &[0x0C, 0x02, 0x03, 0x01, 0x00, 0x04],
+            _ => &[0x0C, 0x02, 0x03, 0x01, 0x00, 0x4B],
+        },
+        replies: match cmd {
+            0x16 => &[Reply {
+                at: &[(0, 0x0C), (5, 0x16)],
+                value_at: 6,
+            }],
+            0x14 => &[Reply {
+                at: &[(0, 0x0C), (5, 0x14)],
+                value_at: 6,
+            }],
+            0x04 => &[Reply {
+                at: &[(0, 0x0C), (5, 0x04)],
+                value_at: 6,
+            }],
+            _ => &[Reply {
+                at: &[(0, 0x0C), (5, 0x4B)],
+                value_at: 6,
+            }],
+        },
+    }
+}
+
+/// Cloud III S settings. Bytes from HyperHeadset (MIT); SET requests use
+/// `0C 02 03 00 00 <cmd> <value…>` (byte 3 is 00 for writes, 01 for reads).
+/// Each one is confirmed on the hardware by ear and read-back before the
+/// spec is marked confirmed (M6).
+pub const CLOUD_III_S_SETTINGS: &[HyperxSetting] = &[
+    HyperxSetting {
+        desc: SettingDesc {
+            id: ids::SIDETONE,
+            label: "Sidetone (hear your own voice)",
+            group: Group::Audio,
+            kind: SettingKind::Toggle,
+            write_only: false,
+        },
+        get: c3s_get(0x16),
+        set: &[0x0C, 0x02, 0x03, 0x00, 0x00, 0x0D],
+        encoding: Encoding::Bool,
+    },
+    HyperxSetting {
+        desc: SettingDesc {
+            id: ids::MIC_MUTE,
+            label: "Microphone muted",
+            group: Group::Audio,
+            kind: SettingKind::Toggle,
+            write_only: false,
+        },
+        get: c3s_get(0x04),
+        set: &[0x0C, 0x02, 0x03, 0x00, 0x00, 0x01],
+        encoding: Encoding::Bool,
+    },
+    HyperxSetting {
+        desc: SettingDesc {
+            id: ids::VOICE_PROMPTS,
+            label: "Voice prompts",
+            group: Group::Audio,
+            kind: SettingKind::Toggle,
+            write_only: false,
+        },
+        get: c3s_get(0x14),
+        set: &[0x0C, 0x02, 0x03, 0x00, 0x00, 0x0B],
+        encoding: Encoding::Bool,
+    },
+    HyperxSetting {
+        desc: SettingDesc {
+            id: ids::AUTO_OFF_MINUTES,
+            label: "Auto power-off",
+            group: Group::Power,
+            kind: SettingKind::Choice(&[
+                (0, "Never"),
+                (10, "10 min"),
+                (20, "20 min"),
+                (30, "30 min"),
+            ]),
+            write_only: false,
+        },
+        get: c3s_get(0x4B),
+        set: &[0x0C, 0x02, 0x03, 0x00, 0x00, 0x4A],
+        encoding: Encoding::MinutesAsSecondsBe,
+    },
+];
 
 pub const HP_VID: u16 = 0x03F0;
 
@@ -178,6 +323,7 @@ pub const CLOUD_III_S_WIRELESS: HyperxSpec = HyperxSpec {
         value_at: 5,
     }),
     link_push_rule: LinkRule::Equals(1),
+    settings: CLOUD_III_S_SETTINGS,
     confirmed: false,
 };
 
@@ -222,6 +368,7 @@ pub const CLOUD_III_WIRELESS: HyperxSpec = HyperxSpec {
     link_rule: LinkRule::NonZero,
     link_push: None,
     link_push_rule: LinkRule::NonZero,
+    settings: &[],
     confirmed: false,
 };
 
@@ -260,6 +407,7 @@ pub const CLOUD_ALPHA_WIRELESS: HyperxSpec = HyperxSpec {
     link_rule: LinkRule::NonZero,
     link_push: None,
     link_push_rule: LinkRule::NonZero,
+    settings: &[],
     confirmed: false,
 };
 
@@ -365,6 +513,60 @@ mod tests {
         assert!(!a.link_rule.connected(0));
         assert_eq!(a.charge_map.state(1), ChargeState::Charging);
         assert_eq!(padded(&a, a.battery.unwrap().request).len(), 31);
+    }
+
+    #[test]
+    fn cloud_iii_s_settings_encode_and_decode() {
+        let s = CLOUD_III_S_WIRELESS.settings;
+        let by_id = |id| s.iter().find(|x| x.desc.id == id).unwrap();
+        let side = by_id(ids::SIDETONE);
+        assert_eq!(side.get.request, &[0x0C, 0x02, 0x03, 0x01, 0x00, 0x16]);
+        assert_eq!(
+            side.decode(&[0x0C, 2, 3, 1, 0, 0x16, 0x01]),
+            Some(Value::Bool(true))
+        );
+        assert_eq!(
+            side.decode(&[0x0C, 2, 3, 1, 0, 0x16, 0x00]),
+            Some(Value::Bool(false))
+        );
+        assert_eq!(
+            side.decode(&[0x0C, 2, 3, 1, 0, 0x14, 0x01]),
+            None,
+            "another command"
+        );
+        assert_eq!(
+            side.encode(Value::Bool(true)).unwrap(),
+            vec![0x0C, 0x02, 0x03, 0x00, 0x00, 0x0D, 0x01]
+        );
+        assert!(side.encode(Value::Int(1)).is_none());
+        let mute = by_id(ids::MIC_MUTE);
+        assert_eq!(
+            mute.encode(Value::Bool(false)).unwrap(),
+            vec![0x0C, 2, 3, 0, 0, 0x01, 0x00]
+        );
+        let off = by_id(ids::AUTO_OFF_MINUTES);
+        // 10 min = 600 s = 02 58; 30 min = 07 08; never = 00 00.
+        assert_eq!(
+            off.encode(Value::Int(10)).unwrap(),
+            vec![0x0C, 2, 3, 0, 0, 0x4A, 0x02, 0x58]
+        );
+        assert_eq!(
+            off.encode(Value::Int(0)).unwrap(),
+            vec![0x0C, 2, 3, 0, 0, 0x4A, 0x00, 0x00]
+        );
+        assert_eq!(
+            off.decode(&[0x0C, 2, 3, 1, 0, 0x4B, 0x07, 0x08]),
+            Some(Value::Int(30))
+        );
+        assert_eq!(
+            off.decode(&[0x0C, 2, 3, 1, 0, 0x4B, 0x07]),
+            None,
+            "too short"
+        );
+        assert!(off.desc.validate(Value::Int(10)).is_ok());
+        assert!(off.desc.validate(Value::Int(15)).is_err());
+        assert_eq!(s.len(), 4);
+        assert!(CLOUD_ALPHA_WIRELESS.settings.is_empty());
     }
 
     #[test]

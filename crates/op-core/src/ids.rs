@@ -19,3 +19,5 @@ pub const AUTO_OFF_MINUTES: SettingId = SettingId("auto_off.minutes");
 pub const VOICE_PROMPTS: SettingId = SettingId("voice_prompts");
 /// Microphone monitoring on/off.
 pub const MIC_MONITOR: SettingId = SettingId("mic_monitor");
+/// Microphone mute on/off.
+pub const MIC_MUTE: SettingId = SettingId("mic.mute");
