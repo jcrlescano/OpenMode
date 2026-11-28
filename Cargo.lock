@@ -288,6 +288,7 @@ dependencies = [
  "op-devices",
  "op-hid",
  "serde",
+ "serde_json",
  "toml",
  "windows-sys",
 ]

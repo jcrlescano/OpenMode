@@ -931,6 +931,9 @@ pub fn run(engine: Engine, config: Config, config_path: Option<PathBuf>) {
     let taskbar_created = unsafe { RegisterWindowMessageW(tc.as_ptr()) };
 
     let engine = Arc::new(engine);
+    // The control window (a separate process, DECISIONS #8) and tools talk to
+    // the engine through these pipes.
+    op_engine::ipc::pipe::serve(Arc::clone(&engine));
     let latest: Arc<Mutex<Option<Arc<Snapshot>>>> = Arc::new(Mutex::new(None));
     let snapshots = engine.subscribe();
     APP.with(|cell| {

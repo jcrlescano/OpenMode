@@ -6,6 +6,7 @@
 //! - `op read` prints every supported device with its battery and state.
 //! - `op get [device]` prints DPI and every setting (read-only).
 //! - `op set <device> <setting> <value>` changes DPI or a setting, then reads it back.
+//! - `op ipc [refresh]` talks to the running app through its pipes (test client).
 //! - `op watch` runs the engine and prints every change until Ctrl+C.
 
 use std::process::ExitCode;
@@ -36,6 +37,9 @@ USAGE:
                               Change a setting and read it back. SETTING is dpi,
                               report_rate (Hz) or host_mode (on/off), or any id
                               that `op get` lists. Example: op set \"PRO X\" dpi 800
+    op ipc [refresh]          Connect to the running app's pipes and print every
+                              snapshot (or ask it to refresh). Test client for the
+                              control-window IPC.
     op watch                  Run the engine (hotplug, pushes, polling) and print
                               every change until Ctrl+C.
     op desc <path | #N>       Show the report ids, directions and lengths the
@@ -65,6 +69,7 @@ fn main() -> ExitCode {
             _ => Err("usage: op set DEVICE SETTING VALUE (e.g. op set \"PRO X\" dpi 800)".into()),
         },
         Some("watch") => watch(),
+        Some("ipc") => ipc(args.get(1).map(String::as_str)),
         Some("features") => features(),
         Some("desc") => match args.get(1) {
             Some(target) => desc(target),
@@ -670,6 +675,72 @@ fn features() -> Result<(), String> {
             }
         }
     }
+    Ok(())
+}
+
+/// Test client for the app's IPC pipes (what the control window uses).
+fn ipc(cmd: Option<&str>) -> Result<(), String> {
+    use op_engine::ipc::pipe::{Commands, Events};
+    use op_engine::ipc::{Event, Request};
+
+    let not_running =
+        |e: std::io::Error| format!("can't reach the app ({e}); is open-peripherals.exe running?");
+    if cmd == Some("refresh") {
+        let mut c = Commands::connect().map_err(not_running)?;
+        let reply = c.request(&Request::Refresh).map_err(|e| e.to_string())?;
+        println!("{reply:?}");
+        return Ok(());
+    }
+    let mut ev = Events::connect().map_err(not_running)?;
+    let start = Instant::now();
+    while let Some(e) = ev.read_event().map_err(|e| e.to_string())? {
+        let t = start.elapsed().as_secs_f64();
+        match e {
+            Event::Hello {
+                protocol,
+                app_version,
+            } => {
+                println!("{t:>8.3}s  hello: protocol {protocol}, app {app_version}")
+            }
+            Event::Snapshot {
+                generation,
+                devices,
+            } => {
+                println!(
+                    "{t:>8.3}s  snapshot gen {generation}: {} devices",
+                    devices.len()
+                );
+                for d in devices {
+                    let batt = d
+                        .battery
+                        .as_ref()
+                        .map_or("--".into(), |b| format!("{}%", b.percent));
+                    let dpi = d
+                        .dpi
+                        .as_ref()
+                        .map_or(String::new(), |x| format!("  dpi {}", x.x));
+                    let settings: Vec<String> = d
+                        .settings
+                        .iter()
+                        .map(|s| {
+                            format!(
+                                "{}={}",
+                                s.id,
+                                s.value.map_or("?".into(), |v| format!("{v:?}"))
+                            )
+                        })
+                        .collect();
+                    println!(
+                        "            {:<28} {:<10} {batt:>4}{dpi}  {}",
+                        d.name,
+                        d.connection,
+                        settings.join(" ")
+                    );
+                }
+            }
+        }
+    }
+    println!("the app closed the pipe");
     Ok(())
 }
 
