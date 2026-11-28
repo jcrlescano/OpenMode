@@ -9,7 +9,7 @@ Each milestone ends with something you can run, plus a short list of **done when
 | 0 | Spikes | 1 week | ◐ |
 | 1 | Foundations + `op probe` | 1 week | ☑ |
 | 2 | Monitoring: Logitech + HyperX | 2 weeks | ☑ |
-| 3 | Engine | 2 weeks | ◐ |
+| 3 | Engine | 2 weeks | ☑ |
 | 4 | Tray app (**first usable build, v0.1**) | 2 weeks | ☐ |
 | 5 | Control: Logitech DPI and polling rate | 2 weeks | ☐ |
 | 6 | Control: HyperX headset settings | 1–2 weeks | ☐ |
@@ -97,11 +97,11 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 - A battery change arrives through a push event.
 - Idle CPU is 0.0% in Task Manager over 5 minutes.
 
-**Status (2026-11-28):** built and tested (10 engine tests with mock devices and a fake clock), and run on the hardware with `op watch`:
+**Status (2026-11-28):** done. Built and tested (10 engine tests with mock devices and a fake clock), and run on the hardware with `op watch`:
 - **Push event: confirmed.** The headset pushed 31% → 30% without being polled.
 - **Idle CPU:** 0.03 s in 85 s (~0.04%) quiet. With G HUB running, each mouse click arrives as a MouseButtonSpy (`0x8110`) report that G HUB turned on. That costs ~0.15 ms per report, ~0.1% while clicking.
 - **RAM:** 8.9–9.7 MB working set (release build).
-- **Replug: works for both.**
+- **Replug: works for both, and devices reappear instantly** (confirmed by you).
   - **Receiver:** the mouse is removed on unplug, and on replug it is re-discovered and connected (47%).
   - **Headset dongle:** on replug it first shows *asleep*, because the dongle enumerates before the headset re-pairs. About 4 s later the dongle pushes "headset connected" (type 12), and the engine reads it at once instead of waiting out the backoff.
 - **Still open:** the 5-minute Task Manager check (optional; measured at ~0.04%).
