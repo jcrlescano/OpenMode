@@ -35,3 +35,9 @@ These are short architecture decision records. Add a new entry instead of editin
 ### #7 Design tokens are the theme source — *accepted*
 - **Decision:** `docs/design/system/tokens.json` (mirrored from the design-system artifact) generates the Rust `Theme` at build time.
 - **Consequences:** Design changes flow into the app by updating one file.
+
+### #8 GPUI window in a short-lived child process — *proposed, 2026-11-28*
+- **Context:** Spike S2 ([spikes/S2.md](spikes/S2.md)) found three things about gpui 0.2.2 on Windows. It quits when its last window closes. With no window it already holds ~58 MB working set. And it neither frees that memory nor starts again cleanly inside the same process. The tray alone is ~10–12 MB.
+- **Proposal:** the main process holds the tray and the engine. "Open" starts `open-peripherals.exe --window` as a child process, which talks to the engine over the `Command`/`Event` API through a named pipe. Closing the window ends the child, and its memory goes with it.
+- **Consequences:** the named-pipe IPC from ARCHITECTURE §4 has to exist by M7, for the window only. The < 15 MB idle target holds for the main process. The window has its own budget while it's open (~60–75 MB).
+- **Needs:** your decision. It amends #1 and affects M4/M7.

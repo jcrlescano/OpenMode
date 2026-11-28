@@ -6,8 +6,8 @@ Each milestone ends with something you can run, plus a short list of **done when
 
 | # | Milestone | Size | Status |
 |---|---|---|---|
-| 0 | Spikes | 1 week | ☐ |
-| 1 | Foundations + `op probe` | 1 week | ☐ |
+| 0 | Spikes | 1 week | ◐ |
+| 1 | Foundations + `op probe` | 1 week | ☑ |
 | 2 | Monitoring: Logitech + HyperX | 2 weeks | ☐ |
 | 3 | Engine | 2 weeks | ☐ |
 | 4 | Tray app (**first usable build, v0.1**) | 2 weeks | ☐ |
@@ -33,17 +33,25 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 - Every spike has a short write-up in `docs/spikes/Sx.md`: works / doesn't, the numbers, and the bytes captured.
 - The RAM target in ARCHITECTURE §6 is confirmed or adjusted.
 
+**Status (2026-11-28):** all four spikes are written and build. The hardware and eyes checks are still open:
+- [S1](spikes/S1.md): the Logitech part works with G HUB and NGENUITY running. Still open: the run with them closed, and the HyperX queries.
+- [S2](spikes/S2.md): see the write-up for the measured RAM and the quit-on-last-window finding. Still open: clicking through the tray by hand.
+- [S3](spikes/S3.md): the read-only part is done. Still open: the `--write` test with G HUB closed.
+- [S4](spikes/S4.md): it registers. Still open: the unplug/replug run.
+
 ## M1: Foundations
 
-- [ ] Cargo workspace with `op-core`, `op-hid`, `op-protocols`, `op-devices`, `op-engine`, `op-cli`, `op-app` (empty).
-- [ ] `op-core`: `DeviceKey`, `DeviceInfo`, `Reading`, `ChargeState`, the `Device` accessor trait, the capability traits (Battery, Dpi), `SettingDesc`/`SettingKind`/`Value`, `Error`.
-- [ ] `op-hid`: `Transport` trait (`write`, `read_timeout`, `info`), the hidapi implementation, enumeration that returns `HidInfo { vid, pid, usage_page, usage, in_len, out_len, path, serial }`, and `MockTransport` (a scripted request → reply list).
-- [ ] `op-cli`: `op probe` (table of every HID interface) and `op sniff <path>` (hex dump of input reports, Ctrl+C to stop).
-- [ ] Repo hygiene: `rustfmt.toml`, `clippy.toml`, `deny.toml` (cargo-deny for licenses), `.gitignore`, README, and a license file once decided.
+- [x] Cargo workspace with `op-core`, `op-hid`, `op-protocols`, `op-devices`, `op-engine`, `op-cli`, `op-app` (empty).
+- [x] `op-core`: `DeviceKey`, `DeviceInfo`, `Reading`, `ChargeState`, the `Device` accessor trait, the capability traits (Battery, Dpi), `SettingDesc`/`SettingKind`/`Value`, `Error`.
+- [x] `op-hid`: `Transport` trait (`write`, `read_timeout`, `info`), the hidapi implementation, enumeration that returns `HidInfo { vid, pid, usage_page, usage, in_len, out_len, path, serial }`, and `MockTransport` (a scripted request → reply list).
+- [x] `op-cli`: `op probe` (table of every HID interface) and `op sniff <path>` (hex dump of input reports, Ctrl+C to stop).
+- [x] Repo hygiene: `rustfmt.toml`, `clippy.toml`, `deny.toml` (cargo-deny for licenses), `.gitignore`, README. (The license file waits for DECISIONS #6.)
 
 **Done when:**
 - `op probe` lists your receiver and the HyperX dongle with the right usage pages.
 - `cargo clippy --all-targets -- -D warnings` is clean.
+
+**Status (2026-11-28):** done. `op probe` shows the receiver `046D:C54D` with `FF00:0001` (7/7) and `FF00:0002` (20/20). The headset plugged in was a **Cloud III S Wireless `03F0:06BE`** (`FF13:0001`, 62/62), not the Cloud Alpha Wireless. See [spikes/S1.md](spikes/S1.md).
 
 ## M2: Monitoring for your two devices
 
@@ -160,5 +168,6 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 | Device | Transport | Owner | Verified features |
 |---|---|---|---|
-| Logitech PRO X SUPERLIGHT 2 | Lightspeed receiver (PID `C54D` expected), USB-C wired (`C09B` expected) | you | none yet |
+| Logitech PRO X SUPERLIGHT 2 | Lightspeed receiver `C54D` (confirmed), USB-C wired (`C09B` expected) | you | HID++ 4.2 on index 0x01; 0x1004 battery read; 0x8100/0x2202/0x8061 read (S1, S3) |
 | HyperX Cloud Alpha Wireless | USB dongle 03F0:098D | you | none yet |
+| HyperX Cloud III S Wireless | USB dongle 03F0:06BE, vendor page `FF13:0001` (62 bytes) | seen on the dev machine (S1) | none yet |

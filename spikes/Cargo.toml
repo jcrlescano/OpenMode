@@ -1,0 +1,17 @@
+# Milestone-0 spikes: throwaway experiments, deliberately outside the main
+# workspace (see docs/ROADMAP.md). Build with `cargo build` from this folder.
+[workspace]
+resolver = "3"
+members = ["util", "s1-hid-access", "s2-gpui-tray", "s3-onboard-mode", "s4-hotplug"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+op-core = { path = "../crates/op-core" }
+op-hid = { path = "../crates/op-hid" }
+spike-util = { path = "util" }
+windows-sys = "0.61"
+ctrlc = "3.5"
