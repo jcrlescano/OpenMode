@@ -13,7 +13,7 @@ Each milestone ends with something you can run, plus a short list of **done when
 | 4 | Tray app (**first usable build, v0.1**) | 2 weeks | ◐ |
 | 5 | Control: Logitech DPI and polling rate | 2 weeks | ☑ |
 | 6 | Control: HyperX headset settings | 1–2 weeks | ☑ (writes unconfirmed) |
-| 7 | GPUI control window, own process (**v0.2**) | 3 weeks | ☐ |
+| 7 | GPUI control window, own process (**v0.2**) | 3 weeks | ◐ |
 | 8 | Profiles + app rules (**v0.3**) | 2 weeks | ☐ |
 | 9 | Buttons, lighting, onboard profiles | 4+ weeks | ☐ |
 | 10 | Packaging, CI, releases (runs alongside from M4) | ongoing | ☐ |
@@ -174,17 +174,25 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 ## M7: GPUI control window (v0.2, separate process)
 
-- [ ] Named-pipe server in the main process (`\\.\pipe\open-peripherals`) carrying `Command`/`Event` as serde data; `open-peripherals.exe --window` connects as a client (DECISIONS #8). One window child at a time; a second "Open" focuses it.
-- [ ] A `build.rs` theme generator from `docs/design/system/tokens.json`, and embedded fonts.
-- [ ] Components: BatteryGauge, StatusPill, Banner, Button, Switch, Slider, SegmentedControl, SettingRow, DpiStages, DeviceListItem.
-- [ ] Screens: Sidebar, device page (mouse and headset), Settings, Empty state. (The tray flyout is native, see M4.)
-- [ ] Theme follows the system with a live switch, plus the Settings override.
+- [x] Named-pipe server in the main process carrying `Command`/`Event` as serde JSON. There are two pipes per client: `\\.\pipe\open-peripherals-<user>-events` and `…-commands`, because synchronous I/O on one pipe handle is serialised. `open-peripherals.exe --window` connects as a client (DECISIONS #8). One window at a time: a second Open focuses it. The test client is `op ipc`.
+- [~] Theme: `build.rs` generates it from `tokens.json` (done in M4). Fonts: system fonts for now (Segoe UI Variable, Cascadia Mono, the design system's fallbacks); embedding Space Grotesk and IBM Plex is still open.
+- [~] Components: BatteryGauge, StatusPill, Banner, Button, Switch, SegmentedControl, SettingRow and DeviceListItem are done. Slider and DpiStages are still open: DPI uses presets plus ± that snap to the sensor's real steps.
+- [~] Screens: the Sidebar, the device page (mouse: battery, DPI, polling rate, host mode with an onboard-mode banner; headset: battery, Audio, Power) and the Empty and "app not running" states are done. The Settings screen is still open. (The tray flyout is native, see M4.)
+- [~] The theme follows the system when the window opens. A live switch and a Settings override are still open.
 - [ ] Keyboard navigation and focus rings.
 
 **Done when:**
 - The screens match the canvas in both themes.
 - The window opens in under 1 s (S2 measured ~0.6 s for process + GPUI start).
 - Closing it ends the window process; the main process stays under the idle target.
+
+**Status (2026-11-28):** in progress, and usable.
+- Opened from the tray menu, a double-click on the tray icon, or the flyout's button.
+- It appears in **0.66 s** (debug build) and uses **77 MB** while open. **Closing it ends the process.**
+- Every change goes through the engine, is read back, and updates the page.
+- **Untested devices ask once per session** before the first write. Switching to host mode explains itself first.
+- Checked on this machine with a screen capture (dark theme: the headset page) and by driving the tray window's messages.
+- Still open: Slider and DpiStages, the Settings screen, embedded fonts, a live theme switch, keyboard navigation and focus rings, and a side-by-side check against the canvas in both themes.
 
 ## M8: Profiles and app rules (v0.3)
 

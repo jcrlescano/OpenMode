@@ -17,6 +17,9 @@ op-devices.workspace = true
 op-engine.workspace = true
 crossbeam-channel.workspace = true
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+# The control window (`--window`, a separate process: DECISIONS #8).
+gpui = "0.2.2"
+futures = "0.3"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [

@@ -27,6 +27,7 @@ cargo build --release -p op-app
 - **Left-click** opens the flyout (Esc or click away to close).
 - **Right-click** opens the menu: Refresh now, Start with Windows, Exit.
 - **Notifications** appear for low and critical battery (thresholds in `%APPDATA%\open-peripherals\config.toml`).
+- **The control window:** "Open open-peripherals" in the menu, a double-click on the tray icon, or the flyout's button opens it. It runs as its own process (`open-peripherals.exe --window`) and exits when closed.
 - Only one copy runs; starting it again opens the flyout.
 - Dev flags:
   - `--crash-test` panics after 3 s, to check `crash.log` and icon cleanup.

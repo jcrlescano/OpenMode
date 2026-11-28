@@ -1,0 +1,136 @@
+//! The control window (milestone 7): `open-peripherals.exe --window`.
+//!
+//! A separate, short-lived process (DECISIONS #8). It talks to the tray
+//! process through the IPC pipes (`op_engine::ipc`) and exits when the window
+//! closes, so none of GPUI's memory stays around while you play.
+//!
+//! - A reader thread follows the events pipe (snapshots).
+//! - A command thread owns the commands pipe (request → reply).
+//! - Both feed the GPUI view through one channel; the UI never blocks on I/O.
+
+mod view;
+
+use std::sync::mpsc;
+
+use futures::channel::mpsc::{UnboundedSender, unbounded};
+use gpui::{
+    App, AppContext, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size,
+};
+use op_engine::ipc::pipe::{Commands, Events};
+use op_engine::ipc::{DeviceDto, Event, Reply, Request};
+
+use crate::win;
+
+/// Title of the control window; a second launch looks for it to focus it.
+pub const TITLE: &str = "open-peripherals";
+
+/// What the background threads tell the view.
+#[derive(Debug)]
+pub enum Msg {
+    Snapshot(Vec<DeviceDto>),
+    /// The tray app is gone (or was never there).
+    Lost(String),
+    /// A command finished; `tag` identifies what was being changed.
+    Done {
+        tag: String,
+        reply: Reply,
+    },
+}
+
+/// A command for the command thread, tagged for the reply.
+pub type Job = (String, Request);
+
+fn spawn_reader(tx: UnboundedSender<Msg>) {
+    std::thread::Builder::new()
+        .name("window-events".into())
+        .spawn(move || {
+            let mut ev = match Events::connect() {
+                Ok(e) => e,
+                Err(e) => {
+                    let _ = tx.unbounded_send(Msg::Lost(format!(
+                        "open-peripherals isn't running ({e})."
+                    )));
+                    return;
+                }
+            };
+            loop {
+                match ev.read_event() {
+                    Ok(Some(Event::Snapshot { devices, .. })) => {
+                        if tx.unbounded_send(Msg::Snapshot(devices)).is_err() {
+                            return;
+                        }
+                    }
+                    Ok(Some(Event::Hello { .. })) => {}
+                    Ok(None) | Err(_) => {
+                        let _ = tx.unbounded_send(Msg::Lost("open-peripherals stopped.".into()));
+                        return;
+                    }
+                }
+            }
+        })
+        .ok();
+}
+
+fn spawn_commander(tx: UnboundedSender<Msg>) -> mpsc::Sender<Job> {
+    let (jobs, rx) = mpsc::channel::<Job>();
+    std::thread::Builder::new()
+        .name("window-commands".into())
+        .spawn(move || {
+            let mut cmds = Commands::connect().ok();
+            for (tag, req) in rx {
+                if cmds.is_none() {
+                    cmds = Commands::connect().ok();
+                }
+                let reply = match cmds.as_mut().map(|c| c.request(&req)) {
+                    Some(Ok(r)) => r,
+                    Some(Err(e)) => {
+                        cmds = None;
+                        Reply::Error {
+                            message: e.to_string(),
+                        }
+                    }
+                    None => Reply::Error {
+                        message: "open-peripherals isn't running.".into(),
+                    },
+                };
+                if tx.unbounded_send(Msg::Done { tag, reply }).is_err() {
+                    return;
+                }
+            }
+        })
+        .ok();
+    jobs
+}
+
+/// Runs the window process. Returns when the window is closed.
+pub fn run() {
+    // One window at a time: a second launch focuses the first one.
+    let Some(_guard) = win::named_instance(r"Local\open-peripherals.window") else {
+        win::focus_window_titled(TITLE);
+        return;
+    };
+
+    let (tx, rx) = unbounded::<Msg>();
+    spawn_reader(tx.clone());
+    let jobs = spawn_commander(tx);
+    let dark = win::apps_are_dark();
+
+    Application::new().run(move |cx: &mut App| {
+        let bounds = Bounds::centered(None, size(px(1120.), px(720.)), cx);
+        let opened = cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(720.), px(480.))),
+                titlebar: Some(TitlebarOptions {
+                    title: Some(TITLE.into()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            |_, cx| cx.new(|cx| view::Root::new(rx, jobs, dark, cx)),
+        );
+        if opened.is_ok() {
+            cx.activate(true);
+        }
+    });
+}

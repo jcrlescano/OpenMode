@@ -13,6 +13,7 @@ mod snapshot;
 mod taskbar;
 mod theme;
 mod win;
+mod window;
 
 use op_engine::{Config, Engine, default_cache_path, default_config_path};
 use windows_sys::Win32::UI::HiDpi::{
@@ -21,6 +22,12 @@ use windows_sys::Win32::UI::HiDpi::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW};
 
 fn main() {
+    // The control window runs as its own short-lived process (DECISIONS #8).
+    if std::env::args().any(|a| a == "--window") {
+        window::run();
+        return;
+    }
+
     #[cfg(feature = "ui-snapshot")]
     if let Some(i) = std::env::args().position(|a| a == "--ui-snapshot") {
         let dir = std::env::args()

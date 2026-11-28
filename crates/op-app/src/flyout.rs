@@ -109,9 +109,16 @@ pub struct Layout {
     pub texts: Vec<Text>,
     /// Click target of the refresh button.
     pub refresh: (f32, f32, f32, f32),
+    /// Click target of "Open open-peripherals".
+    pub open: (f32, f32, f32, f32),
 }
 
 impl Layout {
+    pub fn hit_open(&self, x: f32, y: f32) -> bool {
+        let (rx, ry, rw, rh) = self.open;
+        x >= rx && x < rx + rw && y >= ry && y < ry + rh
+    }
+
     pub fn hit_refresh(&self, x: f32, y: f32) -> bool {
         let (rx, ry, rw, rh) = self.refresh;
         x >= rx && x < rx + rw && y >= ry && y < ry + rh
@@ -404,19 +411,17 @@ pub fn layout(
         t.ink_muted,
         Align::Left,
     );
-    // "Open open-peripherals" stays disabled until the control window exists (M7).
+    // Opens the control window (a separate process, DECISIONS #8).
     let label = "Open open-peripherals";
     let bw = measure(&BUTTON, label, sc) / sc + 28.0;
     let bx = WIDTH - PAD - bw;
-    let disabled_bg = t.accent.over(t.surface_1, 0.5);
-    let disabled_fg = t.on_accent.over(disabled_bg, 0.5);
     shapes.push(Shape::RRect {
         x: p(bx),
         y: p(fy + 12.0),
         w: p(bw),
         h: p(32.0),
         radius: p(8.0),
-        fill: Some(disabled_bg),
+        fill: Some(t.accent),
         stroke: None,
         dashed: false,
     });
@@ -427,7 +432,7 @@ pub fn layout(
         32.0,
         label,
         BUTTON,
-        disabled_fg,
+        t.on_accent,
         Align::Center,
     );
 
@@ -438,6 +443,7 @@ pub fn layout(
         shapes,
         texts,
         refresh: (p(rb.0), p(rb.1), p(rb.2), p(rb.3)),
+        open: (p(bx), p(fy + 12.0), p(bw), p(32.0)),
     }
 }
 

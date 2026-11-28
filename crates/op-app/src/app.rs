@@ -40,12 +40,12 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CS_DROPSHADOW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW,
     DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, GetCursorPos,
-    GetMessageW, HICON, HWND_TOPMOST, ICONINFO, IDC_ARROW, LoadCursorW, MF_CHECKED, MF_GRAYED,
-    MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
-    RegisterWindowMessageW, SM_CXSMICON, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetForegroundWindow,
-    SetWindowPos, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
-    WA_INACTIVE, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONUP, WM_NULL,
-    WM_PAINT, WM_RBUTTONUP, WM_SETTINGCHANGE, WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    GetMessageW, HICON, HWND_TOPMOST, ICONINFO, IDC_ARROW, LoadCursorW, MF_CHECKED, MF_SEPARATOR,
+    MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
+    SM_CXSMICON, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos, TPM_NONOTIFY,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WA_INACTIVE, WM_ACTIVATE,
+    WM_APP, WM_CLOSE, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_PAINT,
+    WM_RBUTTONUP, WM_SETTINGCHANGE, WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows_sys::core::GUID;
 
@@ -568,6 +568,14 @@ pub(crate) fn compose_layout(l: &Layout, finish: impl FnOnce(HDC, &[u8], i32, i3
     }
 }
 
+/// Starts the control window process (`--window`). If one is already open, the
+/// new process just brings it to the front and exits.
+pub(crate) fn open_window() {
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::process::Command::new(exe).arg("--window").spawn();
+    }
+}
+
 pub(crate) fn show_flyout() {
     // Clicking the icon while the flyout is open first deactivates (closes) it;
     // don't reopen it on the same click.
@@ -585,7 +593,7 @@ pub(crate) fn show_flyout() {
         return;
     }
     let class = win::wide(FLYOUT_CLASS);
-    let title = win::wide("open-peripherals");
+    let title = win::wide("open-peripherals flyout");
     // SAFETY: class registered in `run`; created hidden and sized below.
     let hwnd = unsafe {
         CreateWindowExW(
@@ -706,6 +714,14 @@ unsafe extern "system" fn flyout_proc(
         WM_LBUTTONUP => {
             let x = f32::from((lparam & 0xFFFF) as i16);
             let y = f32::from(((lparam >> 16) & 0xFFFF) as i16);
+            let open = with_app(|a| a.flyout_layout.as_ref().is_some_and(|l| l.hit_open(x, y)))
+                .unwrap_or(false);
+            if open {
+                // Outside the app borrow: closing the flyout re-enters.
+                open_window();
+                close_flyout(hwnd);
+                return 0;
+            }
             with_app(|a| {
                 if a.flyout_layout
                     .as_ref()
@@ -730,12 +746,12 @@ pub(crate) fn show_menu(hwnd: HWND) {
     // held while TrackPopupMenu pumps messages.
     let cmd = unsafe {
         let menu = CreatePopupMenu();
-        let open = win::wide("Open open-peripherals (coming in v0.2)");
+        let open = win::wide("Open open-peripherals");
         let refresh = win::wide("Refresh now");
         let auto = win::wide("Start with Windows");
         let taskbar = win::wide("Show battery on the taskbar");
         let exit = win::wide("Exit");
-        AppendMenuW(menu, MF_STRING | MF_GRAYED, CMD_OPEN, open.as_ptr());
+        AppendMenuW(menu, MF_STRING, CMD_OPEN, open.as_ptr());
         AppendMenuW(menu, MF_STRING, CMD_REFRESH, refresh.as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
         AppendMenuW(
@@ -769,6 +785,7 @@ pub(crate) fn show_menu(hwnd: HWND) {
         cmd as usize
     };
     match cmd {
+        CMD_OPEN => open_window(),
         CMD_REFRESH => {
             with_app(|a| a.refresh_async());
         }
@@ -802,6 +819,7 @@ unsafe extern "system" fn tray_proc(
         WM_TRAY => {
             match lparam as u32 {
                 WM_LBUTTONUP => show_flyout(),
+                WM_LBUTTONDBLCLK => open_window(),
                 WM_RBUTTONUP => show_menu(hwnd),
                 _ => {}
             }
@@ -902,7 +920,7 @@ pub fn run(engine: Engine, config: Config, config_path: Option<PathBuf>) {
     register_class(TRAY_CLASS, tray_proc, 0);
     register_class(FLYOUT_CLASS, flyout_proc, CS_DROPSHADOW);
     let class = win::wide(TRAY_CLASS);
-    let title = win::wide("open-peripherals");
+    let title = win::wide("open-peripherals tray");
     // A hidden top-level window (not message-only): it must receive broadcast
     // messages like TaskbarCreated and WM_SETTINGCHANGE.
     // SAFETY: class registered above.

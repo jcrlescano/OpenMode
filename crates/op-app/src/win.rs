@@ -123,7 +123,28 @@ pub struct InstanceGuard(#[allow(dead_code)] HANDLE);
 
 /// `Some` if we are the first instance; `None` if another one is running.
 pub fn single_instance() -> Option<InstanceGuard> {
-    let name = wide(r"Local\open-peripherals.tray");
+    named_instance(r"Local\open-peripherals.tray")
+}
+
+/// Brings the top-level window titled `title` to the front (another instance).
+pub fn focus_window_titled(title: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, SW_RESTORE, SetForegroundWindow, ShowWindow,
+    };
+    let t = wide(title);
+    // SAFETY: valid title; a null class matches any class.
+    unsafe {
+        let h = FindWindowW(std::ptr::null(), t.as_ptr());
+        if !h.is_null() {
+            ShowWindow(h, SW_RESTORE);
+            SetForegroundWindow(h);
+        }
+    }
+}
+
+/// `Some` if no other process holds the named mutex `name`.
+pub fn named_instance(name: &str) -> Option<InstanceGuard> {
+    let name = wide(name);
     // SAFETY: valid name; null attributes are allowed.
     let h = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
     // SAFETY: plain call, right after CreateMutexW.

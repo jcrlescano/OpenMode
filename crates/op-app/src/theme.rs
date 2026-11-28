@@ -18,17 +18,6 @@ impl Rgba {
     pub fn colorref(self) -> u32 {
         u32::from(self.r) | (u32::from(self.g) << 8) | (u32::from(self.b) << 16)
     }
-
-    /// Blends `self` over `under` (both opaque results), `t` in 0..=1 of self.
-    pub fn over(self, under: Rgba, t: f32) -> Rgba {
-        let mix = |a: u8, b: u8| (f32::from(a) * t + f32::from(b) * (1.0 - t)).round() as u8;
-        Rgba {
-            r: mix(self.r, under.r),
-            g: mix(self.g, under.g),
-            b: mix(self.b, under.b),
-            a: 255,
-        }
-    }
 }
 
 include!(concat!(env!("OUT_DIR"), "/theme.rs"));
@@ -77,7 +66,7 @@ mod tests {
     }
 
     #[test]
-    fn colorref_and_blend() {
+    fn colorref_and_theme_choice() {
         assert_eq!(
             Rgba {
                 r: 1,
@@ -88,19 +77,7 @@ mod tests {
             .colorref(),
             0x030201
         );
-        let white = Rgba {
-            r: 255,
-            g: 255,
-            b: 255,
-            a: 255,
-        };
-        let black = Rgba {
-            r: 0,
-            g: 0,
-            b: 0,
-            a: 255,
-        };
-        assert_eq!(white.over(black, 0.5).r, 128);
         assert_eq!(*Theme::for_dark(true), Theme::DARK);
+        assert_eq!(*Theme::for_dark(false), Theme::LIGHT);
     }
 }
