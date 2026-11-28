@@ -101,7 +101,10 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 - **Push event: confirmed.** The headset pushed 31% → 30% without being polled.
 - **Idle CPU:** 0.03 s in 85 s (~0.04%) quiet. With G HUB running, each mouse click arrives as a MouseButtonSpy (`0x8110`) report that G HUB turned on. That costs ~0.15 ms per report, ~0.1% while clicking.
 - **RAM:** 8.9–9.7 MB working set (release build).
-- **Still open:** the replug test (unplug and replug the receiver and the dongle with `op watch` running), and a 5-minute Task Manager check.
+- **Replug: works for both.**
+  - **Receiver:** the mouse is removed on unplug, and on replug it is re-discovered and connected (47%).
+  - **Headset dongle:** on replug it first shows *asleep*, because the dongle enumerates before the headset re-pairs. About 4 s later the dongle pushes "headset connected" (type 12), and the engine reads it at once instead of waiting out the backoff.
+- **Still open:** the 5-minute Task Manager check (optional; measured at ~0.04%).
 
 ## M4: Tray app (v0.1, the first usable build)
 
