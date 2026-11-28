@@ -124,7 +124,7 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 **Status (2026-11-28):** built (101 tests; colours generated from `tokens.json` by `build.rs`), and run on this machine:
 - **Memory:** 2.3 MB private working set (the "Memory" column in Task Manager), 18 MB total working set including shared system DLLs.
 - A second launch exits in 27 ms and opens the first instance's flyout. A close message shuts the app down cleanly in 12 ms, removing the icon.
-- `--crash-test` writes `%APPDATA%open-peripheralsash.log`, removes the icon, and exits.
+- `--crash-test` writes `%APPDATA%\open-peripherals\crash.log`, removes the icon, and exits.
 - The tray icon has a fixed GUID, so a new instance removes the dead icon a killed one left behind.
 - The flyout and icons were checked as rendered images in both themes (`--features ui-snapshot`).
 - **Still open (you):** the clicks and visuals on your own taskbar, the notification test, the kill test, and a full day of running.
