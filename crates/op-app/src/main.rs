@@ -8,6 +8,7 @@ mod flyout;
 mod icon;
 mod indicator;
 mod model;
+mod rules;
 #[cfg(feature = "ui-snapshot")]
 mod snapshot;
 mod taskbar;

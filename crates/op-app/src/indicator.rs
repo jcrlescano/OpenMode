@@ -110,7 +110,7 @@ unsafe extern "system" fn on_foreground(
 ) {
     // Another window came to the front (possibly the taskbar itself, or a
     // full-screen game): re-check visibility and z-order.
-    crate::app::refresh_indicator(false);
+    crate::app::foreground_changed(_hwnd);
 }
 
 fn find_child(parent: HWND, class: &str) -> HWND {

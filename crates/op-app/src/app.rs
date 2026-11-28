@@ -72,12 +72,17 @@ const ICON_ID: u32 = 1;
 const WM_APPBAR: u32 = WM_APP + 4;
 /// The control window saved config.toml; reload it (sent by `win::notify_tray_config`).
 pub const WM_APP_CONFIG: u32 = WM_APP + 5;
+/// An app with a rule exited (wParam: its pid). Posted by `rules`.
+const WM_APP_RULE_EXIT: u32 = WM_APP + 6;
 
 const CMD_OPEN: usize = 1;
 const CMD_REFRESH: usize = 2;
 const CMD_AUTOSTART: usize = 3;
 const CMD_EXIT: usize = 4;
 const CMD_TASKBAR: usize = 5;
+const CMD_PROFILE_NONE: usize = 99;
+/// Profile menu items: `CMD_PROFILE_FIRST + index` (up to 64).
+const CMD_PROFILE_FIRST: usize = 100;
 
 /// The tray window, for the panic hook (to remove the icon) and for the bridge thread.
 pub static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
@@ -98,6 +103,7 @@ struct App {
     indicator: Option<Indicator>,
     config: Config,
     config_path: Option<PathBuf>,
+    rules: crate::rules::Rules,
 }
 
 /// Re-places and redraws the taskbar indicator (or hides it). Called on
@@ -270,6 +276,7 @@ impl App {
             return;
         };
         self.snap = s;
+        self.persist_profile();
         self.checked = win::local_hm();
         self.update_tray(false);
         let toasts = self.alerts.update(&self.snap, self.thresholds);
@@ -294,9 +301,40 @@ impl App {
             critical: c.critical_battery_percent,
         };
         self.config = c;
+        let App {
+            rules,
+            config,
+            engine,
+            ..
+        } = self;
+        rules.reconcile(&config.rules, engine);
         self.update_tray(true);
         if !self.flyout.is_null() {
             self.relayout_flyout();
+        }
+    }
+
+    /// Uses `profile` as the hand-picked one (tray menu), without blocking.
+    fn apply_manual_async(&self, profile: Option<op_engine::Profile>) {
+        let engine = Arc::clone(&self.engine);
+        std::thread::spawn(move || {
+            let _ = engine.apply_profile(profile, false);
+        });
+    }
+
+    /// Keeps `config.profile` in step with the engine's hand-picked profile
+    /// (the window and the tray menu both pick through the engine).
+    fn persist_profile(&mut self) {
+        if self.snap.base_profile == self.config.profile {
+            return;
+        }
+        let Some(p) = self.config_path.clone() else {
+            return;
+        };
+        let mut c = Config::load(&p).unwrap_or_else(|_| self.config.clone());
+        c.profile = self.snap.base_profile.clone();
+        if c.save(&p).is_ok() {
+            self.config = c;
         }
     }
 
@@ -760,6 +798,10 @@ unsafe extern "system" fn flyout_proc(
 pub(crate) fn show_menu(hwnd: HWND) {
     let autostart = win::autostart_enabled();
     let on_taskbar = with_app(|a| a.config.show_taskbar).unwrap_or(true);
+    let active = with_app(|a| a.snap.profile.clone()).flatten();
+    let profiles = op_engine::profiles::default_dir()
+        .map(|d| op_engine::profiles::list(&d).0)
+        .unwrap_or_default();
     // SAFETY: standard popup-menu sequence on our own window; no app borrow is
     // held while TrackPopupMenu pumps messages.
     let cmd = unsafe {
@@ -771,6 +813,43 @@ pub(crate) fn show_menu(hwnd: HWND) {
         let exit = win::wide("Exit");
         AppendMenuW(menu, MF_STRING, CMD_OPEN, open.as_ptr());
         AppendMenuW(menu, MF_STRING, CMD_REFRESH, refresh.as_ptr());
+        AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
+        // Profile ▸ None / each saved profile; the one in force is checked.
+        let sub = CreatePopupMenu();
+        let none = win::wide("None");
+        AppendMenuW(
+            sub,
+            MF_STRING | if active.is_none() { MF_CHECKED } else { 0 },
+            CMD_PROFILE_NONE,
+            none.as_ptr(),
+        );
+        let labels: Vec<Vec<u16>> = profiles
+            .iter()
+            .map(|p| {
+                let rule = active.as_ref().is_some_and(|a| a.id == p.id && a.by_rule);
+                win::wide(&if rule {
+                    format!("{} (app rule)", p.name)
+                } else {
+                    p.name.clone()
+                })
+            })
+            .collect();
+        for (i, (p, label)) in profiles.iter().zip(&labels).enumerate().take(64) {
+            let on = active.as_ref().is_some_and(|a| a.id == p.id);
+            AppendMenuW(
+                sub,
+                MF_STRING | if on { MF_CHECKED } else { 0 },
+                CMD_PROFILE_FIRST + i,
+                label.as_ptr(),
+            );
+        }
+        let profile_label = win::wide("Profile");
+        AppendMenuW(
+            menu,
+            windows_sys::Win32::UI::WindowsAndMessaging::MF_POPUP,
+            sub as usize,
+            profile_label.as_ptr(),
+        );
         AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
         AppendMenuW(
             menu,
@@ -823,8 +902,30 @@ pub(crate) fn show_menu(hwnd: HWND) {
             // SAFETY: our window; WM_DESTROY removes the icon and quits.
             unsafe { DestroyWindow(hwnd) };
         }
+        CMD_PROFILE_NONE => {
+            with_app(|a| a.apply_manual_async(None));
+        }
+        c if (CMD_PROFILE_FIRST..CMD_PROFILE_FIRST + 64).contains(&c) => {
+            if let Some(p) = profiles.into_iter().nth(c - CMD_PROFILE_FIRST) {
+                with_app(|a| a.apply_manual_async(Some(p)));
+            }
+        }
         _ => {}
     }
+}
+
+/// A window came to the front: app rules, then the indicator's z-order.
+pub(crate) fn foreground_changed(hwnd: HWND) {
+    with_app(|a| {
+        let App {
+            rules,
+            config,
+            engine,
+            ..
+        } = a;
+        rules.on_foreground(hwnd, &config.rules, engine);
+    });
+    refresh_indicator(false);
 }
 
 unsafe extern "system" fn tray_proc(
@@ -849,6 +950,13 @@ unsafe extern "system" fn tray_proc(
         }
         WM_APP_SHOW => {
             show_flyout();
+            0
+        }
+        WM_APP_RULE_EXIT => {
+            with_app(|a| {
+                let App { rules, engine, .. } = a;
+                rules.on_exit(wparam as u32, engine);
+            });
             0
         }
         WM_APP_CONFIG => {
@@ -975,6 +1083,12 @@ pub fn run(engine: Engine, config: Config, config_path: Option<PathBuf>) {
     // The control window (a separate process, DECISIONS #8) and tools talk to
     // the engine through these pipes.
     op_engine::ipc::pipe::serve(Arc::clone(&engine));
+    // The profile picked last time; devices get it now or when they connect.
+    if let Some(p) = config.profile.as_ref().and_then(|id| {
+        op_engine::profiles::default_dir().and_then(|d| op_engine::profiles::load(&d, id).ok())
+    }) {
+        let _ = engine.apply_profile(Some(p), false);
+    }
     let latest: Arc<Mutex<Option<Arc<Snapshot>>>> = Arc::new(Mutex::new(None));
     let snapshots = engine.subscribe();
     APP.with(|cell| {
@@ -994,6 +1108,7 @@ pub fn run(engine: Engine, config: Config, config_path: Option<PathBuf>) {
             indicator: None,
             config,
             config_path,
+            rules: crate::rules::Rules::new(hwnd, WM_APP_RULE_EXIT),
         });
     });
     with_app(|a| a.update_tray(true));

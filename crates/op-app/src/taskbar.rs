@@ -339,6 +339,7 @@ mod tests {
         Snapshot {
             generation: 1,
             devices,
+            ..Snapshot::default()
         }
     }
 
