@@ -91,6 +91,11 @@ Full feature table (`op features`, 2026-11-28): `0x0000` IRoot · `0x0001` IFeat
 - There is **no 0x1B04 ReprogControlsV4** on this mouse, so M9 button remapping has to go another way (probably onboard profiles).
 - **G HUB turns on `0x8110` MouseButtonSpy:** every click then arrives as a notification (`11 01 0E 00 00 02` = button 2 down, `… 00` = released). The engine ignores them.
 
+## Control features (M5)
+Codec: `op-protocols/src/hidpp/control.rs`. Driver: `op-devices/src/logitech/control.rs`. The function ids and layouts are in [spikes/S3.md](../spikes/S3.md#function-ids-used).
+- **DPI ranges come in pages of 13 entry bytes**, so a 16-bit entry, and the `00 00` terminator, can straddle two pages. Join the entries from every page before decoding, and stop once an aligned `00 00` appears (page 3 on the SUPERLIGHT 2).
+- `report_rate` choices are the device's own 0x8061 bitmap, and `host_mode` reads 0x8100.
+
 ## Battery parsing
 - 0x1004, charging byte: 0 = discharging, 1 = charging, 2 = charging slowly, 3 = full.
   - If percent is 0, fall back to `level_flags`: 1/2/4/8 → ~5/15/60/100% (approximate).

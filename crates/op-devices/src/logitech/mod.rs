@@ -2,11 +2,13 @@
 //! directly connected (wired) devices on the `FF00:0002` long-report interface.
 
 mod client;
+mod control;
 
 use std::rc::Rc;
 
 use op_core::{
-    Battery, Connection, Device, DeviceInfo, DeviceKey, DeviceKind, Error, Reading, Result, Support,
+    Battery, Connection, Device, DeviceInfo, DeviceKey, DeviceKind, Dpi, Error, Reading, Result,
+    Settings, Support,
 };
 use op_hid::{HidInfo, Transport};
 use op_protocols::hidpp::{self, Frame, battery, feature, root};
@@ -90,6 +92,7 @@ pub struct HidppDevice {
     /// Feature id → index, discovered once per connection.
     features: Vec<(u16, u8)>,
     battery: Option<(u16, u8)>,
+    control: control::Control,
 }
 
 impl std::fmt::Debug for HidppDevice {
@@ -161,6 +164,7 @@ impl HidppDevice {
             protocol: (0, 0),
             features: Vec::new(),
             battery: None,
+            control: control::Control::default(),
         }
     }
 
@@ -209,6 +213,7 @@ impl HidppDevice {
                 break;
             }
         }
+        dev.discover_controls()?;
         Ok(dev)
     }
 
@@ -272,6 +277,18 @@ impl Device for HidppDevice {
 
     fn battery(&mut self) -> Option<&mut dyn Battery> {
         if self.battery.is_some() {
+            Some(self)
+        } else {
+            None
+        }
+    }
+
+    fn dpi(&mut self) -> Option<&mut dyn Dpi> {
+        if self.has_dpi() { Some(self) } else { None }
+    }
+
+    fn settings(&mut self) -> Option<&mut dyn Settings> {
+        if self.has_settings() {
             Some(self)
         } else {
             None

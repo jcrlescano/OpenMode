@@ -16,7 +16,7 @@ mod setting;
 
 pub use battery::{Battery, ChargeState, Reading};
 pub use device::Device;
-pub use dpi::{Dpi, DpiCaps, DpiStage, DpiState};
+pub use dpi::{Dpi, DpiCaps, DpiRange, DpiStage, DpiState};
 pub use error::{Error, Result};
 pub use info::{Connection, DeviceInfo, DeviceKey, DeviceKind, Support};
 pub use setting::{Group, SettingDesc, SettingId, SettingKind, Settings, Unit, Value};

@@ -11,7 +11,7 @@ Each milestone ends with something you can run, plus a short list of **done when
 | 2 | Monitoring: Logitech + HyperX | 2 weeks | ☑ |
 | 3 | Engine | 2 weeks | ☑ |
 | 4 | Tray app (**first usable build, v0.1**) | 2 weeks | ◐ |
-| 5 | Control: Logitech DPI and polling rate | 2 weeks | ☐ |
+| 5 | Control: Logitech DPI and polling rate | 2 weeks | ◐ |
 | 6 | Control: HyperX headset settings | 1–2 weeks | ☐ |
 | 7 | GPUI control window, own process (**v0.2**) | 3 weeks | ☐ |
 | 8 | Profiles + app rules (**v0.3**) | 2 weeks | ☐ |
@@ -134,15 +134,22 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 ## M5: Control for Logitech
 
-- [ ] `Dpi` capability over 0x2202 (SUPERLIGHT 2): read the sensor range and stages, set the active stage, set values.
-- [ ] Generic settings: `report_rate` over 0x8061, with the choices taken from the device's supported-rate list (up to 8 kHz on newer firmware).
+- [x] `Dpi` capability over 0x2202 (SUPERLIGHT 2): the sensor's segmented ranges are read at runtime (`op_core::DpiRange`, 100–44 000 in 9 segments), plus the current DPI. Writes keep the LOD and are read back. 0x2202 holds only the current DPI; the stages live in the onboard profile (M9).
+- [x] Generic settings: `report_rate` over 0x8061, with the choices taken from the device's supported-rate list (up to 8 kHz on newer firmware).
 - [ ] Legacy 0x2201/0x8060 paths only once a second mouse needs them.
 - [ ] 0x8100 host/onboard mode switch, with a clear warning.
-- [ ] `op get <dev> <id>` / `op set <dev> <id> <value>`.
+- [ ] `op get [device]` (done: DPI, range and every setting, read-only) / `op set <dev> <id> <value>` (part 2, after the S3 write test).
 
 **Done when:**
 - Changing DPI from the CLI is confirmed by the mouse's behavior and by G HUB showing the same value.
 - The value survives a reconnect, or we document that it doesn't, for host mode.
+
+**Status (2026-11-28):** part 1 (read) is done.
+- Codecs for 0x2202, 0x8061 and 0x8100, tested on the S3 bytes.
+- The driver exposes `Dpi` plus the `report_rate` and `host_mode` settings.
+- `op get` on the mouse: 1600 DPI, range 100–44 000, 1000 Hz of 125 Hz–8 kHz, host mode on.
+- The fixture was re-recorded with the full discovery.
+- **Part 2 (writes) waits for the S3 write test**, which decides how host and onboard mode are handled. The `set` code exists and is unit-tested, including the read-back check, but nothing calls it yet.
 
 ## M6: Control for HyperX
 

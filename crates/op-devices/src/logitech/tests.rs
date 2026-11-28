@@ -48,6 +48,62 @@ fn superlight2_discovery(m: MockTransport) -> MockTransport {
             &req(1, 0, 0, &[0x10, 0x04]),
             &reply(1, 0, 0, &[0x06, 0x00, 0x05]),
         )
+        // Controls, with the replies captured in spike S3.
+        .exchange(&req(1, 0, 0, &[0x22, 0x02]), &reply(1, 0, 0, &[0x09, 0, 0]))
+        .exchange(&req(1, 9, 1, &[0]), &reply(1, 9, 1, &hex("00 05 0F")))
+        .exchange(
+            &req(1, 9, 2, &[0, 0, 0]),
+            &reply(
+                1,
+                9,
+                2,
+                &hex("00 00 00 00 64 E0 01 00 C8 E0 02 01 F4 E0 05 03"),
+            ),
+        )
+        .exchange(
+            &req(1, 9, 2, &[0, 0, 1]),
+            &reply(
+                1,
+                9,
+                2,
+                &hex("00 00 01 E8 E0 0A 07 D0 E0 14 13 88 E0 32 27 10"),
+            ),
+        )
+        .exchange(
+            &req(1, 9, 2, &[0, 0, 2]),
+            &reply(
+                1,
+                9,
+                2,
+                &hex("00 00 02 E0 64 4E 20 E0 7D 7D 00 E0 C8 AB E0 00"),
+            ),
+        )
+        .exchange(&req(1, 9, 2, &[0, 0, 3]), &reply(1, 9, 2, &hex("00 00 03")))
+        .exchange(&req(1, 0, 0, &[0x80, 0x61]), &reply(1, 0, 0, &[0x0C, 0, 0]))
+        .exchange(&req(1, 0xC, 1, &[]), &reply(1, 0xC, 1, &[0x00, 0x7F]))
+        .exchange(&req(1, 0, 0, &[0x81, 0x00]), &reply(1, 0, 0, &[0x0D, 0, 0]))
+}
+
+fn hex(s: &str) -> Vec<u8> {
+    s.split_whitespace()
+        .map(|b| u8::from_str_radix(b, 16).unwrap())
+        .collect()
+}
+
+/// A device without 0x2202, 0x8061 or 0x8100.
+fn no_controls(m: MockTransport, dev: u8) -> MockTransport {
+    m.exchange(
+        &req(dev, 0, 0, &[0x22, 0x02]),
+        &reply(dev, 0, 0, &[0, 0, 0]),
+    )
+    .exchange(
+        &req(dev, 0, 0, &[0x80, 0x61]),
+        &reply(dev, 0, 0, &[0, 0, 0]),
+    )
+    .exchange(
+        &req(dev, 0, 0, &[0x81, 0x00]),
+        &reply(dev, 0, 0, &[0, 0, 0]),
+    )
 }
 
 #[test]
@@ -145,24 +201,27 @@ fn wired_device_falls_back_to_battery_status() {
         serial: None,
         ..receiver(0xC09B, 2)
     };
-    let m = MockTransport::new(wired)
-        .exchange(
-            &req(0xFF, 0, 1, &[0, 0, 0xAA]),
-            &reply(0xFF, 0, 1, &[4, 2, 0xAA]),
-        )
-        .exchange(
-            &req(0xFF, 0, 0, &[0x00, 0x05]),
-            &reply(0xFF, 0, 0, &[0, 0, 0]),
-        )
-        .exchange(
-            &req(0xFF, 0, 0, &[0x10, 0x04]),
-            &reply(0xFF, 0, 0, &[0, 0, 0]),
-        )
-        .exchange(
-            &req(0xFF, 0, 0, &[0x10, 0x00]),
-            &reply(0xFF, 0, 0, &[0x07, 0, 0]),
-        )
-        .exchange(&req(0xFF, 7, 0, &[]), &reply(0xFF, 7, 0, &[80, 60, 1]));
+    let m = no_controls(
+        MockTransport::new(wired)
+            .exchange(
+                &req(0xFF, 0, 1, &[0, 0, 0xAA]),
+                &reply(0xFF, 0, 1, &[4, 2, 0xAA]),
+            )
+            .exchange(
+                &req(0xFF, 0, 0, &[0x00, 0x05]),
+                &reply(0xFF, 0, 0, &[0, 0, 0]),
+            )
+            .exchange(
+                &req(0xFF, 0, 0, &[0x10, 0x04]),
+                &reply(0xFF, 0, 0, &[0, 0, 0]),
+            )
+            .exchange(
+                &req(0xFF, 0, 0, &[0x10, 0x00]),
+                &reply(0xFF, 0, 0, &[0x07, 0, 0]),
+            ),
+        0xFF,
+    )
+    .exchange(&req(0xFF, 7, 0, &[]), &reply(0xFF, 7, 0, &[80, 60, 1]));
     let mut ep = HIDPP.open(Box::new(m), &mut crate::no_siblings).unwrap();
     let mut devs = ep.devices();
     assert_eq!(devs[0].info().key.as_str(), "046d:c09b/hid.255");
@@ -200,13 +259,16 @@ fn battery_errors_map_to_states() {
 fn other_traffic_is_skipped_and_notifications_kept() {
     // While waiting for the ping reply: G HUB's reply (sw_id 0x03) and a
     // battery push (sw_id 0) arrive first.
-    let long = MockTransport::new(receiver(0xC54D, 2))
-        .expect(&req(1, 0, 1, &[0, 0, 0xAA]))
-        .reply(&pad(&[0x11, 0x01, 0x00, 0x13, 0x04, 0x02, 0xAA]))
-        .reply(&pad(&[0x11, 0x01, 0x06, 0x00, 0x2F, 0x04, 0x00, 0x00]))
-        .reply(&reply(1, 0, 1, &[4, 2, 0xAA]))
-        .exchange(&req(1, 0, 0, &[0x00, 0x05]), &reply(1, 0, 0, &[0, 0, 0]))
-        .exchange(&req(1, 0, 0, &[0x10, 0x04]), &reply(1, 0, 0, &[0x06, 0, 5]));
+    let long = no_controls(
+        MockTransport::new(receiver(0xC54D, 2))
+            .expect(&req(1, 0, 1, &[0, 0, 0xAA]))
+            .reply(&pad(&[0x11, 0x01, 0x00, 0x13, 0x04, 0x02, 0xAA]))
+            .reply(&pad(&[0x11, 0x01, 0x06, 0x00, 0x2F, 0x04, 0x00, 0x00]))
+            .reply(&reply(1, 0, 1, &[4, 2, 0xAA]))
+            .exchange(&req(1, 0, 0, &[0x00, 0x05]), &reply(1, 0, 0, &[0, 0, 0]))
+            .exchange(&req(1, 0, 0, &[0x10, 0x04]), &reply(1, 0, 0, &[0x06, 0, 5])),
+        1,
+    );
     let mut ep = HidppEndpoint::open(Box::new(long), None).unwrap();
     match &ep.pending()[..] {
         [DeviceEvent::Battery { reading, .. }] => assert_eq!(reading.percent, 47),
@@ -260,7 +322,109 @@ fn replays_captured_superlight2_read() {
     assert_eq!(d.protocol(), (4, 2));
     assert_eq!(d.feature_index(0x0005), Some(0x03));
     assert_eq!(d.feature_index(0x1004), Some(0x06));
+    assert_eq!(d.feature_index(0x2202), Some(0x09));
+    assert_eq!(d.feature_index(0x8061), Some(0x0C));
+    assert_eq!(d.feature_index(0x8100), Some(0x0D));
     let mut devs = ep.devices();
+    let caps = devs[0].dpi().unwrap().caps();
+    assert_eq!(
+        (caps.min(), caps.max(), caps.ranges.len()),
+        (100, 44_000, 9)
+    );
+    assert_eq!(devs[0].settings().unwrap().describe().len(), 2);
     let r = devs[0].battery().unwrap().read().unwrap();
-    assert_eq!((r.percent, r.charge), (49, ChargeState::Discharging));
+    assert_eq!((r.percent, r.charge), (47, ChargeState::Discharging));
+}
+
+#[test]
+fn superlight2_dpi_and_settings() {
+    use op_core::{DpiStage, DpiState, Value, ids};
+    let long = superlight2_discovery(MockTransport::new(receiver(0xC54D, 2)))
+        // dpi().get(): captured S3 parameters, 1600 DPI.
+        .exchange(
+            &req(1, 9, 5, &[0]),
+            &reply(1, 9, 5, &hex("00 06 40 07 D0 06 40 07 D0 02")),
+        )
+        // settings: rate (index 3 = 1000 Hz), mode (2 = host).
+        .exchange(&req(1, 0xC, 2, &[]), &reply(1, 0xC, 2, &[3]))
+        .exchange(&req(1, 0xD, 2, &[]), &reply(1, 0xD, 2, &[2]))
+        // dpi().set(800): read LOD, write X/Y/LOD, read back.
+        .exchange(
+            &req(1, 9, 5, &[0]),
+            &reply(1, 9, 5, &hex("00 06 40 07 D0 06 40 07 D0 02")),
+        )
+        .exchange(
+            &req(1, 9, 6, &[0, 0x03, 0x20, 0x03, 0x20, 2]),
+            &reply(1, 9, 6, &[0]),
+        )
+        .exchange(
+            &req(1, 9, 5, &[0]),
+            &reply(1, 9, 5, &hex("00 03 20 07 D0 03 20 07 D0 02")),
+        )
+        // settings.set(report_rate, 500): index 2.
+        .exchange(&req(1, 0xC, 3, &[2]), &reply(1, 0xC, 3, &[]));
+    let mut ep = HidppEndpoint::open(Box::new(long), None).unwrap();
+    let mut devs = ep.devices();
+    let d = &mut devs[0];
+
+    let dpi = d.dpi().unwrap();
+    let caps = dpi.caps();
+    assert_eq!(
+        (caps.min(), caps.max(), caps.max_stages, caps.separate_xy),
+        (100, 44_000, 1, true)
+    );
+    assert_eq!(dpi.get().unwrap().current(), Some(DpiStage::uniform(1600)));
+
+    let s = d.settings().unwrap();
+    let ids_: Vec<_> = s.describe().iter().map(|d| d.id).collect();
+    assert_eq!(ids_, vec![ids::REPORT_RATE, ids::HOST_MODE]);
+    match s.find(ids::REPORT_RATE).unwrap().kind {
+        op_core::SettingKind::Choice(c) => assert_eq!(c.len(), 7),
+        k => panic!("{k:?}"),
+    }
+    assert_eq!(s.get(ids::REPORT_RATE).unwrap(), Value::Int(1000));
+    assert_eq!(s.get(ids::HOST_MODE).unwrap(), Value::Bool(true));
+
+    let dpi = d.dpi().unwrap();
+    // Not a sensor value: rejected before anything is written.
+    let bad = DpiState {
+        stages: vec![DpiStage::uniform(803)],
+        active: 0,
+    };
+    assert!(dpi.set(&bad).is_err());
+    dpi.set(&DpiState {
+        stages: vec![DpiStage::uniform(800)],
+        active: 0,
+    })
+    .unwrap();
+
+    let s = d.settings().unwrap();
+    assert!(s.set(ids::REPORT_RATE, Value::Int(300)).is_err());
+    s.set(ids::REPORT_RATE, Value::Int(500)).unwrap();
+}
+
+#[test]
+fn dpi_readback_mismatch_is_an_error() {
+    use op_core::{DpiStage, DpiState};
+    let long = superlight2_discovery(MockTransport::new(receiver(0xC54D, 2)))
+        .exchange(
+            &req(1, 9, 5, &[0]),
+            &reply(1, 9, 5, &hex("00 06 40 07 D0 06 40 07 D0 02")),
+        )
+        .exchange(
+            &req(1, 9, 6, &[0, 0x03, 0x20, 0x03, 0x20, 2]),
+            &reply(1, 9, 6, &[0]),
+        )
+        // The mouse ignored the write (e.g. onboard mode): still 1600.
+        .exchange(
+            &req(1, 9, 5, &[0]),
+            &reply(1, 9, 5, &hex("00 06 40 07 D0 06 40 07 D0 02")),
+        );
+    let mut ep = HidppEndpoint::open(Box::new(long), None).unwrap();
+    let mut devs = ep.devices();
+    let err = devs[0].dpi().unwrap().set(&DpiState {
+        stages: vec![DpiStage::uniform(800)],
+        active: 0,
+    });
+    assert!(matches!(err, Err(Error::Protocol(_))), "{err:?}");
 }

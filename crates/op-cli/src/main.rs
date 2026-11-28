@@ -4,6 +4,7 @@
 //! - `op sniff <path | #row>` hex-dumps input reports until Ctrl+C.
 //! - `op desc <path | #row>` lists the report ids and lengths an interface declares.
 //! - `op read` prints every supported device with its battery and state.
+//! - `op get [device]` prints DPI and every setting (read-only).
 //! - `op watch` runs the engine and prints every change until Ctrl+C.
 
 use std::process::ExitCode;
@@ -28,6 +29,8 @@ USAGE:
                               connection state.
     op features               List the HID++ feature table of every Logitech
                               device (read-only).
+    op get [DEVICE]           DPI (with the sensor range) and every setting of each
+                              device, or of those whose name or key contains DEVICE.
     op watch                  Run the engine (hotplug, pushes, polling) and print
                               every change until Ctrl+C.
     op desc <path | #N>       Show the report ids, directions and lengths the
@@ -51,6 +54,7 @@ fn main() -> ExitCode {
             None => Err("sniff needs a path or #row (see `op probe --all`)".into()),
         },
         Some("read") => read(),
+        Some("get") => get(args.get(1).map(String::as_str)),
         Some("watch") => watch(),
         Some("features") => features(),
         Some("desc") => match args.get(1) {
@@ -256,6 +260,121 @@ fn read() -> Result<(), String> {
     }
     if count == 0 {
         println!("(no supported devices found; `op probe` lists what is plugged in)");
+    }
+    Ok(())
+}
+
+/// Opens every supported endpoint (with sibling collections), for commands
+/// that talk to devices directly instead of through the engine.
+fn open_endpoints() -> Result<Vec<Box<dyn op_devices::Endpoint>>, String> {
+    use op_devices::{driver_for, find_sibling};
+    let mut hid = HidBackend::new().map_err(|e| e.to_string())?;
+    let list = hid.enumerate().map_err(|e| e.to_string())?;
+    let hid = hid;
+    let mut out = Vec::new();
+    for info in &list {
+        let Some(driver) = driver_for(info) else {
+            continue;
+        };
+        let Ok(t) = hid.open(info) else { continue };
+        let mut siblings = |page: u16, usage: u16| -> Option<Box<dyn Transport>> {
+            let s = find_sibling(&list, info, page, usage)?;
+            hid.open(s).ok().map(|t| Box::new(t) as Box<dyn Transport>)
+        };
+        match driver.open(Box::new(t), &mut siblings) {
+            Ok(ep) => out.push(ep),
+            Err(e) => eprintln!("{:04X}:{:04X} ({}): {e}", info.vid, info.pid, driver.name()),
+        }
+    }
+    Ok(out)
+}
+
+fn get(filter: Option<&str>) -> Result<(), String> {
+    use op_core::{SettingKind, Value};
+    let wanted = |name: &str, key: &str| {
+        filter.is_none_or(|f| {
+            let f = f.to_lowercase();
+            name.to_lowercase().contains(&f) || key.to_lowercase().contains(&f)
+        })
+    };
+    let mut shown = 0;
+    for mut ep in open_endpoints()? {
+        for d in ep.devices() {
+            let info = d.info().clone();
+            if !wanted(&info.name, info.key.as_str()) {
+                continue;
+            }
+            shown += 1;
+            println!("{}  ({})", info.name, info.key);
+            match d.dpi() {
+                Some(dpi) => {
+                    let caps = dpi.caps();
+                    let steps: Vec<String> = caps
+                        .ranges
+                        .iter()
+                        .map(|r| {
+                            if r.step == 0 {
+                                r.min.to_string()
+                            } else {
+                                format!("{}–{}/{}", r.min, r.max, r.step)
+                            }
+                        })
+                        .collect();
+                    match dpi.get() {
+                        Ok(s) => {
+                            let c = s.current().unwrap_or(op_core::DpiStage::uniform(0));
+                            let xy = if c.x == c.y {
+                                format!("{}", c.x)
+                            } else {
+                                format!("{} × {}", c.x, c.y)
+                            };
+                            println!("  {:<44} {xy}", "DPI");
+                        }
+                        Err(e) => println!("  {:<44} error: {e}", "DPI"),
+                    }
+                    println!(
+                        "  {:<44} {}–{} ({} ranges: {})",
+                        "DPI range",
+                        caps.min(),
+                        caps.max(),
+                        caps.ranges.len(),
+                        steps.join(", ")
+                    );
+                }
+                None => println!("  {:<44} -", "DPI"),
+            }
+            if let Some(s) = d.settings() {
+                let descs = s.describe().to_vec();
+                for desc in descs {
+                    let value = match s.get(desc.id) {
+                        Ok(Value::Bool(b)) => if b { "on" } else { "off" }.to_owned(),
+                        Ok(Value::Int(v)) => match desc.kind {
+                            SettingKind::Choice(c) => c
+                                .iter()
+                                .find(|(k, _)| *k == v)
+                                .map_or(v.to_string(), |(_, l)| (*l).to_owned()),
+                            _ => v.to_string(),
+                        },
+                        Err(e) => format!("error: {e}"),
+                    };
+                    let choices = match desc.kind {
+                        SettingKind::Choice(c) => format!(
+                            "   [{}]",
+                            c.iter().map(|(_, l)| *l).collect::<Vec<_>>().join(", ")
+                        ),
+                        _ => String::new(),
+                    };
+                    println!(
+                        "  {:<44} {value}{choices}",
+                        format!("{} ({})", desc.label, desc.id)
+                    );
+                }
+            }
+            println!();
+        }
+    }
+    if shown == 0 {
+        println!("(no matching device; `op read` lists them)");
     }
     Ok(())
 }

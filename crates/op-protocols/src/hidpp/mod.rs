@@ -4,6 +4,7 @@
 //! Long reports (`0x11`) are 20 bytes, short ones (`0x10`) 7 bytes.
 
 pub mod battery;
+pub mod control;
 mod frame;
 pub mod root;
 

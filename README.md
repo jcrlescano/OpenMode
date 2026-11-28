@@ -40,6 +40,7 @@ cargo run -p op-cli -- probe --all    # every HID interface, with row numbers
 cargo run -p op-cli -- sniff "#15"    # hex-dump input reports from row 15 until Ctrl+C
 cargo run -p op-cli -- desc "#15"     # report ids, directions and lengths of row 15
 cargo run -p op-cli -- read           # every supported device: battery, charging, link
+cargo run -p op-cli -- get            # DPI (with the sensor range) and every setting, read-only
 cargo run -p op-cli -- watch          # run the engine: hotplug, pushes, polling; prints every change
 cargo run -p op-cli -- features       # HID++ feature table of each Logitech device
 ```
