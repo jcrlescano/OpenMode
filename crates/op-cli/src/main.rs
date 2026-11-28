@@ -25,8 +25,7 @@ USAGE:
     op sniff <path | #N | VVVV:PPPP>
                               Hex-dump input reports until Ctrl+C, from one
                               interface (#N = row in `op probe`) or from every
-                              collection of a device (VID:PID, e.g. 03F0:06BE).| #N>      Hex-dump input reports from one interface until Ctrl+C.
-                              #N is the row number printed by `op probe --all`.
+                              collection of a device (VID:PID, e.g. 03F0:06BE).
     op read                   Every supported device with battery, charging and
                               connection state.
     op features               List the HID++ feature table of every Logitech

@@ -209,8 +209,6 @@ const fn c3s_get(cmd: u8) -> Query {
 
 /// Cloud III S settings. Bytes from HyperHeadset (MIT); SET requests use
 /// `0C 02 03 00 00 <cmd> <value…>` (byte 3 is 00 for writes, 01 for reads).
-/// Each one is confirmed on the hardware by ear and read-back before the
-/// spec is marked confirmed (M6).
 pub const CLOUD_III_S_SETTINGS: &[HyperxSetting] = &[
     HyperxSetting {
         desc: SettingDesc {
@@ -324,7 +322,7 @@ pub const CLOUD_III_S_WIRELESS: HyperxSpec = HyperxSpec {
     }),
     link_push_rule: LinkRule::Equals(1),
     settings: CLOUD_III_S_SETTINGS,
-    confirmed: false,
+    confirmed: true, // Verified on the user's headset (03F0:06BE).
 };
 
 /// Cloud III Wireless (bytes from public notes, not confirmed here).

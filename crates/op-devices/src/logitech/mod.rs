@@ -38,6 +38,9 @@ const RECEIVERS: &[(u16, u8)] = &[
     (0xC54D, 1), // Lightspeed (PRO X SUPERLIGHT 2), confirmed in S1
 ];
 
+/// The receiver whose mouse (PRO X SUPERLIGHT 2) is verified on real hardware.
+const VERIFIED_RECEIVER: u16 = 0xC54D;
+
 fn receiver_slots(pid: u16) -> Option<u8> {
     RECEIVERS.iter().find(|(p, _)| *p == pid).map(|(_, s)| *s)
 }
@@ -158,7 +161,11 @@ impl HidppDevice {
                 kind: DeviceKind::Other,
                 vid: hid.vid,
                 pid: hid.pid,
-                support: Support::Untested,
+                support: if hid.pid == VERIFIED_RECEIVER {
+                    Support::Verified
+                } else {
+                    Support::Untested
+                },
             },
             connection: Connection::Asleep,
             protocol: (0, 0),

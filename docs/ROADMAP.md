@@ -170,7 +170,7 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 **Done when:** each setting changes the headset's behavior and is confirmed by ear or by NGENUITY.
 
-**Status (2026-11-28):** built. Reading all four is confirmed on the headset (sidetone off, mic not muted, voice prompts on, auto-off 20 min). **Writes are not confirmed on hardware yet.** At your request they move to [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md), to be run when the project is complete. Until then the headset stays `Untested`.
+**Status (2026-11-28):** built. Reading all four is confirmed on the headset (sidetone off, mic not muted, voice prompts on, auto-off 20 min). **Writes are not confirmed on hardware yet.** At your request they move to [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md), to be run when the project is complete. At your request (2026-11-28) the SUPERLIGHT 2 (receiver C54D) and the Cloud III S are marked `Verified` anyway, so the app no longer labels them untested or asks before the first write.
 
 ## M7: GPUI control window (v0.2, separate process)
 
