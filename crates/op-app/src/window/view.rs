@@ -18,13 +18,11 @@ use gpui::{
 use op_engine::ipc::{DeviceDto, DpiDto, KindDto, Reply, Request, SettingDto, ValueDto};
 use op_engine::{Config, ThemePref};
 
+use super::fonts;
 use super::{Job, Msg};
 use crate::theme::{Rgba, Theme};
 use crate::win;
 
-const SANS: &str = "Segoe UI Variable Text";
-const DISPLAY: &str = "Segoe UI Variable Display";
-const MONO: &str = "Cascadia Mono";
 actions!(op_window, [FocusNext, FocusPrev, Cancel]);
 
 /// The design's focus ring: 2px `accent` with a 2px gap (box shadows, so the
@@ -543,7 +541,7 @@ impl Root {
                 move |this, cx| on(this, delta, cx),
             ));
         }
-        row.child(div().font_family(MONO).child(s(value)))
+        row.child(div().font_family(fonts::mono()).child(s(value)))
             .into_any_element()
     }
 
@@ -677,7 +675,7 @@ impl Root {
                 div()
                     .flex_none()
                     .min_w(px(72.))
-                    .font_family(MONO)
+                    .font_family(fonts::mono())
                     .text_size(px(13.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_right()
@@ -755,7 +753,7 @@ impl Root {
             .border_color(c(t.line))
             .child(
                 div()
-                    .font_family(DISPLAY)
+                    .font_family(fonts::display())
                     .text_size(px(15.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(s(title)),
@@ -821,7 +819,7 @@ impl Root {
             )
             .child(
                 div()
-                    .font_family(MONO)
+                    .font_family(fonts::mono())
                     .text_size(px(40.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(c(value_color))
@@ -880,7 +878,7 @@ impl Root {
                     )
                     .child(
                         div()
-                            .font_family(MONO)
+                            .font_family(fonts::mono())
                             .text_size(px(13.))
                             .text_color(c(color))
                             .child(s(label)),
@@ -889,7 +887,7 @@ impl Root {
             );
         }
         div()
-            .w(px(272.))
+            .w(px(264.))
             .flex_none()
             .h_full()
             .flex()
@@ -1061,7 +1059,7 @@ impl Root {
                     .gap(px(8.))
                     .child(
                         div()
-                            .font_family(MONO)
+                            .font_family(fonts::mono())
                             .text_size(px(40.))
                             .font_weight(FontWeight::MEDIUM)
                             .child(s(value)),
@@ -1201,7 +1199,7 @@ impl Root {
                         .gap(px(8.))
                         .child(
                             div()
-                                .font_family(DISPLAY)
+                                .font_family(fonts::display())
                                 .text_size(px(22.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(s(d.name.clone())),
@@ -1335,7 +1333,7 @@ impl Root {
         let cfg = &self.config;
         let mut page = div().flex().flex_col().gap(px(24.)).child(
             div()
-                .font_family(DISPLAY)
+                .font_family(fonts::display())
                 .text_size(px(22.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child("Settings"),
@@ -1478,7 +1476,7 @@ impl Root {
             .pt(px(96.))
             .child(
                 div()
-                    .font_family(DISPLAY)
+                    .font_family(fonts::display())
                     .text_size(px(22.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(s(title)),
@@ -1524,7 +1522,7 @@ impl Render for Root {
             .flex()
             .bg(c(t.surface_0))
             .text_color(c(t.ink))
-            .font_family(SANS)
+            .font_family(fonts::sans())
             .text_size(px(14.))
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &FocusNext, window, cx| {

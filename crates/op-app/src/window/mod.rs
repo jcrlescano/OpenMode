@@ -8,6 +8,7 @@
 //! - A command thread owns the commands pipe (request → reply).
 //! - Both feed the GPUI view through one channel; the UI never blocks on I/O.
 
+mod fonts;
 mod view;
 
 use std::sync::mpsc;
@@ -121,7 +122,8 @@ pub fn run() {
             KeyBinding::new("shift-tab", view::FocusPrev, None),
             KeyBinding::new("escape", view::Cancel, None),
         ]);
-        let bounds = Bounds::centered(None, size(px(1120.), px(720.)), cx);
+        fonts::register(cx);
+        let bounds = Bounds::centered(None, size(px(960.), px(640.)), cx);
         let opened = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),

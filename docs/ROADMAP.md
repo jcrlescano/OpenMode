@@ -175,7 +175,7 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 ## M7: GPUI control window (v0.2, separate process)
 
 - [x] Named-pipe server in the main process carrying `Command`/`Event` as serde JSON. There are two pipes per client: `\\.\pipe\open-peripherals-<user>-events` and `…-commands`, because synchronous I/O on one pipe handle is serialised. `open-peripherals.exe --window` connects as a client (DECISIONS #8). One window at a time: a second Open focuses it. The test client is `op ipc`.
-- [~] Theme: `build.rs` generates it from `tokens.json` (done in M4). Fonts: system fonts for now (Segoe UI Variable, Cascadia Mono, the design system's fallbacks); embedding Space Grotesk and IBM Plex is still open.
+- [x] Theme: `build.rs` generates it from `tokens.json` (done in M4). Fonts: Space Grotesk, IBM Plex Sans and IBM Plex Mono (SIL OFL 1.1) are embedded and registered by the window process only; Segoe UI Variable and Cascadia Mono are the fallback. Sources and licences: `crates/op-app/assets/fonts/README.md`. Window 960 × 640 by default, sidebar 264 px, as in the design.
 - [x] Components: BatteryGauge, StatusPill, Banner, Button, Switch, SegmentedControl, Slider, SettingRow and DeviceListItem. The Slider sends one write on release (or on arrow-key release), and DPI uses a log scale that snaps to the sensor's real steps, next to presets and ± buttons. **DpiStages moves to M8:** the SUPERLIGHT 2 has no stage feature (0x2201), and stages kept in onboard memory are off limits, so stages become host-side profile data that follows the DPI button.
 - [x] Screens: the Sidebar, the device page (mouse: battery, DPI, polling rate, host mode with an onboard-mode banner; headset: battery, Audio, Power), the Empty and "app not running" states, and Settings (theme, battery alert thresholds, taskbar indicator, start with Windows, about). Settings saves config.toml and tells the tray app to reload it (`WM_APP_CONFIG`). (The tray flyout is native, see M4.)
 - [x] Theme: follows Windows live (the window and its title bar), or a fixed Light/Dark from Settings, which the tray flyout also uses.
@@ -192,7 +192,7 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 - Every change goes through the engine, is read back, and updates the page.
 - **Untested devices ask once per session** before the first write. Switching to host mode explains itself first.
 - Checked on this machine with a screen capture (dark theme: the headset page) and by driving the tray window's messages.
-- Still open: embedded fonts, and a side-by-side check against the canvas in both themes (the slider and focus rings have not been looked at on screen yet).
+- Still open: a side-by-side check against the canvas in both themes (the fonts, slider and focus rings have not been looked at on screen yet).
 
 ## M8: Profiles and app rules (v0.3)
 

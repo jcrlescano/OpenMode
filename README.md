@@ -70,3 +70,5 @@ Start with [docs/PLAN.md](docs/PLAN.md).
 ## License
 
 Not decided yet (see [docs/DECISIONS.md](docs/DECISIONS.md) #6). Protocol facts are re-implemented from public references; no code is copied from the GPL/AGPL projects listed in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §8.
+
+The control window embeds Space Grotesk, IBM Plex Sans and IBM Plex Mono, all under the SIL Open Font License 1.1; see [crates/op-app/assets/fonts](crates/op-app/assets/fonts/README.md).
