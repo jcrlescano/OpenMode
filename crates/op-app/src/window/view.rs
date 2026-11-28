@@ -1,7 +1,8 @@
 //! The control window's view: sidebar + device page, built from the design
 //! system (docs/design/system) with the generated theme colours.
 
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc;
@@ -9,8 +10,10 @@ use std::sync::mpsc;
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
-    AnyElement, ClickEvent, Context, FontWeight, IntoElement, ParentElement, Render, SharedString,
-    Styled, Window, WindowAppearance, div, prelude::*, px,
+    AnyElement, Bounds, BoxShadow, ClickEvent, Context, FocusHandle, FontWeight, IntoElement,
+    KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement, Pixels, Point, Render, SharedString, StyleRefinement, Styled, Window,
+    WindowAppearance, actions, canvas, div, point, prelude::*, px, relative,
 };
 use op_engine::ipc::{DeviceDto, DpiDto, KindDto, Reply, Request, SettingDto, ValueDto};
 use op_engine::{Config, ThemePref};
@@ -22,6 +25,20 @@ use crate::win;
 const SANS: &str = "Segoe UI Variable Text";
 const DISPLAY: &str = "Segoe UI Variable Display";
 const MONO: &str = "Cascadia Mono";
+actions!(op_window, [FocusNext, FocusPrev, Cancel]);
+
+/// The design's focus ring: 2px `accent` with a 2px gap (box shadows, so the
+/// layout doesn't move).
+fn ring(st: StyleRefinement, t: &Theme) -> StyleRefinement {
+    let shadow = |color: Rgba, spread: f32| BoxShadow {
+        color: c(color).into(),
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(spread),
+    };
+    st.shadow(vec![shadow(t.accent, 4.), shadow(t.surface_0, 2.)])
+}
+
 /// DPI presets offered as one-click buttons (only those the sensor supports).
 const DPI_PRESETS: [u32; 6] = [400, 800, 1200, 1600, 3200, 6400];
 
@@ -42,6 +59,60 @@ enum Page {
 
 /// Handler for a segmented control: gets the index of the chosen option.
 type OnPick = Rc<dyn Fn(&mut Root, usize, &mut Context<Root>)>;
+
+/// Sends a value (a slider release, a DPI preset).
+type OnValue = Rc<dyn Fn(&mut Root, i64)>;
+
+/// How a slider maps values to the track and back, and what it does on release.
+#[derive(Clone)]
+struct SliderSpec {
+    id: String,
+    min: i64,
+    max: i64,
+    /// One arrow-key press.
+    key_step: i64,
+    /// Log scale (DPI): equal track distance per doubling.
+    log: bool,
+    /// Snaps a raw value to one the device accepts.
+    snap: Rc<dyn Fn(i64) -> i64>,
+    /// The value as shown next to the track ("1600 DPI").
+    format: Rc<dyn Fn(i64) -> String>,
+    /// Sends the write.
+    commit: OnValue,
+}
+
+impl SliderSpec {
+    fn frac(&self, v: i64) -> f32 {
+        if self.max <= self.min {
+            return 0.0;
+        }
+        let v = v.clamp(self.min, self.max);
+        let f = if self.log && self.min > 0 {
+            ((v as f64).ln() - (self.min as f64).ln())
+                / ((self.max as f64).ln() - (self.min as f64).ln())
+        } else {
+            (v - self.min) as f64 / (self.max - self.min) as f64
+        };
+        f as f32
+    }
+
+    fn value_at(&self, frac: f32) -> i64 {
+        let f = f64::from(frac.clamp(0.0, 1.0));
+        let raw = if self.log && self.min > 0 {
+            ((self.min as f64).ln() + f * ((self.max as f64).ln() - (self.min as f64).ln())).exp()
+        } else {
+            self.min as f64 + f * (self.max - self.min) as f64
+        };
+        (self.snap)(raw.round() as i64).clamp(self.min, self.max)
+    }
+}
+
+/// A slider being dragged, and the value it shows meanwhile.
+struct Drag {
+    spec: SliderSpec,
+    value: i64,
+    start: i64,
+}
 
 /// A confirmation waiting for the user (untested device, host mode).
 struct Pending {
@@ -77,6 +148,14 @@ pub struct Root {
     autostart: bool,
     /// Raw HWND bits of this window, for the title bar colour.
     hwnd: isize,
+    /// A slider being dragged; the write goes out when it is released.
+    drag: Option<Drag>,
+    /// Where each slider track was laid out last frame, by id.
+    tracks: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
+    /// The last input was the keyboard: show focus rings (hidden after a click).
+    kb: bool,
+    /// The window root, focused at start so Tab and Esc reach us.
+    focus: FocusHandle,
 }
 
 impl Root {
@@ -131,6 +210,8 @@ impl Root {
         } else {
             Page::Device
         };
+        let focus = cx.focus_handle();
+        window.focus(&focus);
         let mut root = Self {
             t: Theme::for_dark(config.theme.dark(system_dark)),
             low: config.low_battery_percent,
@@ -150,6 +231,10 @@ impl Root {
             system_dark,
             autostart: win::autostart_enabled(),
             hwnd: hwnd_of(window),
+            drag: None,
+            tracks: Rc::default(),
+            kb: false,
+            focus,
         };
         root.retheme(cx);
         root
@@ -303,7 +388,8 @@ impl Root {
                 .border_color(c(t.line_strong))
         };
         if enabled {
-            b.cursor_pointer()
+            self.focusable(b)
+                .cursor_pointer()
                 .hover(|st| st.opacity(0.9))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     on(this, cx);
@@ -330,6 +416,17 @@ impl Root {
             .child(div().size(px(6.)).rounded(px(999.)).bg(c(fg)))
             .child(s(text))
             .into_any_element()
+    }
+
+    /// Makes `e` a tab stop with the focus ring (shown after keyboard use).
+    fn focusable<E: InteractiveElement + Styled>(&self, e: E) -> E {
+        let t = self.t;
+        let e = e.tab_index(0);
+        if self.kb {
+            e.focus(move |st| ring(st, t))
+        } else {
+            e
+        }
     }
 
     /// An on/off switch.
@@ -364,7 +461,8 @@ impl Root {
             })
             .child(knob);
         if enabled {
-            sw.cursor_pointer()
+            self.focusable(sw)
+                .cursor_pointer()
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     handler(this, cx);
                     cx.notify();
@@ -407,7 +505,8 @@ impl Root {
                 .child(s(label.clone()));
             if enabled && !selected {
                 let on = Rc::clone(&on);
-                b = b
+                b = self
+                    .focusable(b)
                     .cursor_pointer()
                     .hover(|x| x.bg(c(t.surface_3)))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -446,6 +545,173 @@ impl Root {
         }
         row.child(div().font_family(MONO).child(s(value)))
             .into_any_element()
+    }
+
+    /// A horizontal slider; the write goes out when the mouse is released.
+    fn slider(
+        &self,
+        spec: SliderSpec,
+        value: i64,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = self.t;
+        let shown = match &self.drag {
+            Some(d) if d.spec.id == spec.id => d.value,
+            _ => value,
+        };
+        let frac = spec.frac(shown);
+        let tracks = Rc::clone(&self.tracks);
+        let id = spec.id.clone();
+        let rail = div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .top(px(8.))
+            .h(px(4.))
+            .rounded(px(999.))
+            .bg(c(t.line_strong))
+            .child(
+                div()
+                    .h_full()
+                    .w(relative(frac))
+                    .rounded(px(999.))
+                    .bg(c(t.accent)),
+            );
+        let thumb = div()
+            .absolute()
+            .top(px(2.))
+            .left(relative(frac))
+            .ml(px(-8.))
+            .size(px(16.))
+            .rounded(px(999.))
+            .bg(c(t.accent))
+            .border_2()
+            .border_color(c(t.surface_1));
+        let mut track = div()
+            .id(s(format!("slider-{}", spec.id)))
+            .relative()
+            .flex_1()
+            .min_w(px(120.))
+            .h(px(20.))
+            .child(
+                canvas(
+                    move |bounds, _, _| {
+                        tracks.borrow_mut().insert(id, bounds);
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            )
+            .child(rail)
+            .child(thumb);
+        if enabled {
+            // Arrow keys move the value; the write goes out when the key is released.
+            let (spec_k, spec_u) = (spec.clone(), spec.id.clone());
+            track = track
+                .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, _, cx| {
+                    let dir = match ev.keystroke.key.as_str() {
+                        "left" | "down" => -1,
+                        "right" | "up" => 1,
+                        _ => return,
+                    };
+                    let current = this.drag.as_ref().map_or(value, |d| d.value);
+                    let next = (spec_k.snap)(current + dir * spec_k.key_step)
+                        .clamp(spec_k.min, spec_k.max);
+                    // Snapping may land back on the same value; go one step further.
+                    let next = if next == current {
+                        (spec_k.snap)(current + 2 * dir * spec_k.key_step)
+                            .clamp(spec_k.min, spec_k.max)
+                    } else {
+                        next
+                    };
+                    match &mut this.drag {
+                        Some(d) => d.value = next,
+                        None => {
+                            this.drag = Some(Drag {
+                                spec: spec_k.clone(),
+                                value: next,
+                                start: value,
+                            })
+                        }
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                }))
+                .on_key_up(cx.listener(move |this, ev: &KeyUpEvent, _, cx| {
+                    let arrow =
+                        matches!(ev.keystroke.key.as_str(), "left" | "right" | "up" | "down");
+                    if arrow && this.drag.as_ref().is_some_and(|d| d.spec.id == spec_u) {
+                        this.release();
+                        cx.notify();
+                    }
+                }));
+            let spec2 = spec.clone();
+            track = self.focusable(track).cursor_pointer().on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                    let start = value;
+                    let mut d = Drag {
+                        spec: spec2.clone(),
+                        value: start,
+                        start,
+                    };
+                    if let Some(v) = this.track_value(&d.spec, ev.position) {
+                        d.value = v;
+                    }
+                    this.drag = Some(d);
+                    cx.notify();
+                }),
+            );
+        } else {
+            track = track.opacity(0.5);
+        }
+        div()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .w_full()
+            .child(track)
+            .child(
+                div()
+                    .flex_none()
+                    .min_w(px(72.))
+                    .font_family(MONO)
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_right()
+                    .child(s((spec.format)(shown))),
+            )
+            .into_any_element()
+    }
+
+    /// The value under `pos` on the track of `spec`, if it was laid out.
+    fn track_value(&self, spec: &SliderSpec, pos: Point<Pixels>) -> Option<i64> {
+        let b = *self.tracks.borrow().get(&spec.id)?;
+        let w = f32::from(b.size.width);
+        if w <= 0.0 {
+            return None;
+        }
+        Some(spec.value_at(f32::from(pos.x - b.origin.x) / w))
+    }
+
+    fn drag_to(&mut self, pos: Point<Pixels>) {
+        let Some(d) = &self.drag else { return };
+        if let Some(v) = self.track_value(&d.spec, pos)
+            && let Some(d) = &mut self.drag
+        {
+            d.value = v;
+        }
+    }
+
+    /// Ends a drag; writes if the value changed.
+    fn release(&mut self) {
+        if let Some(d) = self.drag.take()
+            && d.value != d.start
+        {
+            (d.spec.commit)(self, d.value);
+        }
     }
 
     /// A labelled row: label (and an optional hint under it) left, control right.
@@ -584,6 +850,8 @@ impl Root {
                     .px(px(12.))
                     .py(px(10.))
                     .rounded(px(8.))
+                    .tab_index(0)
+                    .when(self.kb, |r| r.focus(|st| ring(st, t)))
                     .cursor_pointer()
                     .when(selected, |r| r.bg(c(t.accent_soft)))
                     .when(!selected, |r| r.hover(|st| st.bg(c(t.surface_3))))
@@ -649,6 +917,8 @@ impl Root {
                     .py(px(10.))
                     .rounded(px(8.))
                     .font_weight(FontWeight::MEDIUM)
+                    .tab_index(0)
+                    .when(self.kb, |r| r.focus(|st| ring(st, t)))
                     .cursor_pointer()
                     .when(on, |r| r.bg(c(t.accent_soft)))
                     .when(!on, |r| r.hover(|st| st.bg(c(t.surface_3))))
@@ -716,58 +986,66 @@ impl Root {
         let t = self.t;
         let tag = format!("{}|dpi", d.key);
         let enabled = !onboard && !self.busy.contains(&tag) && d.connection == "connected";
-        let mut buttons = Vec::new();
+        // Every DPI write goes through here.
+        let set: OnValue = {
+            let (dev, key, tag) = (d.clone(), d.key.clone(), tag.clone());
+            Rc::new(move |this: &mut Root, v: i64| {
+                let v = u32::try_from(v).unwrap_or(0);
+                let req = Request::SetDpi {
+                    device: key.clone(),
+                    x: v,
+                    y: v,
+                };
+                this.write(&dev, tag.clone(), req);
+            })
+        };
         let step_to = |delta: i64| -> u32 {
             let target =
                 (i64::from(dpi.x) + delta).clamp(i64::from(dpi.min), i64::from(dpi.max)) as u32;
             dpi.nearest(target)
         };
-        for (label, target) in [("−", step_to(-50)), ("+", step_to(50))] {
-            let (key, tag2) = (d.key.clone(), tag.clone());
-            let dev = d.clone();
-            buttons.push(self.button(
+        let nudge = |label: &'static str, target: u32, cx: &mut Context<Self>| {
+            let set = Rc::clone(&set);
+            self.button(
                 s(format!("dpi{label}")),
                 label,
                 false,
                 enabled && target != dpi.x,
                 cx,
-                move |this, _| {
-                    this.write(
-                        &dev,
-                        tag2.clone(),
-                        Request::SetDpi {
-                            device: key.clone(),
-                            x: target,
-                            y: target,
-                        },
-                    )
-                },
-            ));
-        }
+                move |this, _| set(this, i64::from(target)),
+            )
+        };
+        let minus = nudge("−", step_to(-50), cx);
+        let plus = nudge("+", step_to(50), cx);
+        let caps = dpi.clone();
+        let spec = SliderSpec {
+            id: format!("{}|dpi", d.key),
+            min: i64::from(dpi.min),
+            max: i64::from(dpi.max),
+            log: true,
+            key_step: 50,
+            snap: Rc::new(move |v| {
+                i64::from(caps.nearest(u32::try_from(v.max(0)).unwrap_or(u32::MAX)))
+            }),
+            format: Rc::new(|v| format!("{v} DPI")),
+            commit: Rc::clone(&set),
+        };
+        let slider = self.slider(spec, i64::from(dpi.x), enabled, cx);
+
+        let mut presets = Vec::new();
         for p in DPI_PRESETS
             .into_iter()
             .filter(|&p| p >= dpi.min && p <= dpi.max)
         {
-            let (key, tag2) = (d.key.clone(), tag.clone());
-            let dev = d.clone();
+            let set = Rc::clone(&set);
             let current = p == dpi.x;
-            buttons.push(self.button(
+            presets.push(self.button(
                 s(format!("preset{p}")),
                 p.to_string(),
                 current,
                 enabled && !current,
                 cx,
-                move |this, _| {
-                    this.write(
-                        &dev,
-                        tag2.clone(),
-                        Request::SetDpi {
-                            device: key.clone(),
-                            x: p,
-                            y: p,
-                        },
-                    )
-                },
+                move |this, _| set(this, i64::from(p)),
             ));
         }
         let value = if dpi.x == dpi.y {
@@ -781,13 +1059,28 @@ impl Root {
                     .flex()
                     .items_end()
                     .gap(px(8.))
-                    .child(div().font_family(MONO).text_size(px(40.)).font_weight(FontWeight::MEDIUM).child(s(value)))
+                    .child(
+                        div()
+                            .font_family(MONO)
+                            .text_size(px(40.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(s(value)),
+                    )
                     .child(div().pb(px(6.)).text_color(c(t.ink_muted)).child("DPI")),
             )
-            .child(div().flex().flex_wrap().gap(px(8.)).children(buttons))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(minus)
+                    .child(div().flex_1().min_w(px(0.)).child(slider))
+                    .child(plus),
+            )
+            .child(div().flex().flex_wrap().gap(px(8.)).children(presets))
             .child(
                 div().text_size(px(12.)).text_color(c(t.ink_muted)).child(s(format!(
-                    "{}–{} DPI, in the steps this sensor supports. Each change is read back from the mouse.",
+                    "{}–{} DPI, in the steps this sensor supports. The change is sent when you let go of the slider and read back from the mouse.",
                     dpi.min, dpi.max
                 ))),
             )
@@ -856,14 +1149,26 @@ impl Root {
                     Some(ValueDto::Int(v)) => v,
                     _ => *min,
                 };
-                let (min, max, step) = (*min, *max, *step);
-                self.stepper(
-                    &st.id,
-                    format!("{v} {unit}"),
-                    (enabled && v > min, enabled && v < max),
-                    cx,
-                    move |this, dir, _| set(this, ValueDto::Int((v + dir * step).clamp(min, max))),
-                )
+                let (min, max, step) = (i64::from(*min), i64::from(*max), i64::from(*step).max(1));
+                let unit = unit.clone();
+                let spec = SliderSpec {
+                    id: tag.clone(),
+                    min,
+                    max,
+                    log: false,
+                    key_step: step,
+                    snap: Rc::new(move |x| {
+                        min + ((x - min) as f64 / step as f64).round() as i64 * step
+                    }),
+                    format: Rc::new(move |x| format!("{x} {unit}")),
+                    commit: Rc::new(move |this, x| {
+                        set(this, ValueDto::Int(i32::try_from(x).unwrap_or(0)));
+                    }),
+                };
+                div()
+                    .w(px(280.))
+                    .child(self.slider(spec, i64::from(v), enabled, cx))
+                    .into_any_element()
             }
         };
         self.row(&st.label, None, control)
@@ -1221,6 +1526,56 @@ impl Render for Root {
             .text_color(c(t.ink))
             .font_family(SANS)
             .text_size(px(14.))
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &FocusNext, window, cx| {
+                this.kb = true;
+                window.focus_next();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &FocusPrev, window, cx| {
+                this.kb = true;
+                window.focus_prev();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &Cancel, _, cx| {
+                // Esc: drop a drag without writing, or close the confirmation.
+                if this.drag.take().is_none() {
+                    this.pending = None;
+                }
+                cx.notify();
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    if this.kb {
+                        this.kb = false;
+                        cx.notify();
+                    }
+                }),
+            )
+            // Slider drags: follow the mouse anywhere in the window, write on release.
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                if this.drag.is_none() {
+                    return;
+                }
+                if ev.pressed_button == Some(MouseButton::Left) {
+                    this.drag_to(ev.position);
+                } else {
+                    // Released outside the window.
+                    this.release();
+                }
+                cx.notify();
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, ev: &MouseUpEvent, _, cx| {
+                    if this.drag.is_some() {
+                        this.drag_to(ev.position);
+                        this.release();
+                        cx.notify();
+                    }
+                }),
+            )
             .child(self.sidebar(cx))
             .child(
                 div()
@@ -1278,7 +1633,46 @@ fn step_percent(v: u8, dir: i32) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use super::step_percent;
+    use super::{SliderSpec, step_percent};
+    use std::rc::Rc;
+
+    fn spec(min: i64, max: i64, log: bool, step: i64) -> SliderSpec {
+        SliderSpec {
+            id: "x".into(),
+            min,
+            max,
+            log,
+            key_step: step,
+            snap: Rc::new(move |v| (v + step / 2) / step * step),
+            format: Rc::new(|v| v.to_string()),
+            commit: Rc::new(|_, _| {}),
+        }
+    }
+
+    #[test]
+    fn slider_log_scale_for_dpi() {
+        // SUPERLIGHT 2 sensor range, 50-DPI steps.
+        let s = spec(100, 32000, true, 50);
+        assert_eq!(s.frac(100), 0.0);
+        assert!((s.frac(32000) - 1.0).abs() < 1e-6);
+        // 1600 DPI sits about half-way, not at 5% as on a linear track.
+        assert!((0.45..0.5).contains(&s.frac(1600)));
+        // Round trip within one step, snapped and clamped.
+        for v in [100, 400, 800, 1600, 3200, 25600, 32000] {
+            assert!((s.value_at(s.frac(v)) - v).abs() <= 50, "{v}");
+        }
+        assert_eq!(s.value_at(-1.0), 100);
+        assert_eq!(s.value_at(2.0), 32000);
+    }
+
+    #[test]
+    fn slider_linear() {
+        let s = spec(0, 100, false, 10);
+        assert!((s.frac(50) - 0.5).abs() < 1e-6);
+        assert_eq!(s.value_at(0.53), 50);
+        assert_eq!(s.value_at(0.56), 60);
+        assert_eq!(spec(5, 5, false, 1).frac(5), 0.0);
+    }
 
     #[test]
     fn percent_steps() {

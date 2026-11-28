@@ -14,7 +14,8 @@ use std::sync::mpsc;
 
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui::{
-    App, AppContext, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size,
+    App, AppContext, Application, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions,
+    px, size,
 };
 use op_engine::ipc::pipe::{Commands, Events};
 use op_engine::ipc::{DeviceDto, Event, Reply, Request};
@@ -115,6 +116,11 @@ pub fn run() {
     let jobs = spawn_commander(tx);
 
     Application::new().run(move |cx: &mut App| {
+        cx.bind_keys([
+            KeyBinding::new("tab", view::FocusNext, None),
+            KeyBinding::new("shift-tab", view::FocusPrev, None),
+            KeyBinding::new("escape", view::Cancel, None),
+        ]);
         let bounds = Bounds::centered(None, size(px(1120.), px(720.)), cx);
         let opened = cx.open_window(
             WindowOptions {
