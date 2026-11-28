@@ -510,12 +510,12 @@ impl Core {
                 Some(p) => {
                     // Remember what the rule replaces (the first rule's view of
                     // things, if rules follow each other).
-                    for (key, dp) in &p.devices {
-                        let Some(t) = self.devices.get(&DeviceKey::new(key.clone())) else {
+                    for (key, t) in &self.devices {
+                        let Some(dp) = profile_entry(&p, key, &t.state.name) else {
                             continue;
                         };
                         let before = current_values(&t.state, dp);
-                        let r = self.restore.entry(key.clone()).or_default();
+                        let r = self.restore.entry(key.as_str().to_owned()).or_default();
                         if r.dpi.is_none() {
                             r.dpi = before.dpi;
                         }
@@ -536,8 +536,11 @@ impl Core {
                         devices: std::mem::take(&mut self.restore),
                     };
                     if let Some(b) = &self.base {
-                        for (key, dp) in &b.devices {
-                            let r = back.devices.entry(key.clone()).or_default();
+                        for (key, t) in &self.devices {
+                            let Some(dp) = profile_entry(b, key, &t.state.name) else {
+                                continue;
+                            };
+                            let r = back.devices.entry(key.as_str().to_owned()).or_default();
                             if dp.dpi.is_some() {
                                 r.dpi = dp.dpi;
                             }
@@ -578,10 +581,10 @@ impl Core {
 
     /// Writes what `p` sets for `key` and the device doesn't have yet.
     fn apply_to(&mut self, key: &DeviceKey, p: &Profile) -> Vec<String> {
-        let Some(dp) = p.devices.get(key.as_str()) else {
+        let Some(t) = self.devices.get(key) else {
             return Vec::new();
         };
-        let Some(t) = self.devices.get(key) else {
+        let Some(dp) = profile_entry(p, key, &t.state.name) else {
             return Vec::new();
         };
         if t.state.connection != Connection::Connected {
@@ -700,6 +703,23 @@ fn plan(state: &DeviceState, dp: &DeviceProfile) -> Vec<Write> {
         writes.push(Write::Dpi(x));
     }
     writes
+}
+
+/// The profile's entry for a device: by key, or else by name when exactly one
+/// entry has that name. The same mouse has another key on its charging cable
+/// (046d:c09b/…) than through its receiver (046d:c54d/…).
+fn profile_entry<'a>(p: &'a Profile, key: &DeviceKey, name: &str) -> Option<&'a DeviceProfile> {
+    if let Some(dp) = p.devices.get(key.as_str()) {
+        return Some(dp);
+    }
+    let mut by_name = p
+        .devices
+        .values()
+        .filter(|d| d.name.as_deref() == Some(name));
+    match (by_name.next(), by_name.next()) {
+        (Some(dp), None) => Some(dp),
+        _ => None,
+    }
 }
 
 /// What the device has now for every value `dp` sets (for restoring later).

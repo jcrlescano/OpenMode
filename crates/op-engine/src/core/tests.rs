@@ -587,3 +587,25 @@ fn restore_values_are_what_the_device_had() {
     );
     assert!(!before.settings.contains_key("lift_off"));
 }
+
+#[test]
+fn profile_entries_follow_the_mouse_onto_its_cable() {
+    let p = Profile::parse(
+        "p",
+        "name = \"P\"\n[devices.\"046d:c54d/1\"]\nname = \"PRO X 2\"\ndpi = 800\n[devices.\"03f0:06be/X\"]\nname = \"Headset\"\n",
+    )
+    .unwrap();
+    let wired = DeviceKey::new("046d:c09b/2.255");
+    assert_eq!(
+        profile_entry(&p, &wired, "PRO X 2").and_then(|d| d.dpi),
+        Some(800)
+    );
+    assert!(profile_entry(&p, &wired, "Other mouse").is_none());
+    // Two entries with the same name: no guessing.
+    let twice = Profile::parse(
+        "q",
+        "name = \"Q\"\n[devices.\"a/1\"]\nname = \"M\"\n[devices.\"b/1\"]\nname = \"M\"\n",
+    )
+    .unwrap();
+    assert!(profile_entry(&twice, &wired, "M").is_none());
+}

@@ -30,6 +30,7 @@ No profile has been applied to a real device yet. Profiles write only values tha
 - [ ] Make a profile: Open → Profiles → New profile (it saves what the devices have now). Name it, e.g. "Normal".
 - [ ] Second profile: set the mouse to 800 DPI on its page, Profiles → New profile, name it "Game". Then use "Normal": the mouse goes back to its DPI. Use "Game": 800 DPI.
 - [ ] Re-apply on connect: with "Game" in use, switch the mouse off and on. Within a few seconds it is in host mode at 800 DPI again (`op get "PRO X"`).
+- [ ] Charging cable: plug the mouse in while "Game" is in use. On the cable it is a different device (`046d:c09b/…`); the profile still applies (matched by name).
 - [ ] Tray menu: right-click → Profile ▸ shows both, the one in use checked; picking one switches.
 - [ ] App rule (done-when for M8): Profiles → select "Game" → Add rule → pick a game (or `notepad.exe` to try it). Alt-tab into it: DPI switches at once. Alt-tab away: it stays. Close the app: back to "Normal".
 - [ ] Restart the tray app: the profile you picked is still in use (`profile = …` in config.toml).

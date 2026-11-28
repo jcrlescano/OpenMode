@@ -254,6 +254,9 @@ impl Root {
             prof: profiles_page::State::default(),
         };
         root.retheme(cx);
+        if preview("OP_WINDOW_PREVIEW").as_deref() == Some("profiles") {
+            root.open_profiles();
+        }
         root
     }
 
@@ -819,6 +822,14 @@ impl Root {
     /// Label/value pairs (the design's `kv` list): labels muted, values mono.
     fn kv(&self, pairs: &[(&str, String)]) -> AnyElement {
         let t = self.t;
+        // Label column as wide as the longest label (about 7 px a character at
+        // 13 px), so short labels stay tight and long ones don't break mid-word.
+        let longest = pairs
+            .iter()
+            .map(|(k, _)| k.chars().count())
+            .max()
+            .unwrap_or(0);
+        let label_w = (longest as f32 * 7.2 + 4.).clamp(64., 220.);
         div()
             .flex()
             .flex_col()
@@ -830,7 +841,7 @@ impl Root {
                     .gap(px(16.))
                     .child(
                         div()
-                            .w(px(64.))
+                            .w(px(label_w))
                             .flex_none()
                             .text_color(c(t.ink_muted))
                             .child(s(*k)),

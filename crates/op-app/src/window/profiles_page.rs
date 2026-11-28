@@ -524,7 +524,12 @@ impl Root {
             );
         }
         for (key, dp) in &p.devices {
-            let dev = self.devices.iter().find(|d| &d.key == key);
+            // By key, or by name (the mouse has another key on its cable).
+            let dev = self.devices.iter().find(|d| &d.key == key).or_else(|| {
+                dp.name
+                    .as_ref()
+                    .and_then(|n| self.devices.iter().find(|d| &d.name == n))
+            });
             let name = dev
                 .map(|d| d.name.clone())
                 .or_else(|| dp.name.clone())
@@ -734,7 +739,7 @@ impl Root {
 /// is connected ("Polling rate", "1000 Hz", "On").
 fn value_text(dev: Option<&DeviceDto>, id: &str, v: ProfileValue) -> (String, String) {
     let setting = dev.and_then(|d| d.settings.iter().find(|x| x.id == id));
-    let label = setting.map_or_else(|| id.to_owned(), |x| x.label.clone());
+    let label = setting.map_or_else(|| humanize(id), |x| x.label.clone());
     let text = match (v, setting.map(|x| &x.kind)) {
         (ProfileValue::Bool(b), _) => if b { "On" } else { "Off" }.to_owned(),
         (ProfileValue::Int(i), Some(KindDto::Choice { choices })) => choices
@@ -745,6 +750,17 @@ fn value_text(dev: Option<&DeviceDto>, id: &str, v: ProfileValue) -> (String, St
         (ProfileValue::Int(i), _) => i.to_string(),
     };
     (label, text)
+}
+
+/// A setting id as words, for devices that aren't here to give their own
+/// label ("report_rate" -> "Report rate", "auto_off.minutes" -> "Auto off minutes").
+fn humanize(id: &str) -> String {
+    let words = id.replace(['_', '.'], " ");
+    let mut chars = words.chars();
+    chars
+        .next()
+        .map(|f| f.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -782,7 +798,8 @@ mod tests {
         );
         assert_eq!(
             value_text(None, "host_mode", ProfileValue::Bool(true)),
-            ("host_mode".into(), "On".into())
+            ("Host mode".into(), "On".into())
         );
+        assert_eq!(humanize("auto_off.minutes"), "Auto off minutes");
     }
 }
