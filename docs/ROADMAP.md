@@ -207,7 +207,15 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 ## M9: Advanced control
 
-- [ ] Button remapping over 0x1B04 (remap, divert, reset), with the remap editor UI.
+Plan: [M9-PLAN.md](M9-PLAN.md).
+
+- [x] Button remapping (remap, divert, reset), with the remap editor UI. 0x1B04 ReprogControlsV4 where the mouse has it; otherwise the 0x8110 mapping (the PRO X SUPERLIGHT 2 has no 0x1B04).
+  - `om-core::Buttons`, with `om buttons` in the CLI.
+  - Profiles hold `buttons = { "4" = 5 }`, applied on connect in host mode.
+  - They share the mapping with the DPI-stage button, which wins.
+  - Given back on Stop using, on exit, and after a crash (only buttons OpenMode changed, recorded in `cache.toml`).
+  - A Buttons panel on the mouse page and a remap editor per mouse in Profiles.
+  - A set that leaves no left click is refused.
 - [ ] Lighting over 0x8070/0x8071 for devices that have it.
 - [ ] Onboard profile read/edit/write over 0x8100, using read → CRC → write → verify, and only for devices with a verified capture.
 

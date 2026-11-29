@@ -88,7 +88,7 @@ Fixture: `tests/fixtures/logitech/superlight2-c54d-read.txt`. Capture it again w
 | 0x2202 / 0x8061 / 0x8100 | index `0x09` / `0x0C` / `0x0D` (S3) |
 
 Full feature table (`om features`, 2026-11-28): `0x0000` IRoot · `0x0001` IFeatureSet (v2) · `0x0003` DeviceInfo (v7) · `0x0005` DeviceNameType (v5) · `0x1D4B` WirelessDeviceStatus · `0x0020` ConfigChange · `0x1004` UnifiedBattery (v5) · `0x2250` AnalysisMode · `0x2251` · `0x2202` ExtendedAdjustableDpi · `0x8090` ModeStatus (v3) · `0x80E0` · `0x8061` ExtendedReportRate · `0x8100` OnboardProfiles · `0x8110` MouseButtonSpy · `0x1500`, plus hidden/engineering features `0x1801`–`0x18B1`, `0x1E00`, `0x1E02`, `0x1E22`, `0x1602`, `0x1EB0`.
-- There is **no 0x1B04 ReprogControlsV4** on this mouse, so M9 button remapping has to go another way (probably onboard profiles).
+- There is **no 0x1B04 ReprogControlsV4** on this mouse, so M9 button remapping uses the **0x8110 mapping** instead: each physical button sends HID button 1–16, or 0 for off (docs/M9-PLAN.md).
 - **G HUB turns on `0x8110` MouseButtonSpy:** every click then arrives as a notification (`11 01 0E 00 00 02` = button 2 down, `… 00` = released). The engine ignores them. Functions and the plan to use it for DPI stages: [spikes/S5.md](../spikes/S5.md).
 
 ## Control features (M5)
@@ -102,7 +102,23 @@ Codec: `om-protocols/src/hidpp/control.rs`. Driver: `om-devices/src/logitech/con
 - 0x1000, status byte: 0 = discharging, 1 = recharging, 2 = almost full, 3 = full, 4 = slow recharge. Anything above 4 is invalid.
 - Push: battery-change events come as unsolicited reports carrying the cached feature index, fn 0 and sw_id 0.
 
-## 0x1B04 flags (from OpenMouse notes)
-- Info flags: mouseButton 0x01, fkey 0x02, hotkey 0x04, fnToggle 0x08, reprogrammable 0x10, divertable 0x20, persistentlyDivertable 0x40, virtual 0x80.
-- Reporting flags: diverted 0x0001, persistentlyDiverted 0x0004, rawXY 0x0010.
-- Remap payload: `[cid_hi, cid_lo, flags, target_hi, target_lo]`.
+## 0x1B04 ReprogControlsV4 (M9)
+Codec: `om-protocols/src/hidpp/reprog.rs`. Driver: `om-devices/src/logitech/buttons.rs`. Facts from OpenMouse notes and Solaar; **not seen on our own hardware**.
+- Functions:
+  - fn 0 count
+  - fn 1 `getCidInfo(index)` → `[cid(2), tid(2), flags, pos, group, gmask, flags2]`
+  - fn 2 `getCidReporting(cid)` → `[cid(2), flags, remap(2), flags2?]`
+  - fn 3 `setCidReporting(cid(2), flags, remap(2))`
+- Info flags (`flags | flags2 << 8`): mouse 0x01, fn 0x02, nonstandard 0x04, fn-sensitive 0x08, reprogrammable 0x10, divertable 0x20, persistently divertable 0x40, virtual 0x80, raw XY 0x100.
+- Reporting flags: diverted 0x01, persistently diverted 0x04, raw XY 0x10. When writing, each flag has a valid bit one place above it (0x02, 0x08, 0x20). A flag whose valid bit is clear is left alone.
+- Remap: 0 keeps the current one. The control's own CID is the default. A read of 0 also means itself.
+- Targets: every control whose `group` (1–8) is set in this control's `gmask`.
+- Diverted presses: event 0 with up to four held CIDs (BE u16, 0-padded).
+- We only use the **temporary** divert. The persistent flag is the vendor app's and is never written.
+- CIDs: 0x50 left, 0x51 right, 0x52 middle, 0x53 back, 0x56 forward, 0x5B/0x5D tilt left/right, 0xC3 gesture, 0xC4 Smart Shift, 0xED DPI change, 0xFD DPI switch.
+
+## 0x8110 mapping as a remap (M9)
+`GetMouseButtonMapping`/`SetMouseButtonMapping` (S5) are used as a remap on mice without 0x1B04:
+- Each byte is the HID button that physical button sends (1–16), or 0 for off.
+- One mapping holds both the profile's remaps and the DPI-stage button (0, with the spy on). The stage button wins over a remap of the same button.
+- A set that leaves no button sending a left click is refused.

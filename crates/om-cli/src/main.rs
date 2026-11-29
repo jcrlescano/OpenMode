@@ -9,7 +9,9 @@
 //! - `om ipc [refresh]` talks to the running app through its pipes (test client).
 //! - `om watch` runs the engine and prints every change until Ctrl+C.
 //! - `om spy …` checks HID++ 0x8110 MouseButtonSpy (docs/spikes/S5.md).
+//! - `om buttons …` lists and remaps mouse buttons (docs/M9-PLAN.md).
 
+mod buttons;
 mod spy;
 
 use std::process::ExitCode;
@@ -72,12 +74,13 @@ fn main() -> ExitCode {
         Some("ipc") => ipc(args.get(1).map(String::as_str)),
         Some("features") => features(),
         Some("spy") => spy::run(&args[1..]),
+        Some("buttons") => buttons::run(&args[1..]),
         Some("desc") => match args.get(1) {
             Some(target) => desc(target),
             None => Err("desc needs a path or #row (see `om probe`)".into()),
         },
         None | Some("help" | "-h" | "--help") => {
-            print!("{USAGE}{}", spy::USAGE);
+            print!("{USAGE}{}{}", buttons::USAGE, spy::USAGE);
             Ok(())
         }
         Some(other) => Err(format!(
@@ -455,10 +458,11 @@ fn host_mode(d: &mut dyn om_core::Device) -> Option<bool> {
     }
 }
 
-fn set(device: &str, id: &str, value: &str) -> Result<(), String> {
-    use om_core::{DpiStage, DpiState, SettingKind, Value};
-
-    let mut eps = open_endpoints()?;
+/// The one device whose name or key contains `device`: (endpoint, device) indexes.
+fn find_one(
+    eps: &mut [Box<dyn om_devices::Endpoint>],
+    device: &str,
+) -> Result<(usize, usize), String> {
     let needle = device.to_lowercase();
     let mut found: Vec<(usize, usize, String)> = Vec::new();
     for (ei, ep) in eps.iter_mut().enumerate() {
@@ -471,21 +475,26 @@ fn set(device: &str, id: &str, value: &str) -> Result<(), String> {
             }
         }
     }
-    let (ei, di) = match &found[..] {
-        [(e, d, _)] => (*e, *d),
-        [] => {
-            return Err(format!(
-                "no device matches `{device}` (`om read` lists them)"
-            ));
-        }
+    match &found[..] {
+        [(e, d, _)] => Ok((*e, *d)),
+        [] => Err(format!(
+            "no device matches `{device}` (`om read` lists them)"
+        )),
         many => {
             let names: Vec<_> = many.iter().map(|(_, _, n)| n.as_str()).collect();
-            return Err(format!(
+            Err(format!(
                 "`{device}` matches several devices: {}",
                 names.join(", ")
-            ));
+            ))
         }
-    };
+    }
+}
+
+fn set(device: &str, id: &str, value: &str) -> Result<(), String> {
+    use om_core::{DpiStage, DpiState, SettingKind, Value};
+
+    let mut eps = open_endpoints()?;
+    let (ei, di) = find_one(&mut eps, device)?;
     let mut devs = eps[ei].devices();
     let d = &mut devs[di];
     let name = d.info().name.clone();

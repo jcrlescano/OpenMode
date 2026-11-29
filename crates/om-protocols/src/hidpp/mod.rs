@@ -6,6 +6,7 @@
 pub mod battery;
 pub mod control;
 mod frame;
+pub mod reprog;
 pub mod root;
 pub mod spy;
 
@@ -23,10 +24,13 @@ pub mod feature {
     pub const BATTERY_STATUS: u16 = 0x1000;
     pub const BATTERY_VOLTAGE: u16 = 0x1001;
     pub const UNIFIED_BATTERY: u16 = 0x1004;
+    pub const REPROG_CONTROLS_V4: u16 = 0x1B04;
     pub const ADJUSTABLE_DPI: u16 = 0x2201;
     pub const EXTENDED_DPI: u16 = 0x2202;
     pub const REPORT_RATE: u16 = 0x8060;
     pub const EXTENDED_REPORT_RATE: u16 = 0x8061;
+    pub const COLOR_LED_EFFECTS: u16 = 0x8070;
+    pub const RGB_EFFECTS: u16 = 0x8071;
     pub const ONBOARD_PROFILES: u16 = 0x8100;
     pub const MOUSE_BUTTON_SPY: u16 = 0x8110;
 }

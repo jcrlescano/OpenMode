@@ -68,17 +68,53 @@ pub struct DeviceProfile {
     /// click is off while the profile is in use. On the PRO X SUPERLIGHT 2:
     /// 4 = back, 5 = forward.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dpi_button: Option<u8>,
+    pub dpi_button: Option<u16>,
+    /// Button remaps (host-side, host mode only; docs/M9-PLAN.md): button
+    /// id -> the id it acts as, 0 = off. Ids are the mouse's own
+    /// (`ButtonControl::id`); on the PRO X SUPERLIGHT 2 4 = back, 5 = forward.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub buttons: BTreeMap<String, u16>,
 }
 
 impl DeviceProfile {
     pub fn is_empty(&self) -> bool {
-        self.dpi.is_none() && self.settings.is_empty() && self.dpi_stages.is_empty()
+        self.dpi.is_none()
+            && self.settings.is_empty()
+            && self.dpi_stages.is_empty()
+            && self.buttons.is_empty()
     }
 
     /// Stages and a button to cycle them, both set.
     pub fn has_stages(&self) -> bool {
         !self.dpi_stages.is_empty() && self.dpi_button.is_some()
+    }
+
+    /// The remaps as button actions; keys that aren't numbers are skipped.
+    pub fn button_actions(&self) -> Vec<(u16, om_core::ButtonAction)> {
+        self.buttons
+            .iter()
+            .filter_map(|(k, &t)| {
+                let id = k.trim().parse::<u16>().ok()?;
+                let a = if t == 0 {
+                    om_core::ButtonAction::Off
+                } else {
+                    om_core::normalize(id, om_core::ButtonAction::Remap(t))
+                };
+                Some((id, a))
+            })
+            .collect()
+    }
+
+    /// Sets (or, with `None`, clears) one remap.
+    pub fn set_button(&mut self, id: u16, target: Option<u16>) {
+        match target {
+            Some(t) if t != id => {
+                self.buttons.insert(id.to_string(), t);
+            }
+            _ => {
+                self.buttons.remove(&id.to_string());
+            }
+        }
     }
 }
 
@@ -116,6 +152,7 @@ impl Profile {
                     .map(|s| s.list.clone())
                     .unwrap_or_default(),
                 dpi_button: d.stages.as_ref().map(|s| s.button),
+                buttons: BTreeMap::new(),
             };
             for s in &d.settings {
                 if let (Some(v), false) = (s.value, s.desc.write_only) {
@@ -148,6 +185,7 @@ impl Profile {
                     .map(|s| s.list.clone())
                     .unwrap_or_default(),
                 dpi_button: d.stages.as_ref().map(|s| s.button),
+                buttons: BTreeMap::new(),
             };
             for s in d.settings.iter().filter(|s| !s.write_only) {
                 if let Some(v) = s.value {
@@ -167,15 +205,17 @@ impl Profile {
 
     /// "Save current settings": takes each device's values from `now`, but
     /// keeps the DPI stages and their button where `now` has none (stages
-    /// only show in the current state while they run). Devices that are away
-    /// keep what the profile had for them.
+    /// only show in the current state while they run), and always keeps the
+    /// button remaps (they are set in the profile, never read from the
+    /// mouse). Devices that are away keep what the profile had for them.
     pub fn merge_current(&mut self, now: Profile) {
         for (key, mut new) in now.devices {
-            if let Some(old) = self.devices.get(&key)
-                && new.dpi_stages.is_empty()
-            {
-                new.dpi_stages.clone_from(&old.dpi_stages);
-                new.dpi_button = old.dpi_button;
+            if let Some(old) = self.devices.get(&key) {
+                if new.dpi_stages.is_empty() {
+                    new.dpi_stages.clone_from(&old.dpi_stages);
+                    new.dpi_button = old.dpi_button;
+                }
+                new.buttons.clone_from(&old.buttons);
             }
             self.devices.insert(key, new);
         }
@@ -364,6 +404,7 @@ mod tests {
             }),
             settings: vec![toggle("host_mode", false), toggle("reset", true)],
             stages: None,
+            buttons: None,
         }
     }
 
@@ -412,6 +453,7 @@ mod tests {
 dpi = 800
 dpi_stages = [400, 800, 1600]
 dpi_button = 5
+buttons = { \"4\" = 3 }
 [devices.away]
 dpi = 400
 ",
@@ -431,6 +473,7 @@ settings = { host_mode = true }
         assert_eq!(m.dpi, Some(1600));
         assert_eq!(m.dpi_stages, vec![400, 800, 1600]);
         assert_eq!(m.dpi_button, Some(5));
+        assert_eq!(m.buttons["4"], 3);
         assert_eq!(m.settings["host_mode"], ProfileValue::Bool(true));
         assert_eq!(p.devices["away"].dpi, Some(400));
     }
@@ -481,5 +524,41 @@ settings = { host_mode = true }
         assert_eq!(new_id(&dir, "???"), "profile");
         assert!(load(&dir, "../config").is_err());
         assert!(delete(&dir, "a/b").is_err());
+    }
+}
+
+#[cfg(test)]
+mod button_tests {
+    use super::*;
+    use om_core::ButtonAction;
+
+    #[test]
+    fn remaps_round_trip_and_read_as_actions() {
+        let p = Profile::parse(
+            "b",
+            "name = \"B\"\n[devices.m]\nbuttons = { \"4\" = 5, \"5\" = 4, \"3\" = 0, \"x\" = 1, \"2\" = 2 }\n",
+        )
+        .unwrap();
+        let d = &p.devices["m"];
+        assert!(!d.is_empty());
+        assert_eq!(
+            d.button_actions(),
+            vec![
+                (2, ButtonAction::Default),
+                (3, ButtonAction::Off),
+                (4, ButtonAction::Remap(5)),
+                (5, ButtonAction::Remap(4)),
+            ]
+        );
+        let text = p.to_toml().unwrap();
+        assert_eq!(Profile::parse("b", &text).unwrap(), p);
+
+        let mut e = DeviceProfile::default();
+        e.set_button(4, Some(5));
+        e.set_button(5, Some(0));
+        assert_eq!(e.buttons.len(), 2);
+        e.set_button(4, Some(4));
+        e.set_button(5, None);
+        assert!(e.buttons.is_empty());
     }
 }

@@ -15,7 +15,9 @@ use gpui::{
     Point, Render, SharedString, Styled, Window, WindowAppearance, actions, canvas, div,
     prelude::*, px, relative, svg,
 };
-use om_engine::ipc::{DeviceDto, DpiDto, KindDto, Reply, Request, SettingDto, ValueDto};
+use om_engine::ipc::{
+    ButtonsDto, DeviceDto, DpiDto, KindDto, Reply, Request, SettingDto, ValueDto,
+};
 use om_engine::{Config, ThemePref};
 
 use super::{Job, Msg};
@@ -1497,6 +1499,40 @@ impl Root {
         self.row(&st.label, None, control)
     }
 
+    /// What each button does now (read-only; remaps are set per profile).
+    fn buttons_panel(&self, d: &DeviceDto, b: &ButtonsDto, onboard: bool) -> AnyElement {
+        let t = self.t;
+        let stage_button = d.stages.as_ref().map(|s| s.button);
+        let pairs: Vec<(String, String)> = b
+            .controls
+            .iter()
+            .map(|c| {
+                let v = if stage_button == Some(c.id) {
+                    "DPI stages".to_owned()
+                } else {
+                    c.sends_name()
+                };
+                (c.name.clone(), v)
+            })
+            .collect();
+        let refs: Vec<(&str, String)> =
+            pairs.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
+        let note = if onboard {
+            "In onboard mode the mouse uses the buttons stored in its own memory. Remaps are set per profile on the Profiles page and need host mode."
+        } else {
+            "Remaps are set per profile on the Profiles page."
+        };
+        self.panel("Buttons")
+            .child(self.kv(&refs))
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(c(t.ink_muted))
+                    .child(note),
+            )
+            .into_any_element()
+    }
+
     fn device_page(&self, d: &DeviceDto, cx: &mut Context<Self>) -> AnyElement {
         let t = self.t;
         let onboard = Self::host_mode_off(d);
@@ -1643,6 +1679,9 @@ impl Root {
         }
         if let Some(dpi) = &d.dpi {
             panels.push(self.dpi_panel(d, dpi, onboard, cx));
+        }
+        if let Some(b) = d.buttons.as_ref().filter(|b| !b.controls.is_empty()) {
+            panels.push(self.buttons_panel(d, b, onboard));
         }
 
         // Generic settings, grouped like the design (Performance, Audio, Power, …).
@@ -1990,7 +2029,7 @@ fn host_mode_pending(device: &str, tag: &str) -> Pending {
 }
 
 /// A physical button's name on the PRO X SUPERLIGHT 2 (docs/spikes/S5.md).
-pub(super) fn button_name(button: u8) -> String {
+pub(super) fn button_name(button: u16) -> String {
     match button {
         1 => "left".into(),
         2 => "right".into(),

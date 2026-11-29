@@ -119,6 +119,11 @@ pub struct CachedDevice {
 pub struct Cache {
     #[serde(default)]
     pub devices: BTreeMap<String, CachedDevice>,
+    /// Devices whose buttons we changed and haven't given back yet (by key).
+    /// Kept across a crash, so only buttons *we* left changed are repaired
+    /// on the next connect, never another app's remaps.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub buttons_changed: std::collections::BTreeSet<String>,
 }
 
 impl Cache {

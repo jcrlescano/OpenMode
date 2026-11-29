@@ -1,6 +1,7 @@
 //! Logitech HID++ 2.0 driver: Lightspeed / Unifying / Bolt receivers and
 //! directly connected (wired) devices on the `FF00:0002` long-report interface.
 
+mod buttons;
 mod client;
 mod control;
 
@@ -15,6 +16,8 @@ use om_protocols::hidpp::{self, Frame, battery, feature, root, spy};
 
 use crate::{DeviceEvent, Driver, Endpoint, Siblings};
 use client::Client;
+
+pub use buttons::hid_button_name;
 
 pub const VID: u16 = 0x046D;
 
@@ -97,6 +100,7 @@ pub struct HidppDevice {
     features: Vec<(u16, u8)>,
     battery: Option<(u16, u8)>,
     control: control::Control,
+    buttons: buttons::State,
 }
 
 impl std::fmt::Debug for HidppDevice {
@@ -181,6 +185,7 @@ impl HidppDevice {
             features: Vec::new(),
             battery: None,
             control: control::Control::default(),
+            buttons: buttons::State::default(),
         }
     }
 
@@ -345,6 +350,13 @@ impl Device for HidppDevice {
     fn button_spy(&mut self) -> Option<&mut dyn om_core::ButtonSpy> {
         (self.protocol.0 >= 2 && self.info.kind == DeviceKind::Mouse).then_some(self as _)
     }
+
+    /// HID++ 2.0 mice with 0x1B04 or 0x8110 (looked up on first use; calls
+    /// fail with `Unsupported` if neither is there).
+    fn buttons(&mut self) -> Option<&mut dyn om_core::Buttons> {
+        (self.protocol.0 >= 2 && self.info.kind == DeviceKind::Mouse && self.has_buttons())
+            .then_some(self as _)
+    }
 }
 
 /// A receiver or a wired device.
@@ -463,14 +475,12 @@ impl HidppEndpoint {
         let Some(dev) = self.devices.iter_mut().find(|d| d.index == m.device) else {
             return;
         };
-        // Button reports, once the spy has been started through ButtonSpy
-        // (which looks the feature up).
-        if dev.feature_index(spy::FEATURE) == Some(m.feature)
-            && let Some(mask) = spy::parse_event(report, m.feature)
-        {
+        // Button reports: 0x8110 spy events or 0x1B04 diverted controls,
+        // once the feature has been looked up by Buttons / ButtonSpy.
+        if let Some(held) = dev.parse_buttons_event(report, m.feature) {
             events.push(DeviceEvent::Buttons {
                 key: dev.info.key.clone(),
-                mask,
+                held,
             });
             return;
         }

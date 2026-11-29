@@ -548,6 +548,7 @@ fn mouse_state(host: bool, rate: i32, dpi: u32) -> DeviceState {
             },
         ],
         stages: None,
+        buttons: None,
     }
 }
 
@@ -617,24 +618,47 @@ fn stage_button_steps_through_stages_on_press_only() {
         list: vec![400, 800, 1600],
         index: 1,
         button: 5,
-        held: 0,
+        held: Vec::new(),
     };
-    // Other buttons do nothing; button 5 (bit 4) goes down -> next stage.
-    assert_eq!(s.press(0x0001), None);
-    assert_eq!(s.press(0x0000), None);
-    assert_eq!(s.press(0x0010), Some(1600));
+    // Other buttons do nothing; button 5 goes down -> next stage.
+    assert_eq!(s.press(&[1]), None);
+    assert_eq!(s.press(&[]), None);
+    assert_eq!(s.press(&[5]), Some(1600));
     // Still held (or held with another button): no repeat.
-    assert_eq!(s.press(0x0011), None);
-    assert_eq!(s.press(0x0000), None);
+    assert_eq!(s.press(&[1, 5]), None);
+    assert_eq!(s.press(&[]), None);
     // Wraps around.
-    assert_eq!(s.press(0x0010), Some(400));
+    assert_eq!(s.press(&[5]), Some(400));
     assert_eq!(s.index, 0);
-    // A bad button number never fires.
-    let mut bad = StageRun {
-        button: 0,
+    // 0x1B04 control ids work the same way.
+    let mut dpi = StageRun {
+        button: 0x00FD,
+        held: Vec::new(),
         ..s.clone()
     };
-    assert_eq!(bad.press(0xFFFF), None);
+    assert_eq!(dpi.press(&[0x00FD]), Some(800));
+}
+
+#[test]
+fn remaps_and_the_stage_button_share_the_buttons() {
+    use om_core::ButtonAction::{Divert, Off, Remap};
+    let dp = mouse_profile(
+        "dpi_stages = [400, 800]\ndpi_button = 5\nbuttons = { \"4\" = 5, \"5\" = 4, \"3\" = 0 }",
+    );
+    let (want, stages) = wanted_buttons(Some(&dp));
+    // Forward's remap gives way to the stage button.
+    assert_eq!(want, vec![(3, Off), (4, Remap(5)), (5, Divert)]);
+    assert_eq!(stages, Some((vec![400, 800], 5)));
+
+    let only_remaps = mouse_profile("buttons = { \"4\" = 5 }");
+    assert_eq!(
+        wanted_buttons(Some(&only_remaps)),
+        (vec![(4, Remap(5))], None)
+    );
+    // Stages without a button don't run.
+    let no_button = mouse_profile("dpi_stages = [400]");
+    assert_eq!(wanted_buttons(Some(&no_button)), (vec![], None));
+    assert_eq!(wanted_buttons(None), (vec![], None));
 }
 
 #[test]

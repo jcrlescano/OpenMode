@@ -16,7 +16,10 @@ mod info;
 mod setting;
 
 pub use battery::{Battery, ChargeState, Reading};
-pub use buttons::{ButtonSpy, mapping_without, normal_mapping};
+pub use buttons::{
+    ButtonAction, ButtonControl, ButtonSpy, Buttons, LEFT_CLICK, check_left_click, mapping_without,
+    normal_mapping, normalize,
+};
 pub use device::Device;
 pub use dpi::{Dpi, DpiCaps, DpiRange, DpiStage, DpiState};
 pub use error::{Error, Result};

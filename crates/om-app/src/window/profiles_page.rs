@@ -568,6 +568,9 @@ impl Root {
             {
                 panel = panel.child(self.stages_editor(key, dp, dev, cx));
             }
+            if !dp.buttons.is_empty() || dev.is_some_and(|d| d.buttons.is_some()) {
+                panel = panel.child(self.buttons_editor(key, dp, dev, cx));
+            }
         }
         panel.into_any_element()
     }
@@ -981,12 +984,28 @@ impl Root {
             );
         }
 
-        // Which button cycles them: none, back (4) or forward (5).
-        let choices: [(Option<u8>, &str); 3] =
-            [(None, "None"), (Some(4), "Back"), (Some(5), "Forward")];
+        // Which button cycles them: none, back (4) or forward (5) on a 0x8110
+        // mouse; on a 0x1B04 mouse (control ids above 16) any divertable
+        // control but the clicks.
+        let mut choices: Vec<(Option<u16>, String)> = vec![
+            (None, "None".into()),
+            (Some(4), "Back".into()),
+            (Some(5), "Forward".into()),
+        ];
+        if let Some(b) = dev.and_then(|d| d.buttons.as_ref())
+            && b.controls.iter().any(|c| c.id > 16)
+        {
+            choices.truncate(1);
+            choices.extend(
+                b.controls
+                    .iter()
+                    .filter(|c| c.can_divert && !c.name.ends_with(" click"))
+                    .map(|c| (Some(c.id), c.name.clone())),
+            );
+        }
         let options: Vec<(String, bool)> = choices
             .iter()
-            .map(|(b, l)| ((*l).to_owned(), dp.dpi_button == *b))
+            .map(|(b, l)| (l.clone(), dp.dpi_button == *b))
             .collect();
         let k = key.to_owned();
         let button = self.segmented(
@@ -1012,6 +1031,113 @@ impl Root {
         col.child(self.row("Button", Some(&hint), button))
             .child(div().h(px(1.)).bg(c(t.line)))
             .into_any_element()
+    }
+
+    /// Button remaps for one mouse in the profile (docs/M9-PLAN.md): one row
+    /// per button with what it sends. Needs the mouse here to list its
+    /// buttons; while it's away the saved remaps are shown as text.
+    fn buttons_editor(
+        &self,
+        key: &str,
+        dp: &DeviceProfile,
+        dev: Option<&DeviceDto>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = self.t;
+        let mut col = div().flex().flex_col().gap(px(8.)).child(
+            div()
+                .flex()
+                .justify_between()
+                .items_center()
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child("Buttons"),
+                )
+                .child({
+                    let k = key.to_owned();
+                    self.button(
+                        s(format!("btn-reset-{key}")),
+                        "Reset all",
+                        false,
+                        !dp.buttons.is_empty(),
+                        cx,
+                        move |this, _| this.edit_entry(&k, |e| e.buttons.clear()),
+                    )
+                }),
+        );
+        let Some(controls) = dev.and_then(|d| d.buttons.as_ref()).map(|b| &b.controls) else {
+            let pairs: Vec<(String, String)> = dp
+                .buttons
+                .iter()
+                .map(|(id, to)| {
+                    let to = if *to == 0 {
+                        "Off".to_owned()
+                    } else {
+                        format!("acts as button {to}")
+                    };
+                    (format!("Button {id}"), to)
+                })
+                .collect();
+            return col
+                .child(self.kv_owned(&pairs))
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(c(t.ink_muted))
+                        .child("Connect the mouse to change these."),
+                )
+                .into_any_element();
+        };
+        let stage_button = dp.dpi_button.filter(|_| !dp.dpi_stages.is_empty());
+        let mut rows = Vec::new();
+        for ctl in controls {
+            let saved = dp.buttons.get(&ctl.id.to_string()).copied();
+            // What it sends in this profile: a target id, or 0 for off.
+            let now = saved.unwrap_or(ctl.id);
+            let is_left = ctl.name == om_core::LEFT_CLICK;
+            let mut choices: Vec<(u16, String)> = ctl
+                .targets
+                .iter()
+                .map(|(id, n)| (*id, short_name(n)))
+                .collect();
+            if ctl.can_off && !is_left {
+                choices.push((0, "Off".into()));
+            }
+            let options: Vec<(String, bool)> = choices
+                .iter()
+                .map(|(id, l)| (l.clone(), *id == now))
+                .collect();
+            let (k, id) = (key.to_owned(), ctl.id);
+            let picks: Vec<u16> = choices.iter().map(|(i, _)| *i).collect();
+            let stage = stage_button == Some(ctl.id);
+            let control = self.segmented(
+                &format!("btn-{key}-{}", ctl.id),
+                &options,
+                !stage,
+                cx,
+                Rc::new(move |this, i, _| {
+                    let to = picks[i];
+                    this.edit_entry(&k, |e| e.set_button(id, Some(to)));
+                }),
+            );
+            let hint = if stage {
+                Some("Steps through the DPI stages while this profile is in use.")
+            } else if is_left {
+                Some("One button always keeps the left click.")
+            } else {
+                None
+            };
+            rows.push(self.row(&ctl.name, hint, control));
+        }
+        col = col.child(self.rows(rows)).child(
+            div()
+                .text_size(px(12.))
+                .text_color(c(t.ink_muted))
+                .child("Remaps are kept in the mouse's memory only while this profile is in use (host mode). Switching the mouse off, Stop using, or quitting OpenMode puts every button back."),
+        );
+        col.child(div().h(px(1.)).bg(c(t.line))).into_any_element()
     }
 
     /// A one-line name field: type, Backspace, Enter to save, Esc to cancel.
@@ -1177,6 +1303,11 @@ fn value_text(dev: Option<&DeviceDto>, id: &str, v: ProfileValue) -> (String, St
 
 /// A setting id as words, for devices that aren't here to give their own
 /// label ("report_rate" -> "Report rate", "auto_off.minutes" -> "Auto off minutes").
+/// A button name short enough for a segmented choice ("Left click" -> "Left").
+fn short_name(name: &str) -> String {
+    name.strip_suffix(" click").unwrap_or(name).to_owned()
+}
+
 fn humanize(id: &str) -> String {
     let words = id.replace(['_', '.'], " ");
     let mut chars = words.chars();
@@ -1215,6 +1346,7 @@ mod tests {
                 write_only: false,
             }],
             stages: None,
+            buttons: None,
         };
         assert_eq!(
             value_text(Some(&dev), "report_rate", ProfileValue::Int(1000)),

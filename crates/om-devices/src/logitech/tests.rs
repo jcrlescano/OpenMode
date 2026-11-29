@@ -1,4 +1,4 @@
-use om_core::{ChargeState, Connection, DeviceKind, Error};
+use om_core::{ButtonAction, ChargeState, Connection, DeviceKind, Error};
 use om_hid::{HidInfo, MockTransport};
 use om_protocols::hidpp::{SW_ID, encode};
 
@@ -449,10 +449,176 @@ fn button_spy_turns_forward_off_and_reports_presses() {
         spy.set_spy(true).unwrap();
     }
     match &ep.on_input(&pad(&[0x11, 0x01, 0x0E, 0x00, 0x00, 0x10]))[..] {
-        [DeviceEvent::Buttons { key, mask }] => {
+        [DeviceEvent::Buttons { key, held }] => {
             assert_eq!(key.as_str(), "046d:c54d/315236653432.1");
-            assert_eq!(*mask, 0x0010);
+            assert_eq!(held, &[5]);
         }
         other => panic!("{other:?}"),
     }
+}
+
+#[test]
+fn buttons_over_8110_swap_back_and_forward_and_divert() {
+    // No 0x1B04 on the SUPERLIGHT 2, so the 0x8110 mapping is used.
+    let long = superlight2_discovery(MockTransport::new(receiver(0xC54D, 2)))
+        .exchange(&req(1, 0, 0, &[0x1B, 0x04]), &reply(1, 0, 0, &[0, 0, 0]))
+        .exchange(&req(1, 0, 0, &[0x81, 0x10]), &reply(1, 0, 0, &[0x0E, 0, 0]))
+        .exchange(&req(1, 0x0E, 0, &[]), &reply(1, 0x0E, 0, &[5]))
+        // apply: read the mapping, write back/forward swapped and the wheel
+        // diverted, read it back, start the spy.
+        .exchange(&req(1, 0x0E, 0, &[]), &reply(1, 0x0E, 0, &[5]))
+        .exchange(&req(1, 0x0E, 3, &[]), &reply(1, 0x0E, 3, &[1, 2, 3, 4, 5]))
+        .exchange(&req(1, 0x0E, 4, &[1, 2, 0, 5, 4]), &reply(1, 0x0E, 4, &[]))
+        .exchange(&req(1, 0x0E, 0, &[]), &reply(1, 0x0E, 0, &[5]))
+        .exchange(&req(1, 0x0E, 3, &[]), &reply(1, 0x0E, 3, &[1, 2, 0, 5, 4]))
+        .exchange(&req(1, 0x0E, 1, &[]), &reply(1, 0x0E, 1, &[]))
+        // actions
+        .exchange(&req(1, 0x0E, 0, &[]), &reply(1, 0x0E, 0, &[5]))
+        .exchange(&req(1, 0x0E, 3, &[]), &reply(1, 0x0E, 3, &[1, 2, 0, 5, 4]))
+        // reset: normal mapping, spy off
+        .exchange(&req(1, 0x0E, 0, &[]), &reply(1, 0x0E, 0, &[5]))
+        .exchange(&req(1, 0x0E, 3, &[]), &reply(1, 0x0E, 3, &[1, 2, 0, 5, 4]))
+        .exchange(&req(1, 0x0E, 4, &[1, 2, 3, 4, 5]), &reply(1, 0x0E, 4, &[]))
+        .exchange(&req(1, 0x0E, 0, &[]), &reply(1, 0x0E, 0, &[5]))
+        .exchange(&req(1, 0x0E, 3, &[]), &reply(1, 0x0E, 3, &[1, 2, 3, 4, 5]))
+        .exchange(&req(1, 0x0E, 2, &[]), &reply(1, 0x0E, 2, &[]));
+    let mut ep = HidppEndpoint::open(Box::new(long), None).unwrap();
+    let mut devs = ep.devices();
+    let b = devs[0].buttons().expect("a HID++ 2.0 mouse");
+    let controls = b.controls().unwrap();
+    assert_eq!(controls.len(), 5);
+    assert_eq!(controls[3].name, "Back");
+    assert_eq!(controls[3].targets[0].0, 4, "own id first");
+    assert!(controls[3].can_off && controls[3].can_divert);
+    b.apply(&[
+        (4, ButtonAction::Remap(5)),
+        (5, ButtonAction::Remap(4)),
+        (3, ButtonAction::Divert),
+    ])
+    .unwrap();
+    assert_eq!(
+        b.actions().unwrap(),
+        vec![
+            (1, ButtonAction::Default),
+            (2, ButtonAction::Default),
+            (3, ButtonAction::Divert),
+            (4, ButtonAction::Remap(5)),
+            (5, ButtonAction::Remap(4)),
+        ]
+    );
+    assert!(b.apply(&[(9, ButtonAction::Off)]).is_err(), "no button 9");
+    b.apply(&[]).unwrap();
+}
+
+/// A mouse with 0x1B04 at index 7: back (0x53) and forward (0x56) in group 1
+/// and remappable onto it, and a divertable DPI switch (0xFD). Documented
+/// layout (docs/M9-PLAN.md); no capture from real hardware.
+fn reprog_mouse(m: MockTransport) -> MockTransport {
+    superlight2_discovery(m)
+        .exchange(&req(1, 0, 0, &[0x1B, 0x04]), &reply(1, 0, 0, &[0x07, 0, 0]))
+        .exchange(&req(1, 7, 0, &[]), &reply(1, 7, 0, &[3]))
+        .exchange(
+            &req(1, 7, 1, &[0]),
+            &reply(1, 7, 1, &hex("00 53 00 53 31 00 01 01 00")),
+        )
+        .exchange(
+            &req(1, 7, 1, &[1]),
+            &reply(1, 7, 1, &hex("00 56 00 56 31 00 01 01 00")),
+        )
+        .exchange(
+            &req(1, 7, 1, &[2]),
+            &reply(1, 7, 1, &hex("00 FD 00 FD 20 00 00 00 00")),
+        )
+}
+
+#[test]
+fn buttons_over_1b04_remap_divert_and_events() {
+    let long = reprog_mouse(MockTransport::new(receiver(0xC54D, 2)))
+        // apply: forward -> back, DPI switch diverted; back untouched.
+        .exchange(
+            &req(1, 7, 2, &[0x00, 0x53]),
+            &reply(1, 7, 2, &hex("00 53 00 00 00")),
+        )
+        .exchange(
+            &req(1, 7, 2, &[0x00, 0x56]),
+            &reply(1, 7, 2, &hex("00 56 00 00 00")),
+        )
+        .exchange(
+            &req(1, 7, 3, &hex("00 56 00 00 53")),
+            &reply(1, 7, 3, &hex("00 56 00 00 53")),
+        )
+        .exchange(
+            &req(1, 7, 2, &[0x00, 0x56]),
+            &reply(1, 7, 2, &hex("00 56 00 00 53")),
+        )
+        .exchange(
+            &req(1, 7, 2, &[0x00, 0xFD]),
+            &reply(1, 7, 2, &hex("00 FD 00 00 00")),
+        )
+        .exchange(
+            &req(1, 7, 3, &hex("00 FD 03 00 00")),
+            &reply(1, 7, 3, &hex("00 FD 03 00 00")),
+        )
+        .exchange(
+            &req(1, 7, 2, &[0x00, 0xFD]),
+            &reply(1, 7, 2, &hex("00 FD 01 00 00")),
+        )
+        // a refused write: the mouse keeps forward on itself
+        .exchange(
+            &req(1, 7, 2, &[0x00, 0x53]),
+            &reply(1, 7, 2, &hex("00 53 00 00 00")),
+        )
+        .exchange(
+            &req(1, 7, 3, &hex("00 53 00 00 56")),
+            &reply(1, 7, 3, &hex("00 53 00 00 56")),
+        )
+        .exchange(
+            &req(1, 7, 2, &[0x00, 0x53]),
+            &reply(1, 7, 2, &hex("00 53 00 00 00")),
+        );
+    let mut ep = HidppEndpoint::open(Box::new(long), None).unwrap();
+    {
+        let mut devs = ep.devices();
+        let b = devs[0].buttons().unwrap();
+        let controls = b.controls().unwrap();
+        assert_eq!(
+            controls.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+            ["Back", "Forward", "DPI switch"]
+        );
+        assert_eq!(
+            controls[1].targets.iter().map(|t| t.0).collect::<Vec<_>>(),
+            [0x56, 0x53]
+        );
+        assert!(!controls[0].can_off);
+        assert!(controls[2].can_divert && controls[2].targets.len() == 1);
+        assert!(
+            b.apply(&[(0xFD, ButtonAction::Remap(0x53))]).is_err(),
+            "not in its group"
+        );
+        b.apply(&[
+            (0x56, ButtonAction::Remap(0x53)),
+            (0xFD, ButtonAction::Divert),
+        ])
+        .unwrap();
+        let err = b.apply(&[(0x53, ButtonAction::Remap(0x56))]);
+        assert!(matches!(err, Err(Error::Protocol(_))), "{err:?}");
+    }
+    match &ep.on_input(&pad(&[0x11, 0x01, 0x07, 0x00, 0x00, 0xFD]))[..] {
+        [DeviceEvent::Buttons { held, .. }] => assert_eq!(held, &[0xFD]),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn buttons_never_leave_the_mouse_without_a_left_click() {
+    // Nothing is written: the check comes before any write.
+    let long = superlight2_discovery(MockTransport::new(receiver(0xC54D, 2)))
+        .exchange(&req(1, 0, 0, &[0x1B, 0x04]), &reply(1, 0, 0, &[0, 0, 0]))
+        .exchange(&req(1, 0, 0, &[0x81, 0x10]), &reply(1, 0, 0, &[0x0E, 0, 0]))
+        .exchange(&req(1, 0x0E, 0, &[]), &reply(1, 0x0E, 0, &[5]));
+    let mut ep = HidppEndpoint::open(Box::new(long), None).unwrap();
+    let mut devs = ep.devices();
+    let b = devs[0].buttons().unwrap();
+    let err = b.apply(&[(1, ButtonAction::Off)]);
+    assert!(matches!(err, Err(Error::InvalidValue(_))), "{err:?}");
 }

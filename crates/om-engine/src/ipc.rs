@@ -12,7 +12,8 @@
 use serde::{Deserialize, Serialize};
 
 use om_core::{
-    ChargeState, Connection, DeviceKind, DpiStage, Group, SettingKind, Support, Unit, Value,
+    ButtonAction, ChargeState, Connection, DeviceKind, DpiStage, Group, SettingKind, Support, Unit,
+    Value,
 };
 
 use crate::{DeviceState, Engine, Snapshot};
@@ -137,14 +138,96 @@ pub struct DeviceDto {
     /// DPI stages in use, if a profile with a DPI button is applied.
     #[serde(default)]
     pub stages: Option<StagesDto>,
+    /// Remappable buttons and what each does now (mice with 0x1B04 or 0x8110).
+    #[serde(default)]
+    pub buttons: Option<ButtonsDto>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StagesDto {
     pub list: Vec<u32>,
     pub index: usize,
-    /// Physical button (1-based) that cycles them.
-    pub button: u8,
+    /// The button (its `ButtonDto::id`) that cycles them.
+    pub button: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ButtonsDto {
+    pub controls: Vec<ButtonDto>,
+}
+
+/// One button and what it does now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ButtonDto {
+    pub id: u16,
+    pub name: String,
+    /// Ids it can act as, with names; its own first.
+    pub targets: Vec<(u16, String)>,
+    pub can_off: bool,
+    pub can_divert: bool,
+    /// default | remap | off | divert
+    pub action: String,
+    /// For `remap`: the id it acts as.
+    #[serde(default)]
+    pub target: Option<u16>,
+}
+
+impl ButtonDto {
+    /// What it sends now as a target id: its own id, the remap, or 0 (off
+    /// or diverted).
+    pub fn sends(&self) -> u16 {
+        match self.action.as_str() {
+            "remap" => self.target.unwrap_or(self.id),
+            "off" | "divert" => 0,
+            _ => self.id,
+        }
+    }
+
+    /// The name of what it sends now.
+    pub fn sends_name(&self) -> String {
+        match self.action.as_str() {
+            "off" => "Off".into(),
+            "divert" => "To OpenMode".into(),
+            _ => {
+                let t = self.sends();
+                self.targets
+                    .iter()
+                    .find(|(id, _)| *id == t)
+                    .map_or_else(|| format!("Button {t}"), |(_, n)| n.clone())
+            }
+        }
+    }
+}
+
+fn buttons_dto(b: &crate::state::ButtonsInfo) -> ButtonsDto {
+    ButtonsDto {
+        controls: b
+            .controls
+            .iter()
+            .map(|c| {
+                let action = b
+                    .actions
+                    .iter()
+                    .find(|(id, _)| *id == c.id)
+                    .map_or(ButtonAction::Default, |(_, a)| *a);
+                let (action, target) = match action {
+                    ButtonAction::Default => ("default", None),
+                    ButtonAction::Remap(t) => ("remap", Some(t)),
+                    ButtonAction::Off => ("off", None),
+                    ButtonAction::Divert => ("divert", None),
+                };
+                ButtonDto {
+                    id: c.id,
+                    name: c.name.clone(),
+                    targets: c.targets.clone(),
+                    can_off: c.can_off,
+                    can_divert: c.can_divert,
+                    action: action.to_owned(),
+                    target,
+                }
+            })
+            .collect(),
+    }
 }
 
 fn charge_str(c: ChargeState) -> &'static str {
@@ -252,6 +335,7 @@ impl From<&DeviceState> for DeviceDto {
                 index: s.index,
                 button: s.button,
             }),
+            buttons: d.buttons.as_ref().map(buttons_dto),
         }
     }
 }
@@ -458,6 +542,7 @@ mod tests {
                 value: Some(Value::Int(1000)),
             }],
             stages: None,
+            buttons: None,
         }
     }
 

@@ -1,7 +1,8 @@
 //! What the engine knows about each device, published as immutable snapshots.
 
 use om_core::{
-    Connection, DeviceKey, DeviceKind, DpiCaps, DpiStage, Reading, SettingDesc, Support, Value,
+    ButtonAction, ButtonControl, Connection, DeviceKey, DeviceKind, DpiCaps, DpiStage, Reading,
+    SettingDesc, Support, Value,
 };
 
 /// Current DPI and what the sensor supports.
@@ -40,6 +41,8 @@ pub struct DeviceState {
     pub settings: Vec<SettingState>,
     /// DPI stages in use (a profile with a DPI button is applied).
     pub stages: Option<StagesInfo>,
+    /// Button controls and what each does now, if the device can remap them.
+    pub buttons: Option<ButtonsInfo>,
 }
 
 /// DPI stages cycled by a button (docs/spikes/S5.md).
@@ -49,7 +52,7 @@ pub struct StagesInfo {
     /// The stage in use (index into `list`).
     pub index: usize,
     /// The physical button that cycles them (1-based).
-    pub button: u8,
+    pub button: u16,
 }
 
 /// Everything the engine knows, at one moment. Cheap to share (`Arc`).
@@ -77,4 +80,11 @@ impl Snapshot {
     pub fn device(&self, key: &DeviceKey) -> Option<&DeviceState> {
         self.devices.iter().find(|d| &d.key == key)
     }
+}
+
+/// A mouse's remappable buttons and what each does now (docs/M9-PLAN.md).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ButtonsInfo {
+    pub controls: Vec<ButtonControl>,
+    pub actions: Vec<(u16, ButtonAction)>,
 }

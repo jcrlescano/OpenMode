@@ -50,3 +50,29 @@ G HUB closed. Done 2026-11-29: all passed. Uses the app (tray + window), not `om
 - [x] Stop using (or pick a profile without stages): forward goes forward again (`om spy` shows mapping `1 2 3 4 5`).
 - [x] Exit the tray app with stages running: forward works again afterwards.
 - [x] Crash repair: with stages running, end `OpenMode.exe` in Task Manager (forward stays dead). Start the app again: forward works again once the mouse is read (stages start again if the profile is still picked; otherwise the button is repaired).
+
+## M9: button remapping (`om buttons`, Profiles → Buttons)
+The PRO X SUPERLIGHT 2 has no 0x1B04, so its remaps go through the 0x8110 mapping (each button sends HID button 1–16, or nothing). Remaps live in the mouse's RAM, like host mode.
+
+**Re-run the M8 DPI-stage checks above** after this change: the stage button now goes through the same button path as remaps (one mapping for both).
+
+**Before you start:**
+- **Close G HUB**: it drives the same mapping.
+- **Quit the OpenMode tray app** while you use `om buttons` (tray icon → Exit). Its engine puts buttons back when a profile stops using them.
+- Host mode must be on: `om set "PRO X" host_mode on`.
+- Every write prints `old -> new (read back from the device)`. `om buttons "PRO X" reset` puts every button back.
+
+- [ ] Read only: `om buttons "PRO X"`. Expect 5 buttons (1 Left click … 5 Forward), each "(default)", with targets `1 2 3 4 5` and "off".
+- [ ] Remap: `om buttons "PRO X" set 4 5`. In a browser, back now goes forward. Then `om buttons "PRO X" reset`: back goes back again.
+- [ ] Off: `om buttons "PRO X" set 5 off`. Forward does nothing. Then `om buttons "PRO X" reset`.
+- [ ] Safety: `om buttons "PRO X" set 1 off` is refused ("no button would do a left click"), and nothing is written.
+- [ ] Power-off: `om buttons "PRO X" set 4 5`, then switch the mouse off and on **on battery** (not on the cable). Back works as back again. If not: `om buttons "PRO X" reset`.
+
+Then with the app (start the tray app again):
+- [ ] Profiles → pick a profile with the mouse → Buttons: set Back → Forward, Use this profile. The mouse page's Buttons panel shows "Back: Forward", and back goes forward in a browser.
+- [ ] Together with DPI stages on Forward: the Forward row is locked ("Steps through the DPI stages"). Forward steps DPI and back goes forward. In `om spy` terms the mapping is `1 2 3 5 0`.
+- [ ] Stop using: back goes back again (`om buttons "PRO X"` shows every button "(default)").
+- [ ] Crash repair: with a remap in use, end `OpenMode.exe` in Task Manager. The remap stays. Start the app again: the profile is applied again, or, if no profile is picked, the buttons are put back. `%APPDATA%\OpenMode\cache.toml` lists the mouse under `buttons_changed` only while a remap is in force.
+- [ ] Not touched while it isn't ours: with no profile using buttons, a mapping another tool made (other than a button turned off) is left alone on connect.
+
+0x1B04 (remap onto another control of its group, divert): no mouse here has it. Mark it checked once someone runs `om buttons` on such a mouse (an MX or G-series mouse with ReprogControlsV4).

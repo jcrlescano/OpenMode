@@ -7,13 +7,18 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use om_core::{Connection, Device, DeviceKey, DpiStage, DpiState, Error, Result, SettingId, Value};
+use om_core::{
+    ButtonAction, Connection, Device, DeviceKey, DpiStage, DpiState, Error, Result, SettingId,
+    Value,
+};
 use om_devices::{DeviceEvent, Endpoint, driver_for, find_sibling};
 use om_hid::{HidInfo, Transport};
 
 use crate::config::{Cache, CachedDevice, Config, kind_from_str, kind_to_str};
 use crate::profiles::{DeviceProfile, Profile};
-use crate::state::{ActiveProfile, DeviceState, DpiInfo, SettingState, Snapshot, StagesInfo};
+use crate::state::{
+    ActiveProfile, ButtonsInfo, DeviceState, DpiInfo, SettingState, Snapshot, StagesInfo,
+};
 
 /// Backoff for sleeping devices: 60 s, then 2 min, then 5 min.
 const ASLEEP_BACKOFF: [Duration; 3] = [
@@ -58,8 +63,8 @@ struct Tracked {
     apply_on_read: bool,
 }
 
-/// Reads DPI and every setting value. A value that fails to read stays `None`.
-fn read_controls(d: &mut dyn Device) -> (Option<DpiInfo>, Vec<SettingState>) {
+/// Reads DPI, every setting value and the buttons. A value that fails to read stays `None`.
+fn read_controls(d: &mut dyn Device) -> (Option<DpiInfo>, Vec<SettingState>, Option<ButtonsInfo>) {
     let dpi = d.dpi().and_then(|dpi| {
         let caps = dpi.caps();
         let current = dpi.get().ok()?.current()?;
@@ -78,7 +83,13 @@ fn read_controls(d: &mut dyn Device) -> (Option<DpiInfo>, Vec<SettingState>) {
         }
         None => Vec::new(),
     };
-    (dpi, settings)
+    let buttons = d.buttons().and_then(|b| {
+        Some(ButtonsInfo {
+            controls: b.controls().ok()?,
+            actions: b.actions().ok()?,
+        })
+    });
+    (dpi, settings, buttons)
 }
 
 pub struct Core {
@@ -105,6 +116,8 @@ pub struct Core {
     to_apply: Vec<DeviceKey>,
     /// DPI stages running, by device (docs/spikes/S5.md).
     stages: BTreeMap<DeviceKey, StageRun>,
+    /// Devices whose buttons we changed (given back on exit).
+    button_users: std::collections::BTreeSet<DeviceKey>,
 }
 
 impl std::fmt::Debug for Core {
@@ -142,6 +155,7 @@ impl Core {
             restore: BTreeMap::new(),
             to_apply: Vec::new(),
             stages: BTreeMap::new(),
+            button_users: std::collections::BTreeSet::new(),
         }
     }
 
@@ -293,6 +307,7 @@ impl Core {
                         dpi: None,
                         settings: Vec::new(),
                         stages: None,
+                        buttons: None,
                     },
                     next_poll: now,
                     asleep_polls: 0,
@@ -312,7 +327,7 @@ impl Core {
                 ..t.state.clone()
             };
             if connection == Connection::Connected {
-                (new.dpi, new.settings) = read_controls(d);
+                (new.dpi, new.settings, new.buttons) = read_controls(d);
                 t.controls_stale = false;
                 if std::mem::take(&mut t.apply_on_read) {
                     self.to_apply.push(info.key.clone());
@@ -361,7 +376,7 @@ impl Core {
                         t.asleep_polls = 0;
                         t.next_poll = now + interval;
                         if t.controls_stale {
-                            (new.dpi, new.settings) = read_controls(d);
+                            (new.dpi, new.settings, new.buttons) = read_controls(d);
                             t.controls_stale = false;
                             if std::mem::take(&mut t.apply_on_read) {
                                 self.to_apply.push(key.clone());
@@ -448,7 +463,7 @@ impl Core {
                     }
                 }
                 DeviceEvent::DevicesChanged => self.sync_devices(endpoint, now),
-                DeviceEvent::Buttons { key, mask } => self.on_buttons(&key, mask),
+                DeviceEvent::Buttons { key, held } => self.on_buttons(&key, &held),
             }
         }
     }
@@ -571,9 +586,14 @@ impl Core {
         self.dirty = true;
         let Some(target) = target else {
             // No profile any more: stop stages and give the buttons back.
-            let running: Vec<DeviceKey> = self.stages.keys().cloned().collect();
-            for k in running {
-                let _ = self.configure_stages(&k, None);
+            let used: Vec<DeviceKey> = self
+                .stages
+                .keys()
+                .chain(&self.button_users)
+                .cloned()
+                .collect();
+            for k in used {
+                let _ = self.configure_buttons(&k, None);
             }
             return Vec::new();
         };
@@ -590,9 +610,9 @@ impl Core {
         }
         let keys = std::mem::take(&mut self.to_apply);
         let Some(p) = self.active().cloned() else {
-            // No profile: just repair a button left off by a crash.
+            // No profile: just repair buttons a crash left changed.
             for k in keys {
-                self.release_button(&k, false);
+                self.release_buttons(&k);
             }
             return;
         };
@@ -622,47 +642,61 @@ impl Core {
                 errors.push(format!("{}: {e}", t_name(&self.devices, key)));
             }
         }
-        // After host mode is on: stages need it.
-        if let Err(e) = self.configure_stages(key, dp.as_ref()) {
-            errors.push(format!("{} DPI stages: {e}", t_name(&self.devices, key)));
+        // After host mode is on: remaps and stages need it.
+        if let Err(e) = self.configure_buttons(key, dp.as_ref()) {
+            errors.push(format!("{} buttons: {e}", t_name(&self.devices, key)));
         }
         errors
     }
 
-    /// Starts, changes or stops DPI stages on `key` to match `dp`.
-    fn configure_stages(&mut self, key: &DeviceKey, dp: Option<&DeviceProfile>) -> Result<()> {
-        let host_mode_on = self.devices.get(key).is_some_and(|t| {
+    /// The device is in host mode, or has no host/onboard switch at all.
+    fn host_mode_on(&self, key: &DeviceKey) -> bool {
+        self.devices.get(key).is_some_and(|t| {
             t.state
                 .settings
                 .iter()
                 .find(|s| s.desc.id == om_core::ids::HOST_MODE)
                 .is_none_or(|s| s.value == Some(Value::Bool(true)))
-        });
-        let want = dp
-            .filter(|d| d.has_stages() && host_mode_on)
-            .map(|d| (d.dpi_stages.clone(), d.dpi_button.unwrap_or(0)));
-        let Some((list, button)) = want else {
+        })
+    }
+
+    /// Makes `key`'s buttons do what `dp` says: its remaps, plus the DPI
+    /// stage button diverted to the app (it wins over a remap of the same
+    /// button). On a 0x8110 mouse both end up in one mapping. Starts, changes
+    /// or stops the stages to match. Nothing to do -> every button back to
+    /// normal, which also repairs what a crash left behind.
+    fn configure_buttons(&mut self, key: &DeviceKey, dp: Option<&DeviceProfile>) -> Result<()> {
+        let host = self.host_mode_on(key);
+        let (want, stages) = wanted_buttons(dp.filter(|_| host));
+        if want.is_empty() {
             let had = self.stages.remove(key).is_some();
-            self.release_button(key, had);
+            self.release_buttons(key);
+            if had {
+                self.sync_stages(key);
+            }
+            return Ok(());
+        }
+        let applied = {
+            let d = self.device_mut(key)?;
+            let b = d.buttons().ok_or(Error::Unsupported)?;
+            b.apply(&want)
+        };
+        self.button_users.insert(key.clone());
+        self.mark_buttons(key, true);
+        self.reload_buttons(key);
+        if let Err(e) = applied {
+            // Don't leave half of it in place.
+            self.stages.remove(key);
+            self.release_buttons(key);
             self.sync_stages(key);
+            return Err(e);
+        }
+        let Some((list, button)) = stages else {
+            if self.stages.remove(key).is_some() {
+                self.sync_stages(key);
+            }
             return Ok(());
         };
-        // The chosen button's click off, the spy on.
-        {
-            let d = self.device_mut(key)?;
-            let spy = d.button_spy().ok_or(Error::Unsupported)?;
-            let count = spy.button_count()?;
-            if button == 0 || usize::from(button) > count {
-                return Err(Error::InvalidValue(format!(
-                    "button {button}: this mouse has buttons 1 to {count}"
-                )));
-            }
-            let target = om_core::mapping_without(count, usize::from(button));
-            if spy.button_mapping()? != target {
-                spy.set_button_mapping(&target)?;
-            }
-            spy.set_spy(true)?;
-        }
         // Continue from the current DPI if it is one of the stages.
         let current = self
             .devices
@@ -688,32 +722,77 @@ impl Core {
                 list,
                 index,
                 button,
-                held: 0,
+                held: Vec::new(),
             },
         );
         self.sync_stages(key);
         Ok(())
     }
 
-    /// Puts a button left off back on (normal mapping) and, if stages were
-    /// running, turns the spy off. Also repairs a mapping left by a crash.
+    /// Every button back to its own function (writes only what differs) and
+    /// the spy off if we started it. Also repairs what a crash left behind.
     /// Best effort: a device that is away gets repaired when it connects.
-    fn release_button(&mut self, key: &DeviceKey, spy_was_on: bool) {
+    ///
+    /// Only buttons OpenMode changed (this run, or a run that crashed, see
+    /// `Cache::buttons_changed`) are reset, so another app's remaps are left
+    /// alone. The one exception, kept from M8: a 0x8110 button left *off*
+    /// (by a killed `om spy`) gets its click back.
+    fn release_buttons(&mut self, key: &DeviceKey) {
+        let ours =
+            self.button_users.remove(key) | self.cache.buttons_changed.contains(key.as_str());
         let Ok(d) = self.device_mut(key) else { return };
-        let Some(spy) = d.button_spy() else { return };
-        if let (Ok(count), Ok(m)) = (spy.button_count(), spy.button_mapping())
-            && m.contains(&0)
-        {
-            let _ = spy.set_button_mapping(&om_core::normal_mapping(count));
+        let given_back = if ours {
+            d.buttons().is_some_and(|b| b.apply(&[]).is_ok())
+        } else {
+            if let Some(spy) = d.button_spy()
+                && let (Ok(count), Ok(m)) = (spy.button_count(), spy.button_mapping())
+                && m.contains(&0)
+            {
+                let _ = spy.set_button_mapping(&om_core::normal_mapping(count));
+            }
+            false
+        };
+        if given_back {
+            self.mark_buttons(key, false);
         }
-        if spy_was_on {
-            let _ = spy.set_spy(false);
+        if ours || given_back {
+            self.reload_buttons(key);
+        }
+    }
+
+    /// Records in the cache file that `key`'s buttons are (not) changed by us.
+    fn mark_buttons(&mut self, key: &DeviceKey, changed: bool) {
+        let set = &mut self.cache.buttons_changed;
+        let differs = if changed {
+            set.insert(key.to_string())
+        } else {
+            set.remove(key.as_str())
+        };
+        if differs && let Some(p) = &self.cache_path {
+            let _ = self.cache.save(p);
+        }
+    }
+
+    /// Re-reads one device's buttons into the state store.
+    fn reload_buttons(&mut self, key: &DeviceKey) {
+        let Ok(d) = self.device_mut(key) else { return };
+        let buttons = d.buttons().and_then(|b| {
+            Some(ButtonsInfo {
+                controls: b.controls().ok()?,
+                actions: b.actions().ok()?,
+            })
+        });
+        if let Some(t) = self.devices.get_mut(key)
+            && t.state.buttons != buttons
+        {
+            t.state.buttons = buttons;
+            self.dirty = true;
         }
     }
 
     /// Button presses: the stage button moves to the next stage.
-    fn on_buttons(&mut self, key: &DeviceKey, mask: u16) {
-        let Some(next) = self.stages.get_mut(key).and_then(|s| s.press(mask)) else {
+    fn on_buttons(&mut self, key: &DeviceKey, held: &[u16]) {
+        let Some(next) = self.stages.get_mut(key).and_then(|s| s.press(held)) else {
             return;
         };
         let _ = self.set_dpi(key, DpiStage { x: next, y: next });
@@ -738,7 +817,9 @@ impl Core {
     /// Re-reads one device's DPI and settings into the state store.
     fn reload_controls(&mut self, key: &DeviceKey) {
         let Ok(d) = self.device_mut(key) else { return };
-        let (dpi, settings) = read_controls(d);
+        // Buttons are re-read only after button writes (reload_buttons): this
+        // runs after every DPI step, which should stay quick.
+        let (dpi, settings, _) = read_controls(d);
         if let Some(t) = self.devices.get_mut(key)
             && (t.state.dpi != dpi || t.state.settings != settings)
         {
@@ -798,10 +879,11 @@ impl Core {
 
     /// Stops every reader (shutdown).
     pub fn stop_all(&mut self) {
-        // Give the stage buttons their clicks back before going away.
-        let running: Vec<DeviceKey> = self.stages.keys().cloned().collect();
-        for k in running {
-            self.release_button(&k, true);
+        // Give the buttons back (stages, remaps) before going away.
+        self.stages.clear();
+        let used: Vec<DeviceKey> = self.button_users.iter().cloned().collect();
+        for k in used {
+            self.release_buttons(&k);
         }
         for e in &self.entries {
             self.readers.stop(e.id);
@@ -814,24 +896,42 @@ impl Core {
 struct StageRun {
     list: Vec<u32>,
     index: usize,
-    /// Physical button (1-based) that cycles them.
-    button: u8,
+    /// The button (`ButtonControl::id`) that cycles them.
+    button: u16,
     /// Buttons held at the last report.
-    held: u16,
+    held: Vec<u16>,
 }
 
 impl StageRun {
     /// A button report: the next stage's DPI if the stage button went down.
-    fn press(&mut self, mask: u16) -> Option<u32> {
-        let bit = 1u16.checked_shl(u32::from(self.button).checked_sub(1)?)?;
-        let down = mask & bit != 0 && self.held & bit == 0;
-        self.held = mask;
+    fn press(&mut self, held: &[u16]) -> Option<u32> {
+        let down = held.contains(&self.button) && !self.held.contains(&self.button);
+        held.clone_into(&mut self.held);
         if !down || self.list.is_empty() {
             return None;
         }
         self.index = (self.index + 1) % self.list.len();
         Some(self.list[self.index])
     }
+}
+
+/// DPI stages to run: the list and the button that cycles them.
+type Stages = (Vec<u32>, u16);
+
+/// What `dp` wants the buttons to do, and the stages to run (list, button).
+/// The stage button is diverted to the app and wins over a remap of the
+/// same button.
+fn wanted_buttons(dp: Option<&DeviceProfile>) -> (Vec<(u16, ButtonAction)>, Option<Stages>) {
+    let mut want = dp.map(DeviceProfile::button_actions).unwrap_or_default();
+    let stages = dp
+        .filter(|d| d.has_stages())
+        .map(|d| (d.dpi_stages.clone(), d.dpi_button.unwrap_or(0)));
+    if let Some((_, button)) = &stages {
+        want.retain(|(id, _)| id != button);
+        want.push((*button, ButtonAction::Divert));
+    }
+    want.retain(|(_, a)| *a != ButtonAction::Default);
+    (want, stages)
 }
 
 /// One write a profile needs.
