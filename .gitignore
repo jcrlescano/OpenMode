@@ -1,3 +1,6 @@
 target/
 spikes/target/
 *.pdb
+
+# Claude Code local settings and state
+.claude/
