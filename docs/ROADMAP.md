@@ -215,7 +215,8 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 - [x] GitHub Actions: fmt, clippy, test, cargo-deny, and a release build on tags. `ci.yml` runs on every pull request and push to `main` (required to merge); `release.yml` runs on a `v*` tag. See [RELEASING.md](RELEASING.md).
 - [ ] Coverage report (`cargo llvm-cov`), with branch coverage for the `om-protocols` parsers (deferred from M2).
-- [ ] Artifacts: ~~a portable zip~~ (done: `OpenMode-vX.Y.Z-windows-x64.zip` with a SHA-256 file on each release), then an installer (Inno Setup or MSIX). Code signing once there's a certificate.
+- [x] Artifacts: a portable zip (`OpenMode-vX.Y.Z-windows-x64.zip`) and a per-user Inno Setup installer (`OpenMode-vX.Y.Z-setup.exe`) on each release, with `SHA256SUMS.txt`. MSIX waits for code signing.
+- [ ] Code signing once there's a certificate (for example SignPath Foundation, free for open source), so SmartScreen stops warning.
 - [ ] An update check against GitHub Releases, which can be turned off.
 - [x] A size budget enforced in CI: the release exe should be under 15 MB (`OpenMode.exe` is 7.9 MB on 2026-11-29).
 

@@ -40,8 +40,7 @@ jobs:
       - name: Build
         run: cargo build --release --locked -p om-app -p om-cli
 
-      - name: Package
-        id: package
+      - name: Portable zip
         shell: pwsh
         run: |
           $name = "OpenMode-${{ github.ref_name }}-windows-x64"
@@ -50,10 +49,26 @@ jobs:
           Copy-Item target/release/OpenMode.exe, target/release/om.exe $dir
           Copy-Item LICENSE, README.md $dir
           Compress-Archive -Path "$dir/*" -DestinationPath "dist/$name.zip"
-          $hash = (Get-FileHash "dist/$name.zip" -Algorithm SHA256).Hash.ToLower()
-          "$hash  $name.zip" | Out-File -Encoding ascii "dist/$name.zip.sha256"
-          Get-ChildItem dist -File | Format-Table Name, Length
-          "zip=dist/$name.zip" >> $env:GITHUB_OUTPUT
+          Remove-Item -Recurse $dir
+
+      - name: Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $version = '${{ github.ref_name }}'.TrimStart('v')
+          $numeric = ($version -split '-')[0]
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" "/DNumericVersion=$numeric" installer\OpenMode.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Checksums
+        shell: pwsh
+        run: |
+          Push-Location dist
+          Get-ChildItem -File -Name | Where-Object { $_ -match '\.(zip|exe)$' } |
+            ForEach-Object { "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_ } |
+            Out-File -Encoding ascii SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
+          Pop-Location
 
       - name: Publish the release
         shell: pwsh
@@ -61,8 +76,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = '${{ github.ref_name }}'
-          $zip = '${{ steps.package.outputs.zip }}'
+          $files = Get-ChildItem dist -File | ForEach-Object FullName
           # A tag with a suffix (v0.3.0-beta.1) is a pre-release.
           $extra = @()
           if ($tag -match '-') { $extra += '--prerelease' }
-          gh release create $tag $zip "$zip.sha256" --title "OpenMode $tag" --generate-notes --verify-tag @extra
+          gh release create $tag @files --title "OpenMode $tag" --generate-notes --verify-tag @extra

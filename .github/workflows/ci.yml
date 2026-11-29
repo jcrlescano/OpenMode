@@ -67,3 +67,18 @@ jobs:
               exit 1
             }
           }
+      # The same installer the Release workflow builds, so a broken script is
+      # caught here, and each run leaves a setup.exe to try (Actions → run → Artifacts).
+      - name: Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $meta = cargo metadata --format-version 1 --no-deps | ConvertFrom-Json
+          $version = ($meta.packages | Where-Object name -eq 'om-app').version
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version-dev" "/DNumericVersion=$version" installer\OpenMode.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenMode-setup
+          path: dist/*.exe
+          retention-days: 14

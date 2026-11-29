@@ -18,10 +18,22 @@ Releases are built and published by GitHub Actions ([.github/workflows/release.y
    - stops if the tag doesn't match the version in `Cargo.toml`
    - runs the tests
    - builds `OpenMode.exe` and `om.exe` in release mode
-   - zips them with `LICENSE` and `README.md` as `OpenMode-v0.3.0-windows-x64.zip`, plus a `.sha256` checksum file
-   - creates the GitHub release with notes generated from the merged pull requests, and attaches both files
+   - zips them with `LICENSE` and `README.md` as `OpenMode-v0.3.0-windows-x64.zip` (portable, no install)
+   - builds the installer `OpenMode-v0.3.0-setup.exe` with Inno Setup ([installer/OpenMode.iss](../installer/OpenMode.iss))
+   - writes `SHA256SUMS.txt` with a checksum for each
+   - creates the GitHub release with notes generated from the merged pull requests, and attaches all three files
 
 A tag with a suffix, such as `v0.3.0-beta.1`, is published as a pre-release.
+
+## The installer
+
+- Installs for the current user into `%LOCALAPPDATA%\Programs\OpenMode`, with no admin prompt, and adds a Start menu shortcut.
+- Offers "Start OpenMode with Windows" (on by default) and a desktop shortcut (off), and launches the app when it finishes.
+- If OpenMode is running, it asks you to close it before replacing the files. Installing a newer version over an older one upgrades it in place.
+- Uninstalling (Settings → Apps) removes the program, shortcuts and the "Start with Windows" entry. Profiles and settings in `%APPDATA%\OpenMode` are kept.
+- It isn't code-signed yet, so Windows SmartScreen warns the first time someone runs it ("More info" → "Run anyway").
+
+Every CI run also builds the installer, with a `-dev` version, and keeps it for 14 days under the run's **Artifacts**, so a change to the script can be tried before a release. To build it on your own PC, install [Inno Setup 6](https://jrsoftware.org/isinfo.php), build the release exes, then run `iscc /DAppVersion=0.3.0 installer\OpenMode.iss`.
 
 ## If it fails
 
