@@ -3,6 +3,7 @@ name = "om-app"
 description = "OpenMode desktop app: tray icon, native flyout, engine."
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 build = "build.rs"

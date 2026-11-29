@@ -3,6 +3,7 @@ name = "om-core"
 description = "Core types for OpenMode: device model, capability traits, setting schema, errors."
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 

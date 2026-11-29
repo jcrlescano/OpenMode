@@ -1,6 +1,6 @@
 # cargo-deny configuration: `cargo install cargo-deny && cargo deny check`
-# Our own license is still undecided (docs/DECISIONS.md #6); this file only
-# vets third-party dependencies.
+# OpenMode is GPL-3.0-or-later (docs/DECISIONS.md #6); this file only vets
+# third-party dependencies, which must be GPL-3.0 compatible.
 
 [graph]
 targets = ["x86_64-pc-windows-msvc"]
@@ -11,7 +11,7 @@ yanked = "deny"
 
 [licenses]
 version = 2
-# Permissive licenses only, so either license choice for this project stays open.
+# Permissive licenses only: all are compatible with GPL-3.0-or-later.
 allow = [
     "MIT",
     "Apache-2.0",

@@ -26,11 +26,14 @@ These are short architecture decision records. Add a new entry instead of editin
 - **Context:** The reference projects are GPL-3.0 (wireless-battery, HeadsetControl), GPL-2.0 (Solaar) and AGPL-3.0 (OpenMouse).
 - **Decision:** We read them for byte layouts and IDs only, write our own code, and credit them in `docs/ARCHITECTURE.md` §8.
 
-### #6 License — *open*
-- **Options:**
-  - MIT OR Apache-2.0: the most permissive, and the Rust convention.
-  - GPL-3.0: keeps forks open, and matches the ecosystem.
-- **Needs:** your decision before the first public commit.
+### #6 License — *accepted, 2026-11-29: GPL-3.0-or-later*
+- **Context:** OpenMode is open source, and most of its value will be device support that contributors add. The options were MIT OR Apache-2.0 (the most permissive, and the Rust convention) or GPL-3.0 (keeps forks open, and matches Solaar, OpenRGB and HeadsetControl).
+- **Decision:** GPL-3.0-or-later for the whole workspace (`LICENSE`, and `license` in `Cargo.toml`). Contributions are accepted under the same license, with a DCO sign-off (`git commit -s`) and no CLA; see `CONTRIBUTING.md`.
+- **Consequences:**
+  - Anyone can fork and send pull requests. Anyone who ships a modified OpenMode must publish their source under GPL-3.0, so device support stays open.
+  - Dependencies must be GPL-3.0 compatible. The permissive set in `deny.toml` (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode) is. GPL-2.0-only code can't be added.
+  - The embedded fonts stay under the SIL OFL 1.1, which allows bundling them in a GPL program.
+  - DECISIONS #5 still holds: we write our own code from protocol facts, so the licenses of the reference projects don't carry over.
 
 ### #7 Design tokens are the theme source — *accepted*
 - **Decision:** `docs/design/system/tokens.json` (mirrored from the design-system artifact) generates the Rust `Theme` at build time.
