@@ -134,6 +134,17 @@ pub struct DeviceDto {
     pub has_battery: bool,
     pub dpi: Option<DpiDto>,
     pub settings: Vec<SettingDto>,
+    /// DPI stages in use, if a profile with a DPI button is applied.
+    #[serde(default)]
+    pub stages: Option<StagesDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StagesDto {
+    pub list: Vec<u32>,
+    pub index: usize,
+    /// Physical button (1-based) that cycles them.
+    pub button: u8,
 }
 
 fn charge_str(c: ChargeState) -> &'static str {
@@ -236,6 +247,11 @@ impl From<&DeviceState> for DeviceDto {
                     write_only: s.desc.write_only,
                 })
                 .collect(),
+            stages: d.stages.as_ref().map(|s| StagesDto {
+                list: s.list.clone(),
+                index: s.index,
+                button: s.button,
+            }),
         }
     }
 }
@@ -441,6 +457,7 @@ mod tests {
                 },
                 value: Some(Value::Int(1000)),
             }],
+            stages: None,
         }
     }
 

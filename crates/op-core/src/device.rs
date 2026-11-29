@@ -1,4 +1,4 @@
-use crate::{Battery, Connection, DeviceInfo, Dpi, Settings};
+use crate::{Battery, ButtonSpy, Connection, DeviceInfo, Dpi, Settings};
 
 /// One logical device: a set of capabilities found at runtime.
 ///
@@ -26,6 +26,11 @@ pub trait Device {
 
     /// Generic scalar knobs described by [`crate::SettingDesc`].
     fn settings(&mut self) -> Option<&mut dyn Settings> {
+        None
+    }
+
+    /// Button reports and per-button click off (DPI stages).
+    fn button_spy(&mut self) -> Option<&mut dyn ButtonSpy> {
         None
     }
 }

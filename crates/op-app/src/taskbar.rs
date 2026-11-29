@@ -332,6 +332,7 @@ mod tests {
             has_battery: true,
             dpi: None,
             settings: Vec::new(),
+            stages: None,
         }
     }
 

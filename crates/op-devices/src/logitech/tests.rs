@@ -428,3 +428,31 @@ fn dpi_readback_mismatch_is_an_error() {
     });
     assert!(matches!(err, Err(Error::Protocol(_))), "{err:?}");
 }
+
+#[test]
+fn button_spy_turns_forward_off_and_reports_presses() {
+    // Discovery, then what the engine does to start DPI stages on button 5
+    // (index 0x0E and the reports as seen on the SUPERLIGHT 2, docs/spikes/S5.md).
+    let long = superlight2_discovery(MockTransport::new(receiver(0xC54D, 2)))
+        .exchange(&req(1, 0, 0, &[0x81, 0x10]), &reply(1, 0, 0, &[0x0E, 0, 0]))
+        .exchange(&req(1, 0x0E, 0, &[]), &reply(1, 0x0E, 0, &[5]))
+        .exchange(&req(1, 0x0E, 4, &[1, 2, 3, 4, 0]), &reply(1, 0x0E, 4, &[]))
+        .exchange(&req(1, 0x0E, 0, &[]), &reply(1, 0x0E, 0, &[5]))
+        .exchange(&req(1, 0x0E, 3, &[]), &reply(1, 0x0E, 3, &[1, 2, 3, 4, 0]))
+        .exchange(&req(1, 0x0E, 1, &[]), &reply(1, 0x0E, 1, &[]));
+    let mut ep = HidppEndpoint::open(Box::new(long), None).unwrap();
+    {
+        let mut devs = ep.devices();
+        let spy = devs[0].button_spy().expect("a HID++ 2.0 mouse");
+        assert_eq!(spy.button_count().unwrap(), 5);
+        spy.set_button_mapping(&[1, 2, 3, 4, 0]).unwrap();
+        spy.set_spy(true).unwrap();
+    }
+    match &ep.on_input(&pad(&[0x11, 0x01, 0x0E, 0x00, 0x00, 0x10]))[..] {
+        [DeviceEvent::Buttons { key, mask }] => {
+            assert_eq!(key.as_str(), "046d:c54d/315236653432.1");
+            assert_eq!(*mask, 0x0010);
+        }
+        other => panic!("{other:?}"),
+    }
+}

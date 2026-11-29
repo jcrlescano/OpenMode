@@ -547,6 +547,7 @@ fn mouse_state(host: bool, rate: i32, dpi: u32) -> DeviceState {
                 value: Some(Value::Bool(host)),
             },
         ],
+        stages: None,
     }
 }
 
@@ -608,4 +609,48 @@ fn profile_entries_follow_the_mouse_onto_its_cable() {
     )
     .unwrap();
     assert!(profile_entry(&twice, &wired, "M").is_none());
+}
+
+#[test]
+fn stage_button_steps_through_stages_on_press_only() {
+    let mut s = StageRun {
+        list: vec![400, 800, 1600],
+        index: 1,
+        button: 5,
+        held: 0,
+    };
+    // Other buttons do nothing; button 5 (bit 4) goes down -> next stage.
+    assert_eq!(s.press(0x0001), None);
+    assert_eq!(s.press(0x0000), None);
+    assert_eq!(s.press(0x0010), Some(1600));
+    // Still held (or held with another button): no repeat.
+    assert_eq!(s.press(0x0011), None);
+    assert_eq!(s.press(0x0000), None);
+    // Wraps around.
+    assert_eq!(s.press(0x0010), Some(400));
+    assert_eq!(s.index, 0);
+    // A bad button number never fires.
+    let mut bad = StageRun {
+        button: 0,
+        ..s.clone()
+    };
+    assert_eq!(bad.press(0xFFFF), None);
+}
+
+#[test]
+fn stages_round_trip_in_profile_files() {
+    let p = Profile::parse(
+        "g",
+        "name = \"G\"\n[devices.\"046d:c54d/1\"]\ndpi = 800\ndpi_stages = [400, 800, 1600]\ndpi_button = 5\n",
+    )
+    .unwrap();
+    let d = &p.devices["046d:c54d/1"];
+    assert!(d.has_stages());
+    assert_eq!(d.dpi_stages, vec![400, 800, 1600]);
+    assert_eq!(d.dpi_button, Some(5));
+    let text = p.to_toml().unwrap();
+    assert!(text.contains("dpi_button = 5"), "{text}");
+    // Without a button, stages are kept but not run.
+    let q = Profile::parse("h", "name = \"H\"\n[devices.k]\ndpi_stages = [400]\n").unwrap();
+    assert!(!q.devices["k"].has_stages());
 }

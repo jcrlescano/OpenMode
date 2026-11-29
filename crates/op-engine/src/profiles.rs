@@ -61,11 +61,24 @@ pub struct DeviceProfile {
     /// Generic settings by id (`host_mode`, `report_rate`, `sidetone`, …).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub settings: BTreeMap<String, ProfileValue>,
+    /// DPI stages, cycled by `dpi_button` (host mode only; docs/spikes/S5.md).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dpi_stages: Vec<u32>,
+    /// The physical button (1-based) that cycles the stages; its normal
+    /// click is off while the profile is in use. On the PRO X SUPERLIGHT 2:
+    /// 4 = back, 5 = forward.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dpi_button: Option<u8>,
 }
 
 impl DeviceProfile {
     pub fn is_empty(&self) -> bool {
-        self.dpi.is_none() && self.settings.is_empty()
+        self.dpi.is_none() && self.settings.is_empty() && self.dpi_stages.is_empty()
+    }
+
+    /// Stages and a button to cycle them, both set.
+    pub fn has_stages(&self) -> bool {
+        !self.dpi_stages.is_empty() && self.dpi_button.is_some()
     }
 }
 
@@ -97,6 +110,12 @@ impl Profile {
                     .filter(|i| i.current.x == i.current.y)
                     .map(|i| i.current.x),
                 settings: BTreeMap::new(),
+                dpi_stages: d
+                    .stages
+                    .as_ref()
+                    .map(|s| s.list.clone())
+                    .unwrap_or_default(),
+                dpi_button: d.stages.as_ref().map(|s| s.button),
             };
             for s in &d.settings {
                 if let (Some(v), false) = (s.value, s.desc.write_only) {
@@ -123,6 +142,12 @@ impl Profile {
                 name: Some(d.name.clone()),
                 dpi: d.dpi.as_ref().filter(|i| i.x == i.y).map(|i| i.x),
                 settings: BTreeMap::new(),
+                dpi_stages: d
+                    .stages
+                    .as_ref()
+                    .map(|s| s.list.clone())
+                    .unwrap_or_default(),
+                dpi_button: d.stages.as_ref().map(|s| s.button),
             };
             for s in d.settings.iter().filter(|s| !s.write_only) {
                 if let Some(v) = s.value {
@@ -322,6 +347,7 @@ mod tests {
                 },
             }),
             settings: vec![toggle("host_mode", false), toggle("reset", true)],
+            stages: None,
         }
     }
 

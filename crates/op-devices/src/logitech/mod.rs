@@ -11,7 +11,7 @@ use op_core::{
     Settings, Support,
 };
 use op_hid::{HidInfo, Transport};
-use op_protocols::hidpp::{self, Frame, battery, feature, root};
+use op_protocols::hidpp::{self, Frame, battery, feature, root, spy};
 
 use crate::{DeviceEvent, Driver, Endpoint, Siblings};
 use client::Client;
@@ -282,6 +282,36 @@ impl Battery for HidppDevice {
     }
 }
 
+impl op_core::ButtonSpy for HidppDevice {
+    fn button_count(&mut self) -> Result<usize> {
+        let p = self.call(spy::FEATURE, spy::FN_COUNT, &[])?;
+        spy::parse_count(&p)
+    }
+
+    fn button_mapping(&mut self) -> Result<Vec<u8>> {
+        let count = self.button_count()?;
+        let p = self.call(spy::FEATURE, spy::FN_GET_MAPPING, &[])?;
+        spy::parse_mapping(&p, count)
+    }
+
+    fn set_button_mapping(&mut self, mapping: &[u8]) -> Result<()> {
+        self.call(spy::FEATURE, spy::FN_SET_MAPPING, mapping)?;
+        let back = self.button_mapping()?;
+        if back == mapping {
+            Ok(())
+        } else {
+            Err(Error::Protocol(format!(
+                "button mapping: wrote {mapping:?}, device reports {back:?}"
+            )))
+        }
+    }
+
+    fn set_spy(&mut self, on: bool) -> Result<()> {
+        let f = if on { spy::FN_START } else { spy::FN_STOP };
+        self.call(spy::FEATURE, f, &[]).map(|_| ())
+    }
+}
+
 impl Device for HidppDevice {
     fn info(&self) -> &DeviceInfo {
         &self.info
@@ -309,6 +339,11 @@ impl Device for HidppDevice {
         } else {
             None
         }
+    }
+
+    /// HID++ 2.0 mice; calls fail with `Unsupported` if 0x8110 is missing.
+    fn button_spy(&mut self) -> Option<&mut dyn op_core::ButtonSpy> {
+        (self.protocol.0 >= 2 && self.info.kind == DeviceKind::Mouse).then_some(self as _)
     }
 }
 
@@ -428,6 +463,17 @@ impl HidppEndpoint {
         let Some(dev) = self.devices.iter_mut().find(|d| d.index == m.device) else {
             return;
         };
+        // Button reports, once the spy has been started through ButtonSpy
+        // (which looks the feature up).
+        if dev.feature_index(spy::FEATURE) == Some(m.feature)
+            && let Some(mask) = spy::parse_event(report, m.feature)
+        {
+            events.push(DeviceEvent::Buttons {
+                key: dev.info.key.clone(),
+                mask,
+            });
+            return;
+        }
         if let Some((id, idx)) = dev.battery
             && idx == m.feature
             && let Ok(reading) = HidppDevice::parse_battery(id, m.params())

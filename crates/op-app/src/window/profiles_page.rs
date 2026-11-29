@@ -791,6 +791,7 @@ mod tests {
                 value: None,
                 write_only: false,
             }],
+            stages: None,
         };
         assert_eq!(
             value_text(Some(&dev), "report_rate", ProfileValue::Int(1000)),

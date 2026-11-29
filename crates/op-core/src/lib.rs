@@ -7,6 +7,7 @@
 //! - the shared [`Error`] type.
 
 mod battery;
+mod buttons;
 mod device;
 mod dpi;
 mod error;
@@ -15,6 +16,7 @@ mod info;
 mod setting;
 
 pub use battery::{Battery, ChargeState, Reading};
+pub use buttons::{ButtonSpy, mapping_without, normal_mapping};
 pub use device::Device;
 pub use dpi::{Dpi, DpiCaps, DpiRange, DpiStage, DpiState};
 pub use error::{Error, Result};

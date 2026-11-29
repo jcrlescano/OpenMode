@@ -38,6 +38,18 @@ pub struct DeviceState {
     pub dpi: Option<DpiInfo>,
     /// Generic settings with their values (empty if none).
     pub settings: Vec<SettingState>,
+    /// DPI stages in use (a profile with a DPI button is applied).
+    pub stages: Option<StagesInfo>,
+}
+
+/// DPI stages cycled by a button (docs/spikes/S5.md).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StagesInfo {
+    pub list: Vec<u32>,
+    /// The stage in use (index into `list`).
+    pub index: usize,
+    /// The physical button that cycles them (1-based).
+    pub button: u8,
 }
 
 /// Everything the engine knows, at one moment. Cheap to share (`Arc`).
