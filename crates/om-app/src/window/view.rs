@@ -13,13 +13,13 @@ use gpui::{
     AnyElement, Bounds, ClickEvent, Context, FocusHandle, FontWeight, IntoElement, KeyDownEvent,
     KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
     Point, Render, SharedString, Styled, Window, WindowAppearance, actions, canvas, div,
-    prelude::*, px, relative,
+    prelude::*, px, relative, svg,
 };
 use om_engine::ipc::{DeviceDto, DpiDto, KindDto, Reply, Request, SettingDto, ValueDto};
 use om_engine::{Config, ThemePref};
 
-use super::fonts;
 use super::{Job, Msg};
+use super::{fonts, icons};
 use crate::theme::{Rgba, Theme};
 use crate::win;
 
@@ -1126,36 +1126,64 @@ impl Root {
                 t.ink_muted
             };
             let key = d.key.clone();
+            // The kind's glyph in a 32px tile, as in the design's DeviceListItem.
+            let glyph_color = if selected { t.accent } else { t.ink_muted };
+            let glyph = div()
+                .flex_none()
+                .size(px(32.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(8.))
+                .bg(c(t.surface_1))
+                .border_1()
+                .border_color(c(if selected { t.accent } else { t.line }))
+                .child(
+                    svg()
+                        .path(icons::device_glyph(d.kind_enum()))
+                        .size(px(18.))
+                        .text_color(c(glyph_color)),
+                );
             rows.push(
                 self.nav_item(&format!("dev-{}", d.key), selected, cx, move |this| {
                     this.selected = Some(key.clone());
                     this.page = Page::Device;
                 })
                 .flex()
-                .flex_col()
-                .gap(px(2.))
-                .child(
-                    div()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(c(name_color))
-                        .truncate()
-                        .child(s(d.name.clone())),
-                )
+                .items_center()
+                .gap(px(12.))
+                .child(glyph)
                 .child(
                     div()
                         .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .text_size(px(12.))
-                        .text_color(c(t.ink_muted))
+                        .flex_col()
+                        .gap(px(4.))
+                        .flex_1()
+                        .min_w(px(0.))
                         .child(
                             div()
-                                .font_family(fonts::mono())
-                                .text_color(c(color))
-                                .child(s(pct)),
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(c(name_color))
+                                .truncate()
+                                .child(s(d.name.clone())),
                         )
-                        .child("·")
-                        .child(s(meta)),
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .text_size(px(12.))
+                                .line_height(px(16.))
+                                .text_color(c(t.ink_muted))
+                                .child(
+                                    div()
+                                        .font_family(fonts::mono())
+                                        .text_color(c(color))
+                                        .child(s(pct)),
+                                )
+                                .child("·")
+                                .child(s(meta)),
+                        ),
                 )
                 .into_any_element(),
             );
