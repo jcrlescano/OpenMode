@@ -15,7 +15,7 @@ Each milestone ends with something you can run, plus a short list of **done when
 | 6 | Control: HyperX headset settings | 1–2 weeks | ☑ (writes unconfirmed) |
 | 7 | GPUI control window, own process (**v0.2**) | 3 weeks | ☑ |
 | 8 | Profiles + app rules (**v0.3**) | 2 weeks | ◐ |
-| 9 | Buttons, lighting, onboard profiles | 4+ weeks | ☐ |
+| 9 | Buttons, lighting, onboard profiles | 4+ weeks | ◐ |
 | 10 | Packaging, CI, releases (runs alongside from M4) | ongoing | ◐ |
 
 ---
@@ -221,6 +221,16 @@ Plan: [M9-PLAN.md](M9-PLAN.md).
   - Tested on documented frames only, since neither test device has lighting. Untested on hardware.
   - No window panel or profile data yet, until there's a device to check them on.
 - [ ] Onboard profile read/edit/write over 0x8100, using read → CRC → write → verify, and only for devices with a verified capture.
+  - **Read: built.** `om onboard` reads the description, the directory and each profile (DPI stages, report rate, buttons, name), with a CRC check. `--save` records the raw sectors.
+  - **Edit/write: not built, on purpose.** No verified capture of this mouse's memory exists yet; the read-only step in [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md) M9 makes one.
+
+**Status (2026-11-29):**
+- Built and unit-tested on documented frames: buttons, lighting, and the onboard read.
+- Not run on your devices; see [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md) M9.
+- Still open:
+  - onboard writes (waits for the capture)
+  - the lighting UI (waits for a device with lighting)
+  - the Buttons panel and remap editor in the design canvas (built from existing components)
 
 ## M10: Packaging, CI and releases (starts with M4)
 

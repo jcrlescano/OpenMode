@@ -82,3 +82,11 @@ Neither of your devices has HID++ lighting, so these wait for someone with a Log
 - [ ] `OP_TRACE=1 om lighting`: the zones and effects match the vendor app. Save the trace as `tests/fixtures/logitech/<device>-lighting.txt`.
 - [ ] `om lighting DEVICE 0 static FF0000`: the zone turns red and reads back (0x8070), or "can't report it back" (0x8071).
 - [ ] `om lighting DEVICE 0 off`, then back to what it was.
+
+## M9: onboard memory (`om onboard`), read-only
+Reads only; nothing is written. This capture is what onboard writes will be checked against later.
+- [ ] Close G HUB, then `om onboard "PRO X" --save tests\fixtures\logitech\superlight2-c54d-onboard.txt`.
+  - Expect format, profile count and sector size, and every directory CRC "ok".
+  - Expect the profile "in use" to have the DPI stages and report rate that G HUB shows for its onboard memory. Earlier runs showed 2000 DPI and 1000 Hz after a power-on.
+- [ ] Compare the buttons it lists with G HUB's onboard assignment for that profile.
+- [ ] Commit the saved file. A test that replays it, and the onboard write path, come after it has been checked.

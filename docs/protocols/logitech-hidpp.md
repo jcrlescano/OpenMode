@@ -148,3 +148,33 @@ Codec: `om-protocols/src/hidpp/lighting.rs`. Driver: `om-devices/src/logitech/li
   - the 0x8070 fn 14 reply layout
 
   Check these first on a real device (`OP_TRACE=1 om lighting`).
+
+## 0x8100 onboard memory, read-only (M9)
+Codec: `om-protocols/src/hidpp/onboard.rs`. Driver: `HidppDevice::read_onboard` (`om-devices/src/logitech/onboard.rs`). CLI: `om onboard [--save FILE]`. Facts from Solaar and libratbag; **no sector has been captured from our mouse yet**.
+- fn 0 `getDescription` → `[memory model, profile format, macro format, profiles, profiles OOB, buttons, sectors, sector size (BE u16), mechanical layout]`. We decode memory model 1 with profile formats 1–5.
+- fn 4 `getCurrentProfile` → sector (BE u16). fn 5 `memoryRead(sector(2), offset(2))` → 16 bytes.
+  - Reads may not run past the end of a sector, so the last chunk is read at `size-16` and only its tail is kept.
+- Sector 0 is the directory: entries `[sector(2), enabled, 00]`, ending with `FF FF`. Read-only (ROM) profiles start at sector 0x0100.
+- Profile sector layout:
+
+  | Offset | Field |
+  |---|---|
+  | 0 | report-rate byte (period in ms on most mice) |
+  | 1, 2 | default and shift DPI index |
+  | 3–12 | five DPI values (LE u16; 0/FFFF = unused) |
+  | 13–15 | DPI LED RGB |
+  | 16 | power mode |
+  | 17 | angle snap |
+  | 18 | write counter (LE u16) |
+  | 0x20 | 16 buttons × 4 bytes |
+  | 0x60 | G-shift buttons |
+  | 0xA0 | name: 24 UTF-16LE units |
+  | 0xD0 | lighting, 4 × 11 bytes |
+
+- Button encoding (high nibble of byte 0):
+  - 0x0 macro `(sector, address)`
+  - 0x8 send: byte 1 = 1 mouse-button mask, 2 key `(modifiers, code)`, 3 consumer code
+  - 0x9 function: byte 1 = 3 next DPI, 5 cycle DPI, 7 DPI shift, 8 next profile, …
+  - `FF FF FF FF` = unused
+- CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF) over all but the last 2 bytes, stored big-endian. A profile whose CRC fails is reported, not used.
+- **Writes (fn 6 start, fn 7 data, fn 8 end) are not implemented.** They will be built as read → modify → CRC → write → read back and compare, once a capture from this mouse (`om onboard --save`) is in `tests/fixtures/logitech/` and has been checked against G HUB.

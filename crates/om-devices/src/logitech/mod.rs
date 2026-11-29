@@ -5,6 +5,7 @@ mod buttons;
 mod client;
 mod control;
 mod lighting;
+mod onboard;
 
 use std::rc::Rc;
 
@@ -19,6 +20,7 @@ use crate::{DeviceEvent, Driver, Endpoint, Siblings};
 use client::Client;
 
 pub use buttons::hid_button_name;
+pub use onboard::OnboardDump;
 
 pub const VID: u16 = 0x046D;
 

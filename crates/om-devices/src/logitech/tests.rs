@@ -703,3 +703,61 @@ fn lighting_over_8071_is_write_only() {
     l.set(0, &om_core::LightEffect::Static(om_core::Rgb(0, 0xFF, 0)))
         .unwrap();
 }
+
+/// Scripts the 16-byte reads of one 255-byte sector.
+fn script_sector(mut m: MockTransport, sector: u16, bytes: &[u8]) -> MockTransport {
+    use om_protocols::hidpp::onboard::{read_params, read_plan};
+    for (offset, _) in read_plan(255) {
+        let o = usize::from(offset);
+        m = m.exchange(
+            &req(1, 0x0D, 5, &read_params(sector, offset)),
+            &reply(1, 0x0D, 5, &bytes[o..o + 16]),
+        );
+    }
+    m
+}
+
+fn sealed(mut s: Vec<u8>) -> Vec<u8> {
+    let n = s.len() - 2;
+    let crc = om_protocols::hidpp::onboard::crc16(&s[..n]);
+    s[n..].copy_from_slice(&crc.to_be_bytes());
+    s
+}
+
+#[test]
+fn onboard_memory_is_read_and_checked() {
+    // Documented layout (docs/M9-PLAN.md), not a capture: the directory
+    // lists profile sectors 1 and 2; sector 2 has a bad CRC.
+    let mut dir = vec![0xFF; 255];
+    dir[..8].copy_from_slice(&[0x00, 0x01, 0x01, 0x00, 0x00, 0x02, 0x01, 0x00]);
+    let dir = sealed(dir);
+    let mut p1 = vec![0xFF; 255];
+    p1[..5].copy_from_slice(&[1, 0, 0, 0xD0, 0x07]); // 1000 Hz, one stage: 2000 DPI
+    p1[5..13].fill(0);
+    p1[0xA0..0xD0].fill(0);
+    let p1 = sealed(p1);
+    let mut p2 = p1.clone();
+    p2[3] = 0x20;
+    let long = superlight2_discovery(MockTransport::new(receiver(0xC54D, 2)))
+        .exchange(
+            &req(1, 0x0D, 0, &[]),
+            &reply(1, 0x0D, 0, &[1, 3, 1, 2, 0, 5, 16, 0x00, 0xFF, 0x00]),
+        )
+        .exchange(&req(1, 0x0D, 4, &[]), &reply(1, 0x0D, 4, &[0x00, 0x01]));
+    let long = script_sector(long, 0, &dir);
+    let long = script_sector(long, 1, &p1);
+    let long = script_sector(long, 2, &p2);
+    let mut ep = HidppEndpoint::open(Box::new(long), None).unwrap();
+    let dump = ep.hidpp_devices_mut()[0].read_onboard().unwrap();
+    assert_eq!(dump.description.profile_count, 2);
+    assert_eq!(dump.current, Some(1));
+    assert!(dump.directory_crc_ok);
+    assert_eq!(dump.directory.len(), 2);
+    assert_eq!(dump.sectors.len(), 3);
+    let first = dump.profiles[0].1.as_ref().unwrap();
+    assert!(first.crc_ok);
+    assert_eq!(first.dpi, vec![2000]);
+    assert_eq!(first.report_rate_hz(), Some(1000));
+    assert_eq!(first.buttons.len(), 5);
+    assert!(!dump.profiles[1].1.as_ref().unwrap().crc_ok);
+}

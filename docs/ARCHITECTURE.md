@@ -258,7 +258,7 @@ Release profile: `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip =
 |---|---|---|
 | cngksy/wireless-battery | battery bytes, receiver PIDs | GPL-3.0 |
 | OpenMouse-Project/mouse-protocol | HID++ control features, device catalogs | AGPL-3.0 |
-| Solaar | HID++ 1.0/2.0 features (most complete reference) | GPL-2.0 |
+| Solaar | HID++ 1.0/2.0 features (most complete reference); M9: 0x1B04 controls, 0x8070/0x8071 effects, 0x8100 memory layout | GPL-2.0 |
 | libratbag | HID++ 2.0 onboard profiles, DPI, LEDs | MIT |
 | HeadsetControl | HyperX and other headset commands | GPL-3.0 |
 | LennardKittner/HyperHeadset | HyperX Cloud III S Wireless command set (battery, charging, link, settings) | MIT |

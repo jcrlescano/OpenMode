@@ -13,6 +13,7 @@
 
 mod buttons;
 mod lighting;
+mod onboard;
 mod spy;
 
 use std::process::ExitCode;
@@ -77,12 +78,19 @@ fn main() -> ExitCode {
         Some("spy") => spy::run(&args[1..]),
         Some("buttons") => buttons::run(&args[1..]),
         Some("lighting") => lighting::run(&args[1..]),
+        Some("onboard") => onboard::run(&args[1..]),
         Some("desc") => match args.get(1) {
             Some(target) => desc(target),
             None => Err("desc needs a path or #row (see `om probe`)".into()),
         },
         None | Some("help" | "-h" | "--help") => {
-            print!("{USAGE}{}{}{}", buttons::USAGE, lighting::USAGE, spy::USAGE);
+            print!(
+                "{USAGE}{}{}{}{}",
+                buttons::USAGE,
+                lighting::USAGE,
+                onboard::USAGE,
+                spy::USAGE
+            );
             Ok(())
         }
         Some(other) => Err(format!(
