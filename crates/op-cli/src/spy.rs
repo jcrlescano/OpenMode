@@ -178,8 +178,27 @@ impl Mouse {
             "  mapping    {}   (physical button -> HID button it sends; 0 = click off)",
             show(&mapping)
         );
+        let normal = normal(self.count);
+        if mapping != normal {
+            let off: Vec<String> = mapping
+                .iter()
+                .enumerate()
+                .filter(|&(i, &b)| usize::from(b) != i + 1)
+                .map(|(i, _)| (i + 1).to_string())
+                .collect();
+            println!(
+                "  NOTE       button {} isn't normal, probably left by a run that didn't finish (window closed instead of Ctrl+C). The normal mapping is {}; `op spy restore` writes it.",
+                off.join(", "),
+                show(&normal)
+            );
+        }
         Ok(mapping)
     }
+}
+
+/// Each physical button sending its own click: `1 2 3 …`.
+fn normal(count: usize) -> Vec<u8> {
+    (1..=count as u8).collect()
 }
 
 fn show(m: &[u8]) -> String {
@@ -230,7 +249,13 @@ fn put_back(m: &mut Mouse, undo: &Undo) {
 
 fn session(disable: Option<usize>, keep: bool) -> Result<(), String> {
     let mut m = Mouse::open()?;
-    let orig = m.print_state()?;
+    let found = m.print_state()?;
+    // Put back the normal mapping, not what we found: an earlier run that was
+    // killed may have left a button off.
+    let orig = normal(m.count);
+    if found != orig {
+        println!("  (this run puts back {} at the end)", show(&orig));
+    }
     println!();
     let target = match disable {
         Some(n) => Some(spy::without(&orig, n).map_err(|e| e.to_string())?),
@@ -355,7 +380,7 @@ fn restore(values: Vec<u8>) -> Result<(), String> {
     let mut m = Mouse::open()?;
     let before = m.print_state()?;
     let target: Vec<u8> = if values.is_empty() {
-        (1..=m.count as u8).collect()
+        normal(m.count)
     } else {
         values
     };
