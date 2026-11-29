@@ -45,7 +45,7 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 - [x] `om-core`: `DeviceKey`, `DeviceInfo`, `Reading`, `ChargeState`, the `Device` accessor trait, the capability traits (Battery, Dpi), `SettingDesc`/`SettingKind`/`Value`, `Error`.
 - [x] `om-hid`: `Transport` trait (`write`, `read_timeout`, `info`), the hidapi implementation, enumeration that returns `HidInfo { vid, pid, usage_page, usage, in_len, out_len, path, serial }`, and `MockTransport` (a scripted request → reply list).
 - [x] `om-cli`: `om probe` (table of every HID interface) and `om sniff <path>` (hex dump of input reports, Ctrl+C to stop).
-- [x] Repo hygiene: `rustfmt.toml`, `clippy.toml`, `deny.toml` (cargo-deny for licenses), `.gitignore`, README. (The license file waits for DECISIONS #6.)
+- [x] Repo hygiene: `rustfmt.toml`, `clippy.toml`, `deny.toml` (cargo-deny for licenses), `.gitignore`, README. GPL-3.0-or-later `LICENSE` (DECISIONS #6, 2026-11-29).
 
 **Done when:**
 - `om probe` lists your receiver and the HyperX dongle with the right usage pages.

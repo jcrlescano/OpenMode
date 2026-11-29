@@ -264,4 +264,4 @@ Release profile: `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip =
 | LennardKittner/HyperHeadset | HyperX Cloud III S Wireless command set (battery, charging, link, settings) | MIT |
 | GuacamoleGH/HyperX-Battery-Tray | Cloud III S battery query and reply layout | MIT |
 
-Because we only re-implement documented byte layouts, we're free to pick our own license. MIT OR Apache-2.0 is the usual choice in Rust.
+Because we only re-implement documented byte layouts, we're free to pick our own license. OpenMode is GPL-3.0-or-later (DECISIONS #6).

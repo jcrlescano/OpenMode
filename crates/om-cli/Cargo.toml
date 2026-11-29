@@ -3,6 +3,7 @@ name = "om-cli"
 description = "`om`: developer CLI for OpenMode (probe, sniff; later read/get/set)."
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 

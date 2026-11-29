@@ -3,6 +3,7 @@ name = "om-engine"
 description = "Engine worker thread: owns every device and serialises all I/O."
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 

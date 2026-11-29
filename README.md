@@ -69,8 +69,14 @@ Set `OP_TRACE=1` to print every frame the drivers send and receive. That's usefu
 
 Start with [docs/PLAN.md](docs/PLAN.md).
 
+## Contributing
+
+Support for more mice, headsets and keyboards is welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md), then [docs/ADDING-A-DEVICE.md](docs/ADDING-A-DEVICE.md). Sign off your commits (`git commit -s`); no CLA is needed.
+
 ## License
 
-Not decided yet (see [docs/DECISIONS.md](docs/DECISIONS.md) #6). Protocol facts are re-implemented from public references; no code is copied from the GPL/AGPL projects listed in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §8.
+OpenMode is free software under the [GNU General Public License v3.0 or later](LICENSE) (`GPL-3.0-or-later`, [DECISIONS #6](docs/DECISIONS.md)). Anyone who ships a modified version must share its source under the same license.
+
+Protocol facts are re-implemented from public references; no code is copied from the projects listed in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §8.
 
 The control window embeds Space Grotesk, IBM Plex Sans and IBM Plex Mono, all under the SIL Open Font License 1.1; see [crates/om-app/assets/fonts](crates/om-app/assets/fonts/README.md).
