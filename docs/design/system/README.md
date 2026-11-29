@@ -56,6 +56,6 @@ open-peripherals is a native Windows app (Rust + GPUI) that monitors and control
 - **Inputs:** Switch (Toggle), Slider (Range) and SegmentedControl (Choice). These map one-to-one to the engine's `SettingKind`, so every generic device setting renders without new UI code.
 - **Layout:** SettingRow, the generic setting renderer.
 - **Device controls:** DpiStages.
-- **Navigation:** DeviceListItem.
+- **Navigation:** DeviceListItem, ProfileSwitcher (the profile in use, in the sidebar).
 
 All component classes are prefixed `op-` in `components/bundle.css`. In the Rust app the same tokens are exposed as a `Theme` struct (`theme.surface_1`, `theme.accent`, …) that is generated from `tokens.json`.

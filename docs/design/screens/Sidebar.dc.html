@@ -32,6 +32,22 @@ a{color:inherit;text-decoration:none}a:hover{color:inherit}
       <span class="op-device__meta"><span class="op-mono" style="color: {{d.pctColor}};">{{d.pct}}</span>{{d.meta}}</span>
     </a>
   </sc-for>
+  <div class="op-label" style="padding: 16px 12px 8px;">PROFILE</div>
+  <button class="op-switcher" aria-haspopup="listbox" aria-expanded="{{profileOpen}}" aria-label="Profile in use: {{profileName}}">
+    <span class="op-switcher__name">{{profileName}}</span>
+    <sc-if value="{{profileByRule}}" hint-placeholder-val="{{ true }}"><span class="op-pill op-pill--connected" style="font-size: 11px; line-height: 16px;">App rule</span></sc-if>
+    <svg class="op-switcher__chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="{{chevron}}"></path></svg>
+  </button>
+  <sc-if value="{{profileOpen}}" hint-placeholder-val="{{ true }}">
+    <div class="op-switcher__menu" role="listbox" aria-label="Profiles">
+      <sc-for list="{{profiles}}" as="p" hint-placeholder-count="3">
+        <div class="op-switcher__item" role="option" aria-selected="{{p.on}}">
+          <span class="op-switcher__check">{{p.check}}</span><span>{{p.name}}</span>
+        </div>
+      </sc-for>
+      <a href="{{profilesHref}}" class="op-switcher__item op-switcher__manage">Manage profiles…</a>
+    </div>
+  </sc-if>
   <div style="flex-grow: 1;"></div>
   <div class="op-label" style="padding: 8px 12px;">APP</div>
   <a href="{{profilesHref}}" class="{{profilesCls}}" style="display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: var(--radius-md);">
@@ -44,7 +60,7 @@ a{color:inherit;text-decoration:none}a:hover{color:inherit}
   </a>
 </nav>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"selected":{"editor":"enum","options":["mouse","headset","profiles","settings","none"],"default":"mouse"},"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":264,"height":680}}'>
+<script type="text/x-dc" data-dc-script data-props='{"selected":{"editor":"enum","options":["mouse","headset","profiles","settings","none"],"default":"mouse"},"profileOpen":{"editor":"boolean","default":false},"activeProfile":{"editor":"enum","options":["none","default","valorant-rule","work"],"default":"valorant-rule"},"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":264,"height":680}}'>
 class Component extends DCLogic {
   renderVals() {
     const sel = this.props.selected ?? 'mouse';
@@ -55,7 +71,22 @@ class Component extends DCLogic {
       { id: 'headset', isMouse: false, isHeadset: true, name: 'HyperX Cloud Alpha Wireless', pct: '58%', pctColor: 'var(--accent)', meta: ' · Charging', href: 'Headset' + sfx + '.dc.html' }
     ].map((d) => ({ ...d, cls: 'op-device' + (d.id === sel ? ' is-selected' : '') }));
     const nav = (id) => 'op-navrow' + (id === sel ? ' is-selected' : '');
+    // Profile switcher: the profile in use (an app rule may have picked it).
+    const active = this.props.activeProfile ?? 'valorant-rule';
+    const activeId = active.replace('-rule', '');
+    const open = this.props.profileOpen ?? false;
+    const names = { none: 'None', default: 'Default', valorant: 'Valorant', work: 'Work' };
+    const profiles = ['none', 'default', 'valorant', 'work'].map((id) => ({
+      name: names[id],
+      on: id === activeId ? 'true' : 'false',
+      check: id === activeId ? '✓' : ''
+    }));
     return {
+      profileName: names[activeId],
+      profileByRule: active.endsWith('-rule'),
+      profileOpen: open,
+      chevron: open ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6',
+      profiles,
       theme,
       devices,
       profilesHref: 'Profiles' + sfx + '.dc.html',

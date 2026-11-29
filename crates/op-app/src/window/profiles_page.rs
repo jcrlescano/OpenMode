@@ -43,11 +43,15 @@ pub(super) struct State {
     note: Option<String>,
     /// The stage being edited: (device key in the profile, index).
     stage_sel: Option<(String, usize)>,
+    /// The sidebar switcher's list is open.
+    menu_open: bool,
 }
 
 const EDIT_KEY: &str = "edit-field";
 /// Font size of the profile name (title and field).
 const NAME_SIZE: f32 = 15.;
+/// For ▼ ▲ ✓, which the text fonts may lack.
+const SYMBOLS: &str = "Segoe UI Symbol";
 
 fn dir() -> Option<PathBuf> {
     profiles::default_dir()
@@ -693,6 +697,143 @@ impl Root {
             panel = panel.child(self.rows(rows));
         }
         panel.into_any_element()
+    }
+
+    /// The sidebar's ProfileSwitcher: the profile in use, and a list that
+    /// unfolds in place to pick another (docs/design/system/components/
+    /// ProfileSwitcher).
+    pub(super) fn profile_switcher(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = self.t;
+        let active = self.prof.active.as_ref();
+        let open = self.prof.menu_open;
+        let name = active.map_or_else(|| "None".to_owned(), |a| a.name.clone());
+        let row = div()
+            .id("prof-switch")
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(12.))
+            .py(px(8.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(c(t.line))
+            .bg(c(t.surface_1))
+            .cursor_pointer()
+            .hover(|st| st.bg(c(t.surface_3)))
+            .on_click(cx.listener(|this, _: &gpui::ClickEvent, _, cx| {
+                this.prof.menu_open = !this.prof.menu_open;
+                if this.prof.menu_open {
+                    this.reload_profiles();
+                }
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .truncate()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(c(if active.is_some() { t.ink } else { t.ink_muted }))
+                    .child(s(name)),
+            )
+            .when(active.is_some_and(|a| a.by_rule), |r| {
+                r.child(self.pill("App rule", t.accent, t.accent_soft))
+            })
+            .child(
+                div()
+                    .font_family(SYMBOLS)
+                    .text_size(px(11.))
+                    .text_color(c(t.ink_muted))
+                    .child(if open { "▲" } else { "▼" }),
+            );
+        let mut col =
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(self.focusable("prof-switch", row, cx));
+        if !open {
+            return col.into_any_element();
+        }
+
+        let active_id = active.map(|a| a.id.clone());
+        let mut menu = div()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .p(px(4.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(c(t.line))
+            .bg(c(t.surface_1));
+        let mut items: Vec<(Option<String>, String)> = vec![(None, "None".to_owned())];
+        items.extend(
+            self.prof
+                .list
+                .iter()
+                .map(|p| (Some(p.id.clone()), p.name.clone())),
+        );
+        for (i, (id, label)) in items.into_iter().enumerate() {
+            let on = id == active_id;
+            let key = format!("prof-pick-{i}");
+            let item = div()
+                .id(s(key.clone()))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .px(px(8.))
+                .py(px(6.))
+                .rounded(px(6.))
+                .cursor_pointer()
+                .hover(|st| st.bg(c(t.surface_3)))
+                .text_color(c(if on { t.accent } else { t.ink }))
+                .when(on, |d| d.font_weight(FontWeight::MEDIUM))
+                .child(
+                    div()
+                        .w(px(14.))
+                        .flex_none()
+                        .font_family(SYMBOLS)
+                        .text_color(c(t.accent))
+                        .child(if on { "✓" } else { "" }),
+                )
+                .child(div().min_w(px(0.)).truncate().child(s(label)))
+                .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
+                    this.prof.menu_open = false;
+                    this.send("profile".into(), Request::ApplyProfile { id: id.clone() });
+                    cx.notify();
+                }));
+            menu = menu.child(self.focusable(&key, item, cx));
+        }
+        let manage = div()
+            .id("prof-manage")
+            .px(px(8.))
+            .pl(px(30.))
+            .py(px(6.))
+            .mt(px(2.))
+            .border_t_1()
+            .border_color(c(t.line))
+            .text_color(c(t.ink_muted))
+            .cursor_pointer()
+            .hover(|st| st.bg(c(t.surface_3)))
+            .child("Manage profiles…")
+            .on_click(cx.listener(|this, _: &gpui::ClickEvent, _, cx| {
+                this.prof.menu_open = false;
+                this.open_profiles();
+                cx.notify();
+            }));
+        menu = menu.child(self.focusable("prof-manage", manage, cx));
+        col = col.child(menu);
+        col.into_any_element()
+    }
+
+    /// Esc closes the switcher's list. True if it was open.
+    pub(super) fn close_profile_menu(&mut self) -> bool {
+        std::mem::take(&mut self.prof.menu_open)
+    }
+
+    /// Loads the profile list (the sidebar switcher needs it from the start).
+    pub(super) fn load_profiles(&mut self) {
+        self.reload_profiles();
     }
 
     /// Changes one device's entry in the selected profile, saves it, and

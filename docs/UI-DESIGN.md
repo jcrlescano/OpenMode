@@ -47,6 +47,7 @@ Main window
 ├─ Sidebar: DEVICES (one row per device; asleep ones stay, muted)
 │   ├─ Device page (mouse)    → Battery · DPI · Performance · Buttons · [Lighting]
 │   └─ Device page (headset)  → Battery · Audio · Power · [Info]
+├─ Sidebar: PROFILE (ProfileSwitcher: the profile in use; opens a list in place: None, each profile, Manage profiles…)
 └─ Sidebar: APP
     ├─ Profiles               → profile list · profile detail · app rules
     └─ Settings               → General · Battery · Advanced · About

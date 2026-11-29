@@ -256,6 +256,7 @@ impl Root {
             prof: profiles_page::State::default(),
         };
         root.retheme(cx);
+        root.load_profiles();
         if preview("OP_WINDOW_PREVIEW").as_deref() == Some("profiles") {
             root.open_profiles();
         }
@@ -1186,6 +1187,9 @@ impl Root {
             .border_color(c(t.line))
             .child(self.section_label("DEVICES"))
             .children(rows)
+            .child(div().h(px(8.)))
+            .child(self.section_label("PROFILE"))
+            .child(self.profile_switcher(cx))
             .child(div().flex_1())
             .child(self.section_label("APP"))
             .child(profiles)
@@ -1869,7 +1873,10 @@ impl Render for Root {
             }))
             .on_action(cx.listener(|this, _: &Cancel, _, cx| {
                 // Esc: drop a drag without writing, or close the confirmation.
-                if this.drag.take().is_none() && !this.cancel_profile_edit() {
+                if this.drag.take().is_none()
+                    && !this.close_profile_menu()
+                    && !this.cancel_profile_edit()
+                {
                     this.pending = None;
                 }
                 cx.notify();
