@@ -165,6 +165,22 @@ impl Profile {
         }
     }
 
+    /// "Save current settings": takes each device's values from `now`, but
+    /// keeps the DPI stages and their button where `now` has none (stages
+    /// only show in the current state while they run). Devices that are away
+    /// keep what the profile had for them.
+    pub fn merge_current(&mut self, now: Profile) {
+        for (key, mut new) in now.devices {
+            if let Some(old) = self.devices.get(&key)
+                && new.dpi_stages.is_empty()
+            {
+                new.dpi_stages.clone_from(&old.dpi_stages);
+                new.dpi_button = old.dpi_button;
+            }
+            self.devices.insert(key, new);
+        }
+    }
+
     /// Parses a profile file's text; `id` comes from the file name.
     pub fn parse(id: &str, text: &str) -> Result<Self> {
         let mut p: Profile =
@@ -385,6 +401,38 @@ mod tests {
             Profile::from_devices("V", &dtos),
             Profile::from_snapshot("V", &snap)
         );
+    }
+
+    #[test]
+    fn saving_current_settings_keeps_the_stages() {
+        let mut p = Profile::parse(
+            "g",
+            "name = \"G\"
+[devices.m]
+dpi = 800
+dpi_stages = [400, 800, 1600]
+dpi_button = 5
+[devices.away]
+dpi = 400
+",
+        )
+        .unwrap();
+        let now = Profile::parse(
+            "now",
+            "name = \"now\"
+[devices.m]
+dpi = 1600
+settings = { host_mode = true }
+",
+        )
+        .unwrap();
+        p.merge_current(now);
+        let m = &p.devices["m"];
+        assert_eq!(m.dpi, Some(1600));
+        assert_eq!(m.dpi_stages, vec![400, 800, 1600]);
+        assert_eq!(m.dpi_button, Some(5));
+        assert_eq!(m.settings["host_mode"], ProfileValue::Bool(true));
+        assert_eq!(p.devices["away"].dpi, Some(400));
     }
 
     #[test]

@@ -214,8 +214,7 @@ impl Root {
         if now.devices.is_empty() {
             return self.fail("No device is connected, so there is nothing to save.");
         }
-        // Devices that are away keep what the profile had for them.
-        p.devices.extend(now.devices);
+        p.merge_current(now);
         match profiles::save(&d, &p) {
             Ok(()) => {
                 self.reload_profiles();
