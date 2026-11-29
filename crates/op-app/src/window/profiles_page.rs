@@ -11,13 +11,14 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, Context, FontWeight, KeyDownEvent, ParentElement, PathPromptOptions, Styled, div,
-    prelude::*, px,
+    AnyElement, ClipboardItem, Context, Font, FontWeight, Hsla, KeyDownEvent, MouseButton,
+    MouseDownEvent, ParentElement, PathPromptOptions, Styled, TextRun, canvas, div, prelude::*, px,
 };
 use op_engine::AppRule;
 use op_engine::ipc::{DeviceDto, KindDto, ProfileDto, Request};
 use op_engine::profiles::{self, DeviceProfile, Profile, ProfileValue};
 
+use super::line_edit::LineEdit;
 use super::{Page, Root, SliderSpec, button_name, c, fonts, s};
 use crate::rules;
 
@@ -32,7 +33,7 @@ pub(super) struct State {
     problems: Vec<String>,
     selected: Option<String>,
     /// The new name being typed for the selected profile.
-    rename: Option<String>,
+    rename: Option<LineEdit>,
     /// Give the name field keyboard focus at the next render.
     pub focus_edit: bool,
     confirm_delete: bool,
@@ -45,6 +46,8 @@ pub(super) struct State {
 }
 
 const EDIT_KEY: &str = "edit-field";
+/// Font size of the profile name (title and field).
+const NAME_SIZE: f32 = 15.;
 
 fn dir() -> Option<PathBuf> {
     profiles::default_dir()
@@ -127,7 +130,7 @@ impl Root {
         let Some(p) = self.selected_profile() else {
             return;
         };
-        self.prof.rename = Some(p.name.clone());
+        self.prof.rename = Some(LineEdit::new(&p.name, 40));
         self.handles
             .borrow_mut()
             .entry(EDIT_KEY.to_owned())
@@ -135,11 +138,16 @@ impl Root {
         self.prof.focus_edit = true;
     }
 
-    fn commit_rename(&mut self) {
-        let Some(name) = self.prof.rename.take() else {
+    /// A profile name is being typed.
+    pub(super) fn prof_renaming(&self) -> bool {
+        self.prof.rename.is_some()
+    }
+
+    pub(super) fn commit_rename(&mut self) {
+        let Some(edit) = self.prof.rename.take() else {
             return;
         };
-        let name = name.trim().to_owned();
+        let name = edit.text.trim().to_owned();
         let (Some(d), Some(mut p)) = (dir(), self.selected_profile().cloned()) else {
             return;
         };
@@ -439,7 +447,7 @@ impl Root {
         };
         let in_use = self.prof.base.as_ref() == Some(&p.id);
         let title: AnyElement = match &self.prof.rename {
-            Some(text) => self.name_field(text, cx),
+            Some(edit) => self.name_field(edit, cx),
             None => div()
                 .font_family(fonts::display())
                 .text_size(px(15.))
@@ -867,8 +875,46 @@ impl Root {
     }
 
     /// A one-line name field: type, Backspace, Enter to save, Esc to cancel.
-    fn name_field(&self, text: &str, cx: &mut Context<Self>) -> AnyElement {
+    fn name_field(&self, edit: &LineEdit, cx: &mut Context<Self>) -> AnyElement {
         let t = self.t;
+        let text_color = c(t.ink);
+        // Text before the cursor, the caret, text after; all selected shows
+        // the text on the selection colour.
+        let caret = div().w(px(1.5)).h(px(18.)).bg(c(t.accent)).flex_none();
+        let tracks = Rc::clone(&self.tracks);
+        let mut line = div()
+            .relative()
+            .flex()
+            .items_center()
+            .flex_1()
+            .min_w(px(0.))
+            .h(px(22.))
+            .child(
+                canvas(
+                    move |bounds, _, _| {
+                        tracks.borrow_mut().insert(EDIT_KEY.to_owned(), bounds);
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            );
+        if edit.all {
+            line = line
+                .child(
+                    div()
+                        .bg(c(t.accent_soft))
+                        .rounded(px(2.))
+                        .child(s(edit.text.clone())),
+                )
+                .child(caret);
+        } else {
+            let (before, after) = edit.text.split_at(edit.cursor);
+            line = line
+                .child(div().flex_none().child(s(before.to_owned())))
+                .child(caret)
+                .child(div().flex_none().child(s(after.to_owned())));
+        }
         let field = div()
             .id(EDIT_KEY)
             .flex()
@@ -880,30 +926,82 @@ impl Root {
             .bg(c(t.surface_0))
             .border_1()
             .border_color(c(t.accent))
+            .cursor_text()
             .font_family(fonts::display())
-            .text_size(px(15.))
+            .text_size(px(NAME_SIZE))
             .font_weight(FontWeight::SEMIBOLD)
-            .child(s(text.to_owned()))
-            .child(div().w(px(1.5)).h(px(18.)).ml(px(1.)).bg(c(t.accent)));
+            .text_color(text_color)
+            .child(line);
         self.focusable(EDIT_KEY, field, cx)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                    // Keep the click here (outside clicks save the name).
+                    cx.stop_propagation();
+                    let Some(edit) = this.prof.rename.as_mut() else {
+                        return;
+                    };
+                    if ev.click_count >= 2 {
+                        edit.select_all();
+                    } else if let Some(b) = this.tracks.borrow().get(EDIT_KEY) {
+                        let x = ev.position.x - b.origin.x;
+                        let run = TextRun {
+                            len: edit.text.len(),
+                            font: Font {
+                                weight: FontWeight::SEMIBOLD,
+                                ..gpui::font(fonts::display())
+                            },
+                            color: Hsla::default(),
+                            background_color: None,
+                            underline: None,
+                            strikethrough: None,
+                        };
+                        let shaped = window.text_system().shape_line(
+                            s(edit.text.clone()),
+                            px(NAME_SIZE),
+                            &[run],
+                            None,
+                        );
+                        edit.place(shaped.closest_index_for_x(x));
+                    }
+                    cx.notify();
+                }),
+            )
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
                 let k = &ev.keystroke;
-                let Some(text) = this.prof.rename.as_mut() else {
+                let ctrl = k.modifiers.control || k.modifiers.platform;
+                if k.key == "enter" {
+                    this.commit_rename();
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
+                let Some(edit) = this.prof.rename.as_mut() else {
                     return;
                 };
                 match k.key.as_str() {
-                    "enter" => this.commit_rename(),
-                    "backspace" => {
-                        text.pop();
+                    "backspace" => edit.backspace(),
+                    "delete" => edit.delete(),
+                    "left" => edit.left(),
+                    "right" => edit.right(),
+                    "home" => edit.home(),
+                    "end" => edit.end(),
+                    // GPUI turns Space into a keyboard "click" and gives no
+                    // character for it, so type it here.
+                    "space" if !ctrl => edit.insert(" "),
+                    "a" if ctrl => edit.select_all(),
+                    "c" if ctrl => {
+                        cx.write_to_clipboard(ClipboardItem::new_string(edit.text.clone()))
                     }
-                    _ if !k.modifiers.control && !k.modifiers.alt && !k.modifiers.platform => {
-                        if let Some(ch) = &k.key_char
-                            && ch.chars().all(|c| !c.is_control())
-                            && text.chars().count() < 40
-                        {
-                            text.push_str(ch);
+                    "v" if ctrl => {
+                        if let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                            edit.insert(&text);
                         }
                     }
+                    _ if !ctrl && !k.modifiers.alt => match &k.key_char {
+                        Some(ch) => edit.insert(ch),
+                        None => return,
+                    },
                     _ => return,
                 }
                 cx.stop_propagation();

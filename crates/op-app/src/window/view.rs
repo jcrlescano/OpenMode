@@ -23,6 +23,8 @@ use super::{Job, Msg};
 use crate::theme::{Rgba, Theme};
 use crate::win;
 
+#[path = "line_edit.rs"]
+mod line_edit;
 #[path = "profiles_page.rs"]
 mod profiles_page;
 
@@ -561,7 +563,9 @@ impl Root {
         let t = self.t;
         let mut seg = div()
             .flex()
-            .flex_wrap()
+            // Only long choices wrap: with flex-wrap the layout can size a short
+            // control to its narrowest option and stack it (None / Back / Forward).
+            .when(options.len() > 4, |d| d.flex_wrap())
             .p(px(2.))
             .gap(px(2.))
             .rounded(px(8.))
@@ -1875,6 +1879,11 @@ impl Render for Root {
                 cx.listener(|this, _: &MouseDownEvent, _, cx| {
                     if this.kb {
                         this.kb = false;
+                        cx.notify();
+                    }
+                    // A click outside the name field saves the name being typed.
+                    if this.prof_renaming() {
+                        this.commit_rename();
                         cx.notify();
                     }
                 }),
