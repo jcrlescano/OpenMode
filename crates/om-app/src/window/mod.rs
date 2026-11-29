@@ -9,6 +9,7 @@
 //! - Both feed the GPUI view through one channel; the UI never blocks on I/O.
 
 mod fonts;
+mod icons;
 mod view;
 
 use std::sync::mpsc;
@@ -127,28 +128,30 @@ pub fn run() {
     spawn_reader(tx.clone());
     let jobs = spawn_commander(tx);
 
-    Application::new().run(move |cx: &mut App| {
-        cx.bind_keys([
-            KeyBinding::new("tab", view::FocusNext, None),
-            KeyBinding::new("shift-tab", view::FocusPrev, None),
-            KeyBinding::new("escape", view::Cancel, None),
-        ]);
-        fonts::register(cx);
-        let bounds = Bounds::centered(None, size(px(960.), px(640.)), cx);
-        let opened = cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(720.), px(480.))),
-                titlebar: Some(TitlebarOptions {
-                    title: Some(TITLE.into()),
+    Application::new()
+        .with_assets(icons::Assets)
+        .run(move |cx: &mut App| {
+            cx.bind_keys([
+                KeyBinding::new("tab", view::FocusNext, None),
+                KeyBinding::new("shift-tab", view::FocusPrev, None),
+                KeyBinding::new("escape", view::Cancel, None),
+            ]);
+            fonts::register(cx);
+            let bounds = Bounds::centered(None, size(px(960.), px(640.)), cx);
+            let opened = cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    window_min_size: Some(size(px(720.), px(480.))),
+                    titlebar: Some(TitlebarOptions {
+                        title: Some(TITLE.into()),
+                        ..Default::default()
+                    }),
                     ..Default::default()
-                }),
-                ..Default::default()
-            },
-            |window, cx| cx.new(|cx| view::Root::new(rx, jobs, window, cx)),
-        );
-        if opened.is_ok() {
-            cx.activate(true);
-        }
-    });
+                },
+                |window, cx| cx.new(|cx| view::Root::new(rx, jobs, window, cx)),
+            );
+            if opened.is_ok() {
+                cx.activate(true);
+            }
+        });
 }
