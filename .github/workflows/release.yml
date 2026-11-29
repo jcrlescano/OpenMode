@@ -1,0 +1,68 @@
+name: Release
+
+# Push a version tag to publish a release:
+#   git tag v0.3.0 && git push origin v0.3.0
+# The tag must match `version` in Cargo.toml ([workspace.package]).
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Check the tag matches the version
+        shell: pwsh
+        run: |
+          $tag = '${{ github.ref_name }}'
+          $meta = cargo metadata --format-version 1 --no-deps | ConvertFrom-Json
+          $version = ($meta.packages | Where-Object name -eq 'om-app').version
+          "Tag: $tag, Cargo.toml: $version"
+          if ($tag -ne "v$version") {
+            Write-Error "Tag $tag doesn't match version $version in Cargo.toml. Bump the version first."
+            exit 1
+          }
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Build
+        run: cargo build --release --locked -p om-app -p om-cli
+
+      - name: Package
+        id: package
+        shell: pwsh
+        run: |
+          $name = "OpenMode-${{ github.ref_name }}-windows-x64"
+          $dir = "dist/$name"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item target/release/OpenMode.exe, target/release/om.exe $dir
+          Copy-Item LICENSE, README.md $dir
+          Compress-Archive -Path "$dir/*" -DestinationPath "dist/$name.zip"
+          $hash = (Get-FileHash "dist/$name.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name.zip" | Out-File -Encoding ascii "dist/$name.zip.sha256"
+          Get-ChildItem dist -File | Format-Table Name, Length
+          "zip=dist/$name.zip" >> $env:GITHUB_OUTPUT
+
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ github.ref_name }}'
+          $zip = '${{ steps.package.outputs.zip }}'
+          # A tag with a suffix (v0.3.0-beta.1) is a pre-release.
+          $extra = @()
+          if ($tag -match '-') { $extra += '--prerelease' }
+          gh release create $tag $zip "$zip.sha256" --title "OpenMode $tag" --generate-notes --verify-tag @extra
