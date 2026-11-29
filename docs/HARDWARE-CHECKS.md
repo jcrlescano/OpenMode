@@ -39,6 +39,6 @@ No profile has been applied to a real device yet. Profiles write only values tha
 
 ## M8: DPI button (S5, `op spy`)
 **Close G HUB first** (tray icon → Quit, and check `lghub_agent.exe` is gone in Task Manager): it drives the same feature. Each command shows the mouse's state first, asks before every change, and puts everything back on Ctrl+C.
-- [ ] Spy: `op spy listen`. Press each button once; note which number each one is (expect 1 left, 2 right, 3 wheel, 4 back, 5 forward). Clicks keep working. Ctrl+C.
-- [ ] Click off: `op spy disable 5` (or the forward button's number). In a browser, forward should do nothing while `op spy` still prints the press. Ctrl+C: forward works again.
-- [ ] Power-off brings it back: `op spy disable 5 --keep`, check forward is dead, switch the mouse off and on, run `op spy`. Expect mapping `1 2 3 4 5` and forward working. If not: `op spy restore`.
+- [x] Spy: `op spy listen`. Done 2026-11-29: 1 left, 2 right, 3 wheel, 4 back, 5 forward. Press each button once; note which number each one is (expect 1 left, 2 right, 3 wheel, 4 back, 5 forward). Clicks keep working. Ctrl+C.
+- [x] Click off: `op spy disable 5` (done 2026-11-29, works) (or the forward button's number). In a browser, forward should do nothing while `op spy` still prints the press. Ctrl+C: forward works again.
+- [x] Power-off brings it back (done 2026-11-29: yes on battery; NOT while on the charging cable, which keeps it powered): `op spy disable 5 --keep`, check forward is dead, switch the mouse off and on, run `op spy`. Expect mapping `1 2 3 4 5` and forward working. If not: `op spy restore`.
