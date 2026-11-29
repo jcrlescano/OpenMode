@@ -49,4 +49,4 @@ G HUB closed. Uses the app (tray + window), not `op`.
 - [ ] Press forward: DPI steps to the next stage (the tile and the big number follow); the browser no longer goes forward.
 - [ ] Stop using (or pick a profile without stages): forward goes forward again (`op spy` shows mapping `1 2 3 4 5`).
 - [ ] Exit the tray app with stages running: forward works again afterwards.
-- [ ] Crash repair: start stages, end `open-peripherals.exe` in Task Manager (forward stays dead), Stop using in nothing… then start the app with no profile picked: forward works again.
+- [ ] Crash repair: with stages running, end `open-peripherals.exe` in Task Manager (forward stays dead). Start the app again: forward works again once the mouse is read (stages start again if the profile is still picked; otherwise the button is repaired).
