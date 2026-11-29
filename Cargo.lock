@@ -3602,7 +3602,7 @@ dependencies = [
 
 [[package]]
 name = "om-app"
-version = "0.0.1"
+version = "0.0.0-dev"
 dependencies = [
  "crossbeam-channel",
  "embed-resource",
@@ -3619,7 +3619,7 @@ dependencies = [
 
 [[package]]
 name = "om-cli"
-version = "0.0.1"
+version = "0.0.0-dev"
 dependencies = [
  "ctrlc",
  "om-core",
@@ -3631,11 +3631,11 @@ dependencies = [
 
 [[package]]
 name = "om-core"
-version = "0.0.1"
+version = "0.0.0-dev"
 
 [[package]]
 name = "om-devices"
-version = "0.0.1"
+version = "0.0.0-dev"
 dependencies = [
  "om-core",
  "om-hid",
@@ -3644,7 +3644,7 @@ dependencies = [
 
 [[package]]
 name = "om-engine"
-version = "0.0.1"
+version = "0.0.0-dev"
 dependencies = [
  "crossbeam-channel",
  "om-core",
@@ -3658,7 +3658,7 @@ dependencies = [
 
 [[package]]
 name = "om-hid"
-version = "0.0.1"
+version = "0.0.0-dev"
 dependencies = [
  "hidapi",
  "om-core",
@@ -3667,7 +3667,7 @@ dependencies = [
 
 [[package]]
 name = "om-protocols"
-version = "0.0.1"
+version = "0.0.0-dev"
 dependencies = [
  "om-core",
 ]

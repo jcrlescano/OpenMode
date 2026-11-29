@@ -4,7 +4,7 @@ members = ["crates/*"]
 exclude = ["spikes"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.0.0-dev"  # set from the release tag; see docs/RELEASING.md
 edition = "2024"
 rust-version = "1.85"
 publish = false

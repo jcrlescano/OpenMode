@@ -1,11 +1,10 @@
 # Releasing
 
-Releases are built and published by GitHub Actions ([.github/workflows/release.yml](../.github/workflows/release.yml)) when a version tag is pushed. Nobody uploads binaries by hand.
+Releases are built and published by GitHub Actions ([.github/workflows/release.yml](../.github/workflows/release.yml)) when a version tag is pushed. Nobody uploads binaries by hand, and nobody bumps a version in a pull request: **the tag is the version**. `Cargo.toml` keeps the placeholder `0.0.0-dev`, which is what local and CI builds report.
 
 ## Steps
 
-1. **Bump the version** in `Cargo.toml` (`[workspace.package] version`) on a branch, for example `0.3.0`. Run `cargo check` so `Cargo.lock` picks it up, and merge the pull request.
-2. **Tag `main`** with the same version, prefixed with `v`:
+1. **Tag the commit on `main`** you want to release, with the version prefixed by `v`:
 
    ```powershell
    git checkout main
@@ -14,8 +13,8 @@ Releases are built and published by GitHub Actions ([.github/workflows/release.y
    git push origin v0.3.0
    ```
 
-3. **Wait for the Release workflow** (Actions tab, about 10 minutes). It:
-   - stops if the tag doesn't match the version in `Cargo.toml`
+2. **Wait for the Release workflow** (Actions tab, about 10 minutes). It:
+   - sets the version in the build from the tag (not committed), so the app's About page, `om`, and the installer show `0.3.0`
    - runs the tests
    - builds `OpenMode.exe` and `om.exe` in release mode
    - zips them with `LICENSE` and `README.md` as `OpenMode-v0.3.0-windows-x64.zip` (portable, no install)
