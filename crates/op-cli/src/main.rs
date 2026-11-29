@@ -8,6 +8,9 @@
 //! - `op set <device> <setting> <value>` changes DPI or a setting, then reads it back.
 //! - `op ipc [refresh]` talks to the running app through its pipes (test client).
 //! - `op watch` runs the engine and prints every change until Ctrl+C.
+//! - `op spy …` checks HID++ 0x8110 MouseButtonSpy (docs/spikes/S5.md).
+
+mod spy;
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -41,8 +44,6 @@ USAGE:
                               control-window IPC.
     op watch                  Run the engine (hotplug, pushes, polling) and print
                               every change until Ctrl+C.
-    op desc <path | #N>       Show the report ids, directions and lengths the
-                              interface declares (from its report descriptor).
     op help                   Show this text.
 ";
 
@@ -70,15 +71,19 @@ fn main() -> ExitCode {
         Some("watch") => watch(),
         Some("ipc") => ipc(args.get(1).map(String::as_str)),
         Some("features") => features(),
+        Some("spy") => spy::run(&args[1..]),
         Some("desc") => match args.get(1) {
             Some(target) => desc(target),
             None => Err("desc needs a path or #row (see `op probe`)".into()),
         },
         None | Some("help" | "-h" | "--help") => {
-            print!("{USAGE}");
+            print!("{USAGE}{}", spy::USAGE);
             Ok(())
         }
-        Some(other) => Err(format!("unknown command `{other}`\n\n{USAGE}")),
+        Some(other) => Err(format!(
+            "unknown command `{other}`\n\n{USAGE}{}",
+            spy::USAGE
+        )),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

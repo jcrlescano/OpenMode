@@ -143,6 +143,14 @@ impl HidppDevice {
         Ok(out)
     }
 
+    /// Calls function `function` of feature `id` and returns the reply's 16
+    /// parameter bytes. For developer tools (`op spy`); drivers use the typed
+    /// codecs. `Error::Unsupported` if the device lacks the feature.
+    pub fn call(&mut self, id: u16, function: u8, params: &[u8]) -> Result<[u8; 16]> {
+        let index = self.lookup(id)?.ok_or(Error::Unsupported)?;
+        self.client.request(self.index, index, function, params)
+    }
+
     /// Index of a feature, if the device has it.
     pub fn feature_index(&self, id: u16) -> Option<u8> {
         self.features

@@ -3666,6 +3666,7 @@ dependencies = [
  "op-devices",
  "op-engine",
  "op-hid",
+ "op-protocols",
 ]
 
 [[package]]

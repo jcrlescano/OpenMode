@@ -36,3 +36,9 @@ No profile has been applied to a real device yet. Profiles write only values tha
 - [ ] Restart the tray app: the profile you picked is still in use (`profile = …` in config.toml).
 
 (`op` here is `cargo run -q -p op-cli --`.)
+
+## M8: DPI button (S5, `op spy`)
+**Close G HUB first** (tray icon → Quit, and check `lghub_agent.exe` is gone in Task Manager): it drives the same feature. Each command shows the mouse's state first, asks before every change, and puts everything back on Ctrl+C.
+- [ ] Spy: `op spy listen`. Press each button once; note which number each one is (expect 1 left, 2 right, 3 wheel, 4 back, 5 forward). Clicks keep working. Ctrl+C.
+- [ ] Click off: `op spy disable 5` (or the forward button's number). In a browser, forward should do nothing while `op spy` still prints the press. Ctrl+C: forward works again.
+- [ ] Power-off brings it back: `op spy disable 5 --keep`, check forward is dead, switch the mouse off and on, run `op spy`. Expect mapping `1 2 3 4 5` and forward working. If not: `op spy restore`.

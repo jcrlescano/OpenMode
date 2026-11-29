@@ -7,6 +7,7 @@ pub mod battery;
 pub mod control;
 mod frame;
 pub mod root;
+pub mod spy;
 
 pub use frame::{
     DEVICE_DIRECT, ErrorReply, Frame, LONG_LEN, Message, REPORT_LONG, REPORT_SHORT, SHORT_LEN,
@@ -27,4 +28,5 @@ pub mod feature {
     pub const REPORT_RATE: u16 = 0x8060;
     pub const EXTENDED_REPORT_RATE: u16 = 0x8061;
     pub const ONBOARD_PROFILES: u16 = 0x8100;
+    pub const MOUSE_BUTTON_SPY: u16 = 0x8110;
 }
