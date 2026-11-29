@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  # Formatting, lints and tests: the same commands CONTRIBUTING.md asks for.
+  check:
+    name: Check (fmt, clippy, test)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+
+  # Dependency licenses (GPL-3.0 compatible only), advisories and bans: deny.toml.
+  deny:
+    name: Dependencies (cargo-deny)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+
+  # The release build, with the size budget from the roadmap (M10): under 15 MB.
+  release-build:
+    name: Release build (size budget)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked -p om-app -p om-cli
+      - name: Size budget
+        shell: pwsh
+        run: |
+          $limit = 15MB
+          foreach ($exe in 'OpenMode.exe', 'om.exe') {
+            $size = (Get-Item "target/release/$exe").Length
+            "{0}: {1:N1} MB" -f $exe, ($size / 1MB)
+            if ($size -gt $limit) {
+              Write-Error "$exe is over the 15 MB budget."
+              exit 1
+            }
+          }
+      # The same installer the Release workflow builds, so a broken script is
+      # caught here, and each run leaves a setup.exe to try (Actions → run → Artifacts).
+      - name: Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $meta = cargo metadata --format-version 1 --no-deps | ConvertFrom-Json
+          $version = ($meta.packages | Where-Object name -eq 'om-app').version
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version-dev" "/DNumericVersion=$version" installer\OpenMode.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenMode-setup
+          path: dist/*.exe
+          retention-days: 14

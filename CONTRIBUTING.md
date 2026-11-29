@@ -23,7 +23,9 @@ Thanks for helping. Support for more peripherals is the most useful contribution
 
 4. Commit with a sign-off (see below) and open a pull request against `main`.
 
-`main` is protected: every change lands through a pull request and is merged by squash or rebase, so keep the PR title readable as one commit message.
+`main` is protected: every change lands through a pull request and is merged by squash or rebase, so keep the PR title readable as one commit message. CI runs the same checks on Windows, plus `cargo deny check` (dependency licenses and advisories) and a release build with a size budget; all of them must pass before a PR can merge.
+
+Maintainers: releases are published from version tags; see [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Sign your commits (DCO)
 

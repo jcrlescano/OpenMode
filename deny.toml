@@ -21,6 +21,8 @@ allow = [
     "ISC",
     "Unicode-3.0",
     "Zlib",
+    # Public-domain dedication (hexf-parse, under gpui's naga); GPL-compatible per the FSF.
+    "CC0-1.0",
 ]
 confidence-threshold = 0.9
 
@@ -29,7 +31,9 @@ ignore = true
 
 [bans]
 multiple-versions = "warn"
-wildcard-dependencies = "deny"
+wildcards = "deny"
+# Our own crates are path dependencies without a version; they are never published.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"

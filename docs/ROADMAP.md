@@ -16,7 +16,7 @@ Each milestone ends with something you can run, plus a short list of **done when
 | 7 | GPUI control window, own process (**v0.2**) | 3 weeks | ☑ |
 | 8 | Profiles + app rules (**v0.3**) | 2 weeks | ◐ |
 | 9 | Buttons, lighting, onboard profiles | 4+ weeks | ☐ |
-| 10 | Packaging, CI, releases (runs alongside from M4) | ongoing | ☐ |
+| 10 | Packaging, CI, releases (runs alongside from M4) | ongoing | ◐ |
 
 ---
 
@@ -203,7 +203,7 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 **Done when:** alt-tabbing into a game switches DPI within 100 ms, and back on exit.
 
-**Status (2026-11-28):** built and unit-tested (profile files, the write plan, apply on connect, rule switch and restore, exe matching). **Not yet run on your devices**; see [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md) M8. Still open: the flyout quick switch.
+**Status (2026-11-29):** built, unit-tested, and checked on the SUPERLIGHT 2 (every M8 item in [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md) passed). Still open: the flyout quick switch.
 
 ## M9: Advanced control
 
@@ -213,11 +213,12 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 ## M10: Packaging, CI and releases (starts with M4)
 
-- [ ] GitHub Actions: fmt, clippy, test, cargo-deny, and a release build on tags.
+- [x] GitHub Actions: fmt, clippy, test, cargo-deny, and a release build on tags. `ci.yml` runs on every pull request and push to `main` (required to merge); `release.yml` runs on a `v*` tag. See [RELEASING.md](RELEASING.md).
 - [ ] Coverage report (`cargo llvm-cov`), with branch coverage for the `om-protocols` parsers (deferred from M2).
-- [ ] Artifacts: a portable zip, then an installer (Inno Setup or MSIX). Code signing once there's a certificate.
+- [x] Artifacts: a portable zip (`OpenMode-vX.Y.Z-windows-x64.zip`) and a per-user Inno Setup installer (`OpenMode-vX.Y.Z-setup.exe`) on each release, with `SHA256SUMS.txt`. MSIX waits for code signing.
+- [ ] Code signing once there's a certificate (for example SignPath Foundation, free for open source), so SmartScreen stops warning.
 - [ ] An update check against GitHub Releases, which can be turned off.
-- [ ] A size budget enforced in CI: the release exe should be under 15 MB.
+- [x] A size budget enforced in CI: the release exe should be under 15 MB (`OpenMode.exe` is 7.9 MB on 2026-11-29).
 
 ---
 
