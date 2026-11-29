@@ -622,3 +622,84 @@ fn buttons_never_leave_the_mouse_without_a_left_click() {
     let err = b.apply(&[(1, ButtonAction::Off)]);
     assert!(matches!(err, Err(Error::InvalidValue(_))), "{err:?}");
 }
+
+#[test]
+fn lighting_over_8070_sets_and_reads_back() {
+    // Documented layout (docs/M9-PLAN.md); one zone (primary) with off and static.
+    let long = superlight2_discovery(MockTransport::new(receiver(0xC54D, 2)))
+        .exchange(&req(1, 0, 0, &[0x80, 0x70]), &reply(1, 0, 0, &[0x10, 0, 0]))
+        .exchange(&req(1, 0x10, 0, &[]), &reply(1, 0x10, 0, &[1]))
+        .exchange(
+            &req(1, 0x10, 1, &[0, 0xFF, 0]),
+            &reply(1, 0x10, 1, &[0, 0, 1, 2]),
+        )
+        .exchange(
+            &req(1, 0x10, 2, &[0, 0, 0]),
+            &reply(1, 0x10, 2, &hex("00 00 00 00 00 01 00 00")),
+        )
+        .exchange(
+            &req(1, 0x10, 2, &[0, 1, 0]),
+            &reply(1, 0x10, 2, &hex("00 01 00 01 00 01 00 00")),
+        )
+        .exchange(
+            &req(1, 0x10, 3, &hex("00 01 FF 80 00")),
+            &reply(1, 0x10, 3, &[]),
+        )
+        .exchange(
+            &req(1, 0x10, 14, &[0]),
+            &reply(1, 0x10, 14, &hex("00 01 FF 80 00")),
+        );
+    let mut ep = HidppEndpoint::open(Box::new(long), None).unwrap();
+    let mut devs = ep.devices();
+    let l = devs[0].lighting().expect("a HID++ 2.0 device");
+    let zones = l.zones().unwrap();
+    assert_eq!(zones.len(), 1);
+    assert_eq!(zones[0].location, "Primary");
+    assert_eq!(zones[0].effects, ["off", "static"]);
+    assert!(zones[0].readable);
+    let orange = om_core::LightEffect::Static(om_core::Rgb(0xFF, 0x80, 0));
+    assert!(
+        l.set(
+            0,
+            &om_core::LightEffect::Cycle {
+                period_ms: 1000,
+                intensity: 0
+            }
+        )
+        .is_err(),
+        "the zone has no cycle"
+    );
+    assert!(l.set(3, &orange).is_err(), "no zone 3");
+    l.set(0, &orange).unwrap();
+}
+
+#[test]
+fn lighting_over_8071_is_write_only() {
+    let long = superlight2_discovery(MockTransport::new(receiver(0xC54D, 2)))
+        .exchange(&req(1, 0, 0, &[0x80, 0x70]), &reply(1, 0, 0, &[0, 0, 0]))
+        .exchange(&req(1, 0, 0, &[0x80, 0x71]), &reply(1, 0, 0, &[0x11, 0, 0]))
+        .exchange(
+            &req(1, 0x11, 0, &[0xFF, 0xFF, 0]),
+            &reply(1, 0x11, 0, &[0xFF, 0xFF, 1]),
+        )
+        .exchange(
+            &req(1, 0x11, 0, &[0, 0xFF, 0]),
+            &reply(1, 0x11, 0, &[0, 0xFF, 0, 2, 1]),
+        )
+        .exchange(
+            &req(1, 0x11, 0, &[0, 0, 0]),
+            &reply(1, 0x11, 0, &hex("00 00 00 01 00 00 00 00")),
+        )
+        .exchange(
+            &req(1, 0x11, 1, &hex("00 00 00 FF 00 00 00 00 00 00 00 00 01")),
+            &reply(1, 0x11, 1, &[]),
+        );
+    let mut ep = HidppEndpoint::open(Box::new(long), None).unwrap();
+    let mut devs = ep.devices();
+    let l = devs[0].lighting().unwrap();
+    let zones = l.zones().unwrap();
+    assert_eq!((zones[0].location, zones[0].readable), ("Logo", false));
+    assert_eq!(l.get(0).unwrap(), None);
+    l.set(0, &om_core::LightEffect::Static(om_core::Rgb(0, 0xFF, 0)))
+        .unwrap();
+}

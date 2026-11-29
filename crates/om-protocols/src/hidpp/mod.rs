@@ -6,6 +6,7 @@
 pub mod battery;
 pub mod control;
 mod frame;
+pub mod lighting;
 pub mod reprog;
 pub mod root;
 pub mod spy;

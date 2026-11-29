@@ -4,6 +4,7 @@
 mod buttons;
 mod client;
 mod control;
+mod lighting;
 
 use std::rc::Rc;
 
@@ -101,6 +102,8 @@ pub struct HidppDevice {
     battery: Option<(u16, u8)>,
     control: control::Control,
     buttons: buttons::State,
+    /// Lighting feature, looked up on first use.
+    lighting: Option<lighting::Feature>,
 }
 
 impl std::fmt::Debug for HidppDevice {
@@ -186,6 +189,7 @@ impl HidppDevice {
             battery: None,
             control: control::Control::default(),
             buttons: buttons::State::default(),
+            lighting: None,
         }
     }
 
@@ -356,6 +360,11 @@ impl Device for HidppDevice {
     fn buttons(&mut self) -> Option<&mut dyn om_core::Buttons> {
         (self.protocol.0 >= 2 && self.info.kind == DeviceKind::Mouse && self.has_buttons())
             .then_some(self as _)
+    }
+
+    /// HID++ 2.0 devices with 0x8070 or 0x8071 (looked up on first use).
+    fn lighting(&mut self) -> Option<&mut dyn om_core::Lighting> {
+        (self.protocol.0 >= 2 && self.has_lighting()).then_some(self as _)
     }
 }
 

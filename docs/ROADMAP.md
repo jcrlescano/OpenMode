@@ -216,7 +216,10 @@ Plan: [M9-PLAN.md](M9-PLAN.md).
   - Given back on Stop using, on exit, and after a crash (only buttons OpenMode changed, recorded in `cache.toml`).
   - A Buttons panel on the mouse page and a remap editor per mouse in Profiles.
   - A set that leaves no left click is refused.
-- [ ] Lighting over 0x8070/0x8071 for devices that have it.
+- [x] Lighting over 0x8070/0x8071 for devices that have it.
+  - Codec and driver (`om-core::Lighting`: zones, off / static / breathe / cycle), plus `om lighting`.
+  - Tested on documented frames only, since neither test device has lighting. Untested on hardware.
+  - No window panel or profile data yet, until there's a device to check them on.
 - [ ] Onboard profile read/edit/write over 0x8100, using read → CRC → write → verify, and only for devices with a verified capture.
 
 ## M10: Packaging, CI and releases (starts with M4)

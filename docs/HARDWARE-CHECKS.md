@@ -76,3 +76,9 @@ Then with the app (start the tray app again):
 - [ ] Not touched while it isn't ours: with no profile using buttons, a mapping another tool made (other than a button turned off) is left alone on connect.
 
 0x1B04 (remap onto another control of its group, divert): no mouse here has it. Mark it checked once someone runs `om buttons` on such a mouse (an MX or G-series mouse with ReprogControlsV4).
+
+## M9: lighting (`om lighting`), for a device that has it
+Neither of your devices has HID++ lighting, so these wait for someone with a Logitech mouse or keyboard that lists 0x8070 or 0x8071 in `om features`. The device shows as `Untested`.
+- [ ] `OP_TRACE=1 om lighting`: the zones and effects match the vendor app. Save the trace as `tests/fixtures/logitech/<device>-lighting.txt`.
+- [ ] `om lighting DEVICE 0 static FF0000`: the zone turns red and reads back (0x8070), or "can't report it back" (0x8071).
+- [ ] `om lighting DEVICE 0 off`, then back to what it was.

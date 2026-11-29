@@ -1,4 +1,4 @@
-use crate::{Battery, ButtonSpy, Buttons, Connection, DeviceInfo, Dpi, Settings};
+use crate::{Battery, ButtonSpy, Buttons, Connection, DeviceInfo, Dpi, Lighting, Settings};
 
 /// One logical device: a set of capabilities found at runtime.
 ///
@@ -33,6 +33,11 @@ pub trait Device {
 
     /// Button remapping (host-side, volatile).
     fn buttons(&mut self) -> Option<&mut dyn Buttons> {
+        None
+    }
+
+    /// Lighting zones and effects.
+    fn lighting(&mut self) -> Option<&mut dyn Lighting> {
         None
     }
 }

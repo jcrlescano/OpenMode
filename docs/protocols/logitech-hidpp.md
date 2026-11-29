@@ -122,3 +122,29 @@ Codec: `om-protocols/src/hidpp/reprog.rs`. Driver: `om-devices/src/logitech/butt
 - Each byte is the HID button that physical button sends (1–16), or 0 for off.
 - One mapping holds both the profile's remaps and the DPI-stage button (0, with the spy on). The stage button wins over a remap of the same button.
 - A set that leaves no button sending a left click is refused.
+
+## 0x8070 ColorLedEffects / 0x8071 RgbEffects (M9)
+Codec: `om-protocols/src/hidpp/lighting.rs`. Driver: `om-devices/src/logitech/lighting.rs`. CLI: `om lighting`. Facts from Solaar; **not seen on our own hardware** (the SUPERLIGHT 2 has no lighting).
+
+| | 0x8070 | 0x8071 |
+|---|---|---|
+| info (zone count) | fn 0 `[]` → byte 0 | fn 0 `[FF FF 00]` → byte 2 |
+| zone info | fn 1 `[zone FF 00]` → location (BE u16) @1, effect count @3 | fn 0, same params → location @2, count @4 |
+| effect info | fn 2 `[zone i 00]` → `[zone, i, id(2), caps(2), period(2)]` | fn 0, same |
+| set effect | fn 3 `[zone, i, params(10)]` | fn 1 `[zone, i, params(10), 01]` |
+| current effect | fn 14 `[zone]` → `[zone, i, params(10)]` | none (write-only) |
+
+- `i` is the effect's index in the zone's own list.
+- Effect ids: 0 off, 1 static, 2 pulse, 3 cycle, 0x0A breathe; other ids are listed by number.
+- Parameter offsets in the 10 bytes:
+  - static: color @0
+  - pulse: color @0, speed @3
+  - cycle: period @5 (BE u16), intensity @7
+  - breathe: color @0, period @3, form @5, intensity @6
+- Locations: 1 primary, 2 logo, 3 left side, 4 right side, 5 combined.
+- **Still unconfirmed:**
+  - 0x8071 using fn 0 for all three info calls
+  - whether its trailing `01` is a wire byte
+  - the 0x8070 fn 14 reply layout
+
+  Check these first on a real device (`OP_TRACE=1 om lighting`).
