@@ -58,7 +58,7 @@ Main window
 
 ## 4. Device page anatomy
 
-1. **Header:** glyph, device name (`title`), and pills (connection or power, support level). On the right: the transport caption, the profile picker and Refresh.
+1. **Header:** glyph, device name (`title`), and pills (connection or power, support level). Next to the pills: a caption (vendor, host or onboard mode). On the right: Refresh. The profile picker lives in the sidebar (ProfileSwitcher), not in each device header.
 2. **Banner (zero or one):** onboard mode, other software running (G HUB/NGENUITY), untested device, or a failed write.
 3. **Panels, in capability order:**
    - Battery

@@ -60,21 +60,21 @@ a{color:inherit;text-decoration:none}a:hover{color:inherit}
   </a>
 </nav>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"selected":{"editor":"enum","options":["mouse","headset","profiles","settings","none"],"default":"mouse"},"profileOpen":{"editor":"boolean","default":false},"activeProfile":{"editor":"enum","options":["none","default","valorant-rule","work"],"default":"valorant-rule"},"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":264,"height":680}}'>
+<script type="text/x-dc" data-dc-script data-props='{"selected":{"editor":"enum","options":["mouse","headset","profiles","settings","none"],"default":"mouse"},"menu":{"editor":"boolean","default":false},"active":{"editor":"enum","options":["none","default","valorant-rule","work"],"default":"valorant-rule"},"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":264,"height":680}}'>
 class Component extends DCLogic {
   renderVals() {
     const sel = this.props.selected ?? 'mouse';
     const theme = this.props.theme ?? 'light';
     const sfx = theme === 'dark' ? 'Dark' : '';
     const devices = [
-      { id: 'mouse', isMouse: true, isHeadset: false, name: 'G Pro X Superlight 2', pct: '87%', pctColor: 'var(--ink)', meta: ' · Lightspeed', href: 'Main' + sfx + '.dc.html' },
-      { id: 'headset', isMouse: false, isHeadset: true, name: 'HyperX Cloud Alpha Wireless', pct: '58%', pctColor: 'var(--accent)', meta: ' · Charging', href: 'Headset' + sfx + '.dc.html' }
+      { id: 'mouse', isMouse: true, isHeadset: false, name: 'PRO X 2', pct: '87%', pctColor: 'var(--ink)', meta: ' · Logitech', href: 'Main' + sfx + '.dc.html' },
+      { id: 'headset', isMouse: false, isHeadset: true, name: 'HyperX Cloud III S Wireless', pct: '58%', pctColor: 'var(--accent)', meta: ' · Charging', href: 'Headset' + sfx + '.dc.html' }
     ].map((d) => ({ ...d, cls: 'op-device' + (d.id === sel ? ' is-selected' : '') }));
     const nav = (id) => 'op-navrow' + (id === sel ? ' is-selected' : '');
     // Profile switcher: the profile in use (an app rule may have picked it).
-    const active = this.props.activeProfile ?? 'valorant-rule';
+    const active = this.props.active ?? 'valorant-rule';
     const activeId = active.replace('-rule', '');
-    const open = this.props.profileOpen ?? false;
+    const open = this.props.menu === true || this.props.menu === 'true';
     const names = { none: 'None', default: 'Default', valorant: 'Valorant', work: 'Work' };
     const profiles = ['none', 'default', 'valorant', 'work'].map((id) => ({
       name: names[id],
