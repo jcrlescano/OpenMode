@@ -198,12 +198,12 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 - [x] Profile files (`profiles/*.toml`, one per profile: DPI and `id = value` settings per device key): create from the current settings, rename, save current settings, duplicate, delete, import/export (Profiles page).
 - [x] Apply: only values that differ are written, host mode first, DPI last; re-applied when a device connects or wakes (a mouse loses host mode when switched off). Quick switch in the tray menu (Profile ▸). The flyout quick switch is still open.
-- [ ] DPI stages (moved from M7): kept in the profile, shown with the DpiStages component, never written to onboard memory. The SUPERLIGHT 2 has no DPI button; a side button can cycle stages through 0x8110 MouseButtonSpy plus SetMouseButtonMapping (both in RAM, no OS hook). Researched and checked on your mouse in [spikes/S5.md](spikes/S5.md): ready to build.
+- [x] DPI stages (moved from M7): kept in the profile (`dpi_stages`, `dpi_button`), never in onboard memory. The SUPERLIGHT 2 has no DPI button, so a side button (back or forward) steps through them: 0x8110 MouseButtonSpy reports it and its own click is off while the profile is in use (S5). The button is given back when stages stop, on exit, and repaired on connect after a crash. Stage tiles on the mouse page; an editor per mouse in Profiles.
 - [x] App rules with `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)`: switch on focus, and switch back when the app closes (a thread-pool wait on the process). Leaving the app keeps its profile. Added from the Profiles page by picking an open app; stored in config.toml.
 
 **Done when:** alt-tabbing into a game switches DPI within 100 ms, and back on exit.
 
-**Status (2026-11-28):** built and unit-tested (profile files, the write plan, apply on connect, rule switch and restore, exe matching). **Not yet run on your devices**; see [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md) M8. Still open: DPI stages (checked on the mouse in S5, ready to build) and the flyout quick switch.
+**Status (2026-11-28):** built and unit-tested (profile files, the write plan, apply on connect, rule switch and restore, exe matching). **Not yet run on your devices**; see [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md) M8. Still open: the flyout quick switch.
 
 ## M9: Advanced control
 

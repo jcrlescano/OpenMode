@@ -772,6 +772,71 @@ impl Root {
         }
     }
 
+    /// DpiStages tiles (design: `op-dpi__stage`): a label and the DPI; the
+    /// `marked` tile gets the accent border and `marked_label`. `on` gets the
+    /// index of a clicked tile.
+    fn stage_tiles(
+        &self,
+        id: &str,
+        list: &[u32],
+        marked: Option<usize>,
+        marked_label: &str,
+        enabled: bool,
+        cx: &mut Context<Self>,
+        on: OnPick,
+    ) -> gpui::Div {
+        let t = self.t;
+        let mut row = div().flex().flex_wrap().gap(px(8.));
+        for (i, v) in list.iter().enumerate() {
+            let is = marked == Some(i);
+            let key = format!("stage-{id}-{i}");
+            let tile = div()
+                .id(s(key.clone()))
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .min_w(px(76.))
+                .px(px(12.))
+                .py(px(8.))
+                .rounded(px(8.))
+                .bg(c(t.surface_1))
+                .border_1()
+                .border_color(c(if is { t.accent } else { t.line }))
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(c(if is { t.accent } else { t.ink_muted }))
+                        .child(s(if is {
+                            marked_label.to_owned()
+                        } else {
+                            format!("STAGE {}", i + 1)
+                        })),
+                )
+                .child(
+                    div()
+                        .font_family(fonts::mono())
+                        .text_size(px(15.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(s(v.to_string())),
+                );
+            row = row.child(if enabled {
+                let on = Rc::clone(&on);
+                self.focusable(&key, tile, cx)
+                    .cursor_pointer()
+                    .hover(|st| st.bg(c(t.surface_3)))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        on(this, i, cx);
+                        cx.notify();
+                    }))
+                    .into_any_element()
+            } else {
+                tile.opacity(0.5).into_any_element()
+            });
+        }
+        row
+    }
+
     /// A labelled row: label (and an optional hint under it) left, control right.
     fn row(&self, label: &str, hint: Option<&str>, control: AnyElement) -> AnyElement {
         let mut text = div()
@@ -1247,6 +1312,33 @@ impl Root {
         } else {
             format!("{} × {}", dpi.x, dpi.y)
         };
+        // DPI stages from the profile in use, cycled by a side button.
+        let stages = d.stages.as_ref().map(|st| {
+            let list = st.list.clone();
+            let pick = Rc::clone(&set);
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(self.stage_tiles(
+                    &d.key,
+                    &st.list,
+                    Some(st.index),
+                    "ACTIVE",
+                    enabled,
+                    cx,
+                    Rc::new(move |this, i, _| pick(this, i64::from(list[i]))),
+                ))
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(c(t.ink_muted))
+                        .child(s(format!(
+                            "The {} button steps through these stages; its own click is off while this profile is in use.",
+                            button_name(st.button)
+                        ))),
+                )
+        });
         self.panel("Sensitivity (DPI)")
             .child(
                 div()
@@ -1271,6 +1363,7 @@ impl Root {
                     .child(div().flex_1().min_w(px(0.)).child(slider))
                     .child(plus),
             )
+            .children(stages)
             .child(div().flex().flex_wrap().gap(px(8.)).children(presets))
             .child(
                 div().text_size(px(12.)).text_color(c(t.ink_muted)).child(s(format!(
@@ -1849,6 +1942,18 @@ fn host_mode_pending(device: &str, tag: &str) -> Pending {
         title: "Switch to host mode?".into(),
         body: "The mouse stops applying the DPI and polling rate stored in its memory and uses what you set here instead. Nothing in its memory changes; it goes back to its stored settings when it's switched off and on, or when you turn host mode off.".into(),
         action: "Switch".into(),
+    }
+}
+
+/// A physical button's name on the PRO X SUPERLIGHT 2 (docs/spikes/S5.md).
+pub(super) fn button_name(button: u8) -> String {
+    match button {
+        1 => "left".into(),
+        2 => "right".into(),
+        3 => "wheel".into(),
+        4 => "back".into(),
+        5 => "forward".into(),
+        n => format!("number {n}"),
     }
 }
 

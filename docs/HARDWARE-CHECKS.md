@@ -42,3 +42,11 @@ No profile has been applied to a real device yet. Profiles write only values tha
 - [x] Spy: `op spy listen`. Done 2026-11-29: 1 left, 2 right, 3 wheel, 4 back, 5 forward. Press each button once; note which number each one is (expect 1 left, 2 right, 3 wheel, 4 back, 5 forward). Clicks keep working. Ctrl+C.
 - [x] Click off: `op spy disable 5` (done 2026-11-29, works) (or the forward button's number). In a browser, forward should do nothing while `op spy` still prints the press. Ctrl+C: forward works again.
 - [x] Power-off brings it back (done 2026-11-29: yes on battery; NOT while on the charging cable, which keeps it powered): `op spy disable 5 --keep`, check forward is dead, switch the mouse off and on, run `op spy`. Expect mapping `1 2 3 4 5` and forward working. If not: `op spy restore`.
+
+## M8: DPI stages
+G HUB closed. Uses the app (tray + window), not `op`.
+- [ ] Profiles → select a profile with the mouse in it → DPI stages: Add stage until you have e.g. 400 / 800 / 1600, Button: Forward. Use this profile. The mouse page shows the stage tiles with ACTIVE on one.
+- [ ] Press forward: DPI steps to the next stage (the tile and the big number follow); the browser no longer goes forward.
+- [ ] Stop using (or pick a profile without stages): forward goes forward again (`op spy` shows mapping `1 2 3 4 5`).
+- [ ] Exit the tray app with stages running: forward works again afterwards.
+- [ ] Crash repair: start stages, end `open-peripherals.exe` in Task Manager (forward stays dead), Stop using in nothing… then start the app with no profile picked: forward works again.
