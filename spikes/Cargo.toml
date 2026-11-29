@@ -10,8 +10,8 @@ edition = "2024"
 publish = false
 
 [workspace.dependencies]
-op-core = { path = "../crates/op-core" }
-op-hid = { path = "../crates/op-hid" }
+om-core = { path = "../crates/om-core" }
+om-hid = { path = "../crates/om-hid" }
 spike-util = { path = "util" }
 windows-sys = "0.61"
 ctrlc = "3.5"

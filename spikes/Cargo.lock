@@ -3599,6 +3599,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "om-core"
+version = "0.0.1"
+
+[[package]]
+name = "om-hid"
+version = "0.0.1"
+dependencies = [
+ "hidapi",
+ "om-core",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3637,19 +3650,6 @@ dependencies = [
  "zbus_macros",
  "zeroize",
  "zvariant",
-]
-
-[[package]]
-name = "op-core"
-version = "0.0.1"
-
-[[package]]
-name = "op-hid"
-version = "0.0.1"
-dependencies = [
- "hidapi",
- "op-core",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4583,7 +4583,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 name = "s1-hid-access"
 version = "0.0.0"
 dependencies = [
- "op-hid",
+ "om-hid",
  "spike-util",
 ]
 
@@ -4601,7 +4601,7 @@ name = "s3-onboard-mode"
 version = "0.0.0"
 dependencies = [
  "ctrlc",
- "op-hid",
+ "om-hid",
  "spike-util",
  "windows-sys 0.61.2",
 ]
@@ -5004,8 +5004,8 @@ dependencies = [
 name = "spike-util"
 version = "0.0.0"
 dependencies = [
- "op-core",
- "op-hid",
+ "om-core",
+ "om-hid",
 ]
 
 [[package]]

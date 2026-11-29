@@ -28,7 +28,7 @@ mod ratemeter;
 use std::io::{BufRead, Write as _};
 use std::sync::{Arc, Mutex};
 
-use op_hid::{HidBackend, HidInfo, hex};
+use om_hid::{HidBackend, HidInfo, hex};
 use spike_util::{Hidpp, HidppError, device_indexes, logitech_long, print_vendor_apps};
 
 const RATES_HZ: [u32; 7] = [125, 250, 500, 1000, 2000, 4000, 8000];

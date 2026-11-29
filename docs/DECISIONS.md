@@ -19,7 +19,7 @@ These are short architecture decision records. Add a new entry instead of editin
 - **Consequences:** New devices and settings need no UI code. Complex controls (DPI, buttons, lighting) still get hand-made panels.
 
 ### #4 Pure codec crate — *accepted*
-- **Decision:** `op-protocols` does no I/O and has no OS dependencies.
+- **Decision:** `om-protocols` does no I/O and has no OS dependencies.
 - **Consequences:** Codecs are tested on captured bytes and can be fuzzed, and they could be reused (WASM, Linux) later.
 
 ### #5 Re-implement protocol facts, copy no code — *accepted*
@@ -45,9 +45,9 @@ These are short architecture decision records. Add a new entry instead of editin
   The tray alone is ~10–12 MB. The app should never get in the way of gaming or daily use. Settings are changed only now and then.
 - **Decision:**
   - **Main process (always running):** the engine, the tray icon, and the **tray flyout**, which shows battery and quick switches. The flyout is drawn natively (a Win32 popup rendered with `tiny-skia`, using the same tokens as the design system), so it opens instantly and costs almost nothing.
-  - **Control window (only while open):** "Open open-peripherals" starts `open-peripherals.exe --window`, a child process running GPUI. It talks to the engine over the `Command`/`Event` API through a named pipe (`\\.\pipe\open-peripherals`). Closing the window ends the child, and all its memory and its GPU surface go with it.
+  - **Control window (only while open):** "Open OpenMode" starts `OpenMode.exe --window`, a child process running GPUI. It talks to the engine over the `Command`/`Event` API through a named pipe (`\\.\pipe\OpenMode`). Closing the window ends the child, and all its memory and its GPU surface go with it.
 - **Consequences:**
-  - While you play or work, open-peripherals is one small process with no GPU surface, no window and ~0% CPU.
+  - While you play or work, OpenMode is one small process with no GPU surface, no window and ~0% CPU.
   - The full window takes ~0.5–0.7 s to appear, measured in S2. That's acceptable for an occasional settings window.
   - The named-pipe IPC has to exist by M7. Only one window child runs at a time; a second "Open" focuses it.
   - The < 15 MB idle target holds for the main process. The window has its own budget while it's open (~60–75 MB).
@@ -72,3 +72,11 @@ These are short architecture decision records. Add a new entry instead of editin
   - It re-places itself when the tray area moves or resizes (a location-change hook on `TrayNotifyWnd`), on display, DPI or theme changes, and when Explorer restarts.
   - "Show on taskbar" in the tray menu turns it off. The setting is saved in `config.toml`.
 - **Consequences:** this depends on Explorer's window classes, so a future Windows update could move them. If `TrayNotifyWnd` is not found, the indicator hides itself and the tray icon still works. Embedding the window inside the taskbar process (`SetParent`) was rejected: it is fragile on Windows 11 and couples us to Explorer's lifetime.
+
+### #11 Rename to OpenMode — *accepted, 2026-11-29*
+- **Context:** you chose a product name. The working name was open-peripherals.
+- **Decision:** the app is **OpenMode** everywhere people see it: the exe (`OpenMode.exe`), window and tray titles, menus, docs and the design canvas. The crates are `om-*` (`om-core`, `om-hid`, `om-protocols`, `om-devices`, `om-engine`, `om-app`, `om-cli`), the developer CLI is `om`, and the design system's CSS prefix is `om-`. The project folder moves to `E:\GitHub\OpenMode`. App icon: [docs/design/brand](design/brand/README.md).
+- **Consequences:**
+  - Windows names change: mutexes `Local\OpenMode.*`, pipes `\.\pipe\OpenMode-<user>-*`, window classes `openmode_*`. A running open-peripherals.exe and OpenMode.exe don't see each other, so close the old one first.
+  - On first start, OpenMode moves `%APPDATA%\open-peripherals` (config, profiles, cache) to `%APPDATA%\OpenMode` if the new folder doesn't exist yet, and swaps the old "Start with Windows" entry for the new exe.
+  - The spikes keep their historical notes; their text was updated where it named the app.

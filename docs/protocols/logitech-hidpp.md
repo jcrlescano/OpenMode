@@ -28,7 +28,7 @@ Status: **design notes.** Every item still needs checking against captures from 
 | ID | Name | Use | Capability |
 |---|---|---|---|
 | 0x0000 | IRoot | `getFeature(id)` → index (fn 0) | discovery |
-| 0x0001 | IFeatureSet | enumerate all features | discovery, `op probe` |
+| 0x0001 | IFeatureSet | enumerate all features | discovery, `om probe` |
 | 0x0003 | DeviceInfo | firmware, serial (cache key) | info |
 | 0x0005 | DeviceNameType | name (fn0 len, fn1 chunk), type (fn2) | info |
 | 0x1000 | BatteryStatus | fn0 → `[level, next, status]` | Battery |
@@ -48,12 +48,12 @@ Status: **design notes.** Every item still needs checking against captures from 
 
 ## First target: PRO X SUPERLIGHT 2
 
-**Status:** expected values from public sources. Confirm each one in spikes S1 and S3 with `op probe` and IFeatureSet.
+**Status:** expected values from public sources. Confirm each one in spikes S1 and S3 with `om probe` and IFeatureSet.
 
 | Item | Expected | Check |
 |---|---|---|
-| Receiver | Lightspeed, single slot, PID `C54D` | `op probe` |
-| Wired (USB-C) | direct, device index `0xFF`, PID `C09B` | `op probe` with the cable in |
+| Receiver | Lightspeed, single slot, PID `C54D` | `om probe` |
+| Wired (USB-C) | direct, device index `0xFF`, PID `C09B` | `om probe` with the cable in |
 | Device index on receiver | `0x01` | IRoot ping |
 | Battery | 0x1004 UnifiedBattery | IFeatureSet |
 | DPI | 0x2202 ExtendedAdjustableDpi, 100–32 000 (newer firmware may go higher), 5 stages | read sensor DPI ranges |
@@ -78,7 +78,7 @@ What this means for the plan:
 - So the driver opens **both** collections (`Driver::open` gets a sibling opener) and listens on both while it waits for a reply.
 
 ## Captured on the SUPERLIGHT 2 (2026-11-28)
-Fixture: `tests/fixtures/logitech/superlight2-c54d-read.txt`. Capture it again with `OP_TRACE=1 op read`.
+Fixture: `tests/fixtures/logitech/superlight2-c54d-read.txt`. Capture it again with `OP_TRACE=1 om read`.
 
 | Item | Value |
 |---|---|
@@ -87,12 +87,12 @@ Fixture: `tests/fixtures/logitech/superlight2-c54d-read.txt`. Capture it again w
 | 0x1004 UnifiedBattery | index `0x06`, version 5. Status `31 04 00 00` = 49%, "good", discharging |
 | 0x2202 / 0x8061 / 0x8100 | index `0x09` / `0x0C` / `0x0D` (S3) |
 
-Full feature table (`op features`, 2026-11-28): `0x0000` IRoot · `0x0001` IFeatureSet (v2) · `0x0003` DeviceInfo (v7) · `0x0005` DeviceNameType (v5) · `0x1D4B` WirelessDeviceStatus · `0x0020` ConfigChange · `0x1004` UnifiedBattery (v5) · `0x2250` AnalysisMode · `0x2251` · `0x2202` ExtendedAdjustableDpi · `0x8090` ModeStatus (v3) · `0x80E0` · `0x8061` ExtendedReportRate · `0x8100` OnboardProfiles · `0x8110` MouseButtonSpy · `0x1500`, plus hidden/engineering features `0x1801`–`0x18B1`, `0x1E00`, `0x1E02`, `0x1E22`, `0x1602`, `0x1EB0`.
+Full feature table (`om features`, 2026-11-28): `0x0000` IRoot · `0x0001` IFeatureSet (v2) · `0x0003` DeviceInfo (v7) · `0x0005` DeviceNameType (v5) · `0x1D4B` WirelessDeviceStatus · `0x0020` ConfigChange · `0x1004` UnifiedBattery (v5) · `0x2250` AnalysisMode · `0x2251` · `0x2202` ExtendedAdjustableDpi · `0x8090` ModeStatus (v3) · `0x80E0` · `0x8061` ExtendedReportRate · `0x8100` OnboardProfiles · `0x8110` MouseButtonSpy · `0x1500`, plus hidden/engineering features `0x1801`–`0x18B1`, `0x1E00`, `0x1E02`, `0x1E22`, `0x1602`, `0x1EB0`.
 - There is **no 0x1B04 ReprogControlsV4** on this mouse, so M9 button remapping has to go another way (probably onboard profiles).
 - **G HUB turns on `0x8110` MouseButtonSpy:** every click then arrives as a notification (`11 01 0E 00 00 02` = button 2 down, `… 00` = released). The engine ignores them. Functions and the plan to use it for DPI stages: [spikes/S5.md](../spikes/S5.md).
 
 ## Control features (M5)
-Codec: `op-protocols/src/hidpp/control.rs`. Driver: `op-devices/src/logitech/control.rs`. The function ids and layouts are in [spikes/S3.md](../spikes/S3.md#function-ids-used).
+Codec: `om-protocols/src/hidpp/control.rs`. Driver: `om-devices/src/logitech/control.rs`. The function ids and layouts are in [spikes/S3.md](../spikes/S3.md#function-ids-used).
 - **DPI ranges come in pages of 13 entry bytes**, so a 16-bit entry, and the `00 00` terminator, can straddle two pages. Join the entries from every page before decoding, and stop once an aligned `00 00` appears (page 3 on the SUPERLIGHT 2).
 - `report_rate` choices are the device's own 0x8061 bitmap, and `host_mode` reads 0x8100.
 

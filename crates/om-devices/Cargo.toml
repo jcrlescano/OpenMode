@@ -1,0 +1,15 @@
+[package]
+name = "om-devices"
+description = "Device drivers: map protocol features to capabilities."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+om-core.workspace = true
+om-hid.workspace = true
+om-protocols.workspace = true
+
+[lints]
+workspace = true

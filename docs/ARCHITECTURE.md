@@ -1,6 +1,6 @@
-# open-peripherals — Architecture
+# OpenMode — Architecture
 
-open-peripherals is one lightweight native app for two jobs:
+OpenMode is one lightweight native app for two jobs:
 1. **Monitor** wireless peripherals: battery and connection, in the tray.
 2. **Control** them: DPI, polling rate, buttons, lighting, profiles, and headset sidetone, auto-off, mic and so on. The aim is to replace vendor apps (G HUB, NGENUITY), the way [OpenMouse](https://github.com/OpenMouse-Project) does in the browser.
 
@@ -11,46 +11,46 @@ It has to stay fast and small, and adding a device, a protocol or a whole new ki
 ## 1. Layers
 
 ```
-┌────────────────────────────── op-app (binary) ──────────────────────────────┐
+┌────────────────────────────── om-app (binary) ──────────────────────────────┐
 │ Tray + flyout (Win32)   Toasts   Autostart   ◀─pipe─▶ GPUI window process   │
 └───────────────▲──────────────────────────────┬──────────────────────────────┘
         Event (Arc<Snapshot>)            Command + reply
 ┌───────────────┴──────────────────────────────▼──────────────────────────────┐
-│ op-engine   Worker thread: owns every device, serialises all I/O            │
+│ om-engine   Worker thread: owns every device, serialises all I/O            │
 │             Scheduler · Hotplug · State store · Profiles · App-switch rules │
 └──────────────────────────────────────┬──────────────────────────────────────┘
                                        │ DRIVERS registry
 ┌──────────────────────────────────────▼──────────────────────────────────────┐
-│ op-devices  Drivers: logitech::Hidpp, hyperx::CloudAlpha, ...               │
+│ om-devices  Drivers: logitech::Hidpp, hyperx::CloudAlpha, ...               │
 │             Turn protocol features into Capabilities                        │
 ├─────────────────────────────────────────────────────────────────────────────┤
-│ op-protocols  Pure codecs: no I/O, no OS. Encode request → bytes,           │
+│ om-protocols  Pure codecs: no I/O, no OS. Encode request → bytes,           │
 │               decode bytes → typed value. 100% unit-testable.               │
 ├─────────────────────────────────────────────────────────────────────────────┤
-│ op-hid       trait Transport · hidapi (windows-native) · MockTransport      │
+│ om-hid       trait Transport · hidapi (windows-native) · MockTransport      │
 ├─────────────────────────────────────────────────────────────────────────────┤
-│ op-core      DeviceInfo, Capability traits, Setting schema, Value, Error    │
+│ om-core      DeviceInfo, Capability traits, Setting schema, Value, Error    │
 └─────────────────────────────────────────────────────────────────────────────┘
-          op-cli: `op probe | read | get | set | sniff` (dev tool, no UI)
+          om-cli: `om probe | read | get | set | sniff` (dev tool, no UI)
 ```
 
 The rule: **lower layers never know about higher ones.**
-- `op-protocols` has no dependencies beyond `op-core`, so it can be fuzzed, tested and reused, and could even target WASM later.
-- Only `op-app` depends on GPUI.
+- `om-protocols` has no dependencies beyond `om-core`, so it can be fuzzed, tested and reused, and could even target WASM later.
+- Only `om-app` depends on GPUI.
 
 ### Workspace
 
 ```
-open-peripherals/
+OpenMode/
 ├─ Cargo.toml                # [workspace]
 ├─ crates/
-│  ├─ op-core/
-│  ├─ op-hid/
-│  ├─ op-protocols/          # hidpp/, hyperx/, ...
-│  ├─ op-devices/            # logitech/, hyperx/, registry.rs
-│  ├─ op-engine/
-│  ├─ op-cli/
-│  └─ op-app/
+│  ├─ om-core/
+│  ├─ om-hid/
+│  ├─ om-protocols/          # hidpp/, hyperx/, ...
+│  ├─ om-devices/            # logitech/, hyperx/, registry.rs
+│  ├─ om-engine/
+│  ├─ om-cli/
+│  └─ om-app/
 ├─ docs/                     # all docs, plans, designs
 └─ tests/fixtures/           # captured byte frames per device
 ```
@@ -117,7 +117,7 @@ pub trait Settings {
 
 - **The UI draws these on its own:** a toggle, a slider or a dropdown, grouped. A new headset setting needs *zero* UI code.
 - **Profiles store them as `id = value`,** so they work the same for every device.
-- **Well-known ids** (`report_rate`, `lift_off`, `sidetone.level`, `auto_off.minutes`, ...) live in `op-core::ids`. That way the same knob looks and behaves the same across vendors.
+- **Well-known ids** (`report_rate`, `lift_off`, `sidetone.level`, `auto_off.minutes`, ...) live in `om-core::ids`. That way the same knob looks and behaves the same across vendors.
 
 ### 2c. Support level
 
@@ -153,11 +153,11 @@ Devices on the same receiver share the endpoint's transport through `Rc<RefCell<
 |---|---|
 | A new product on a known protocol (new Logitech receiver, new HID++ mouse) | One PID in a match table. Features are discovered at runtime. |
 | A sibling device with different bytes (another HyperX headset) | One `const HyperxSpec { … }` |
-| A new vendor protocol | `op-protocols/foo/` (codec) + `op-devices/foo/` (driver) + one line in `DRIVERS` |
-| A new kind of control | One trait in `op-core` + a default accessor on `Device` + one UI panel |
+| A new vendor protocol | `om-protocols/foo/` (codec) + `om-devices/foo/` (driver) + one line in `DRIVERS` |
+| A new kind of control | One trait in `om-core` + a default accessor on `Device` + one UI panel |
 | A new scalar knob | Nothing structural: add a `SettingDesc` in the driver |
 
-Discovery tools: `op probe` lists HID interfaces, and `op sniff <path>` dumps reports. Use them while G HUB or NGENUITY makes a change, to capture the bytes for a new device.
+Discovery tools: `om probe` lists HID interfaces, and `om sniff <path>` dumps reports. Use them while G HUB or NGENUITY makes a change, to capture the bytes for a new device.
 
 ---
 
@@ -170,7 +170,7 @@ Discovery tools: `op probe` lists HID interfaces, and `op sniff <path>` dumps re
   - Input reports from a per-endpoint reader. The reader blocks on `read_timeout` and forwards to the worker through a channel. Replies to our own requests are routed back by matching the HID++ software id or the request echo.
     - *As built (M3):* one small reader thread per HID collection, each with **its own handle**. Windows gives every open handle a copy of each input report, so the readers never steal replies from the worker's handles. The worker drains its handles before each request, so stale pushes are never taken for the answer. A Logitech receiver gets two readers (`FF00:0001` and `FF00:0002`).
     - Hotplug events are debounced for 300 ms, then trigger a single re-enumeration.
-    - The logic is in `op-engine/src/core.rs`, with no threads and an explicit clock, so it is tested with `MockTransport`. The threads are in `worker.rs` and `hotplug.rs`.
+    - The logic is in `om-engine/src/core.rs`, with no threads and an explicit clock, so it is tested with `MockTransport`. The threads are in `worker.rs` and `hotplug.rs`.
   - The poll timer (default 60 s, with per-device backoff when a device is asleep).
 - The commands:
 
@@ -191,7 +191,7 @@ enum Command {
 
 ### Profiles and app switching
 
-- **Host profiles** are TOML files under `%APPDATA%\open-peripherals\profiles\`. Each holds per-device `SettingId = Value` entries, plus DPI stages, button maps and lighting. A profile is applied when the device connects or when you pick it.
+- **Host profiles** are TOML files under `%APPDATA%\OpenMode\profiles\`. Each holds per-device `SettingId = Value` entries, plus DPI stages, button maps and lighting. A profile is applied when the device connects or when you pick it.
 - **Onboard profiles** (Logitech 0x8100) are shown through `OnboardProfiles`, so the user can choose "host mode" (we apply the settings) or "onboard mode" (the mouse's own memory).
 - **App rules** switch profiles when a given app is in the foreground. This uses `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)`, which is push-based and costs nothing while idle. It's off by default.
 
@@ -199,13 +199,13 @@ enum Command {
 
 There are **two processes** (DECISIONS #8):
 - **The main process** is always running. It holds the engine, the tray icon and the native tray flyout, at ~10–12 MB.
-- **The window process** (`open-peripherals.exe --window`, GPUI) runs only while the control window is open. It's started on demand and talks to the engine over a named pipe (`\\.\pipe\open-peripherals`) using the `Command`/`Event` API, which is plain serde data. Closing the window ends the process, and all of its memory goes with it.
+- **The window process** (`OpenMode.exe --window`, GPUI) runs only while the control window is open. It's started on demand and talks to the engine over a named pipe (`\\.\pipe\OpenMode`) using the `Command`/`Event` API, which is plain serde data. Closing the window ends the process, and all of its memory goes with it.
 
-GPUI can't keep running with zero windows on Windows, and it never gives its memory back (S2), so this split is what keeps the app light. The same pipe lets `op-cli` and other tools talk to the running app later instead of fighting it for the device.
+GPUI can't keep running with zero windows on Windows, and it never gives its memory back (S2), so this split is what keeps the app light. The same pipe lets `om-cli` and other tools talk to the running app later instead of fighting it for the device.
 
 ---
 
-## 5. UI (`op-app`)
+## 5. UI (`om-app`)
 
 - **Tray (always on):** a Win32 message loop on its own thread. The icon is drawn with `tiny-skia` and cached. The tooltip shows every battery, and the menu has quick switches for profiles and DPI.
 - **Tray flyout (main process, native):** a Win32 popup drawn with `tiny-skia` from the design tokens. It opens instantly and shows batteries plus quick switches. It's the everyday surface.
@@ -218,7 +218,7 @@ GPUI can't keep running with zero windows on Windows, and it never gives its mem
   Closing the window ends its process, so no GPU surface or GPUI memory stays alive while idle. If we want ready-made widgets, `gpui-component` provides them.
 - **Toasts:** low battery (once per discharge), device connected, profile switched (optional). They are shell balloon notifications from the tray icon.
 - **As built (M4):**
-  - `op-app/src/app.rs`: the UI thread (hidden tray window, menu, flyout window).
+  - `om-app/src/app.rs`: the UI thread (hidden tray window, menu, flyout window).
   - `model.rs`: what to show, pure and tested.
   - `icon.rs` and `flyout.rs`: tiny-skia drawing; the flyout text is GDI.
   - `theme.rs`: generated from the tokens.

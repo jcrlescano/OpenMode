@@ -5,7 +5,7 @@
 <title>Mouse device page</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="theme.css">
-<link rel="stylesheet" href="ds/openperipherals/components/bundle.css">
+<link rel="stylesheet" href="ds/openmode/components/bundle.css">
 </head>
 <body>
 <x-dc>
@@ -18,7 +18,7 @@ a{color:inherit;text-decoration:none}a:hover{color:inherit}
 </helmet>
 <div class="win" data-theme="{{theme}}">
   <header class="win__bar">
-    <span class="win__brand">open-peripherals</span>
+    <span class="win__brand">OpenMode</span>
     <span class="win__ctl">
       <button aria-label="Minimize"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1 6h10" stroke="currentColor" stroke-width="1.2"></path></svg></button>
       <button aria-label="Maximize"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.2"></rect></svg></button>
@@ -31,62 +31,62 @@ a{color:inherit;text-decoration:none}a:hover{color:inherit}
       <div class="dev-head">
         <span class="dev-head__glyph"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="6"></rect><path d="M12 7v4"></path></svg></span>
         <div class="dev-head__text">
-          <h1 class="op-title">PRO X 2</h1>
-          <div class="row"><span class="op-pill op-pill--connected">Connected</span><span class="op-caption">Logitech · Host mode</span></div>
+          <h1 class="om-title">PRO X 2</h1>
+          <div class="row"><span class="om-pill om-pill--connected">Connected</span><span class="om-caption">Logitech · Host mode</span></div>
         </div>
-        <button class="op-btn op-btn--ghost" aria-label="Refresh now"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg></button>
+        <button class="om-btn om-btn--ghost" aria-label="Refresh now"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"></path><path d="M20 4v7h-7"></path></svg></button>
       </div>
       <div class="cols">
         <div class="stack">
-          <section class="op-panel">
-            <div class="op-panel__head"><h2 class="op-heading">Battery</h2><span class="op-caption">Read 1 min ago</span></div>
-            <div class="op-battery op-battery--lg">
-              <div class="op-battery__cells"><i class="op-battery__cell is-on"></i><i class="op-battery__cell is-on"></i><i class="op-battery__cell is-on"></i><i class="op-battery__cell is-on"></i><i class="op-battery__cell is-on"></i><i class="op-battery__cell is-on"></i><i class="op-battery__cell is-on"></i><i class="op-battery__cell is-on"></i><i class="op-battery__cell is-on"></i><i class="op-battery__cell"></i></div>
-              <span class="op-mono" style="font-size: 40px; line-height: 44px; font-weight: 500; letter-spacing: -0.02em;">87%</span>
+          <section class="om-panel">
+            <div class="om-panel__head"><h2 class="om-heading">Battery</h2><span class="om-caption">Read 1 min ago</span></div>
+            <div class="om-battery om-battery--lg">
+              <div class="om-battery__cells"><i class="om-battery__cell is-on"></i><i class="om-battery__cell is-on"></i><i class="om-battery__cell is-on"></i><i class="om-battery__cell is-on"></i><i class="om-battery__cell is-on"></i><i class="om-battery__cell is-on"></i><i class="om-battery__cell is-on"></i><i class="om-battery__cell is-on"></i><i class="om-battery__cell is-on"></i><i class="om-battery__cell"></i></div>
+              <span class="om-mono" style="font-size: 40px; line-height: 44px; font-weight: 500; letter-spacing: -0.02em;">87%</span>
             </div>
             <dl class="kv"><dt>Status</dt><dd>Discharging</dd><dt>Source</dt><dd>HID++ 0x1004</dd></dl>
           </section>
-          <section class="op-panel">
-            <div class="op-panel__head"><h2 class="op-heading">Performance</h2></div>
+          <section class="om-panel">
+            <div class="om-panel__head"><h2 class="om-heading">Performance</h2></div>
             <div>
-              <div class="op-setting"><div><div class="op-setting__label">Polling rate</div><div class="op-setting__desc">Higher is smoother and uses more battery.</div></div>
-                <div class="op-seg" role="group" aria-label="Polling rate"><button aria-pressed="false">125 Hz</button><button aria-pressed="false">250 Hz</button><button aria-pressed="false">500 Hz</button><button aria-pressed="true">1000 Hz</button></div></div>
-              <div class="op-setting"><div><div class="op-setting__label">Host mode</div><div class="op-setting__desc">Use the DPI and polling rate set here, not the ones stored in the mouse. Off again when the mouse is switched off.</div></div>
-                <span class="op-switch"><input type="checkbox" id="host" checked aria-label="Host mode"><span class="op-switch__track"></span></span></div>
+              <div class="om-setting"><div><div class="om-setting__label">Polling rate</div><div class="om-setting__desc">Higher is smoother and uses more battery.</div></div>
+                <div class="om-seg" role="group" aria-label="Polling rate"><button aria-pressed="false">125 Hz</button><button aria-pressed="false">250 Hz</button><button aria-pressed="false">500 Hz</button><button aria-pressed="true">1000 Hz</button></div></div>
+              <div class="om-setting"><div><div class="om-setting__label">Host mode</div><div class="om-setting__desc">Use the DPI and polling rate set here, not the ones stored in the mouse. Off again when the mouse is switched off.</div></div>
+                <span class="om-switch"><input type="checkbox" id="host" checked aria-label="Host mode"><span class="om-switch__track"></span></span></div>
             </div>
           </section>
         </div>
         <div class="stack">
-          <section class="op-panel">
-            <div class="op-panel__head"><h2 class="op-heading">Sensitivity (DPI)</h2></div>
-            <div class="row" style="align-items: baseline; gap: 8px;"><span class="op-mono" style="font-size: 40px; line-height: 44px; font-weight: 500; letter-spacing: -0.02em;">800</span><span class="op-caption">DPI</span></div>
+          <section class="om-panel">
+            <div class="om-panel__head"><h2 class="om-heading">Sensitivity (DPI)</h2></div>
+            <div class="row" style="align-items: baseline; gap: 8px;"><span class="om-mono" style="font-size: 40px; line-height: 44px; font-weight: 500; letter-spacing: -0.02em;">800</span><span class="om-caption">DPI</span></div>
             <div class="row" style="flex-wrap: nowrap;">
-              <button class="op-btn op-btn--secondary" aria-label="50 DPI lower">−</button>
-              <div class="op-slider" style="flex: 1;"><input type="range" id="dpi" min="0" max="100" value="38" aria-label="DPI"><span class="op-slider__value">800 DPI</span></div>
-              <button class="op-btn op-btn--secondary" aria-label="50 DPI higher">+</button>
+              <button class="om-btn om-btn--secondary" aria-label="50 DPI lower">−</button>
+              <div class="om-slider" style="flex: 1;"><input type="range" id="dpi" min="0" max="100" value="38" aria-label="DPI"><span class="om-slider__value">800 DPI</span></div>
+              <button class="om-btn om-btn--secondary" aria-label="50 DPI higher">+</button>
             </div>
-            <div class="op-dpi">
-              <button class="op-dpi__stage"><span class="op-label">STAGE 1</span><span class="op-mono">400</span></button>
-              <button class="op-dpi__stage is-active" aria-pressed="true"><span class="op-label">ACTIVE</span><span class="op-mono">800</span></button>
-              <button class="op-dpi__stage"><span class="op-label">STAGE 3</span><span class="op-mono">1600</span></button>
-              <button class="op-dpi__stage"><span class="op-label">STAGE 4</span><span class="op-mono">3200</span></button>
+            <div class="om-dpi">
+              <button class="om-dpi__stage"><span class="om-label">STAGE 1</span><span class="om-mono">400</span></button>
+              <button class="om-dpi__stage is-active" aria-pressed="true"><span class="om-label">ACTIVE</span><span class="om-mono">800</span></button>
+              <button class="om-dpi__stage"><span class="om-label">STAGE 3</span><span class="om-mono">1600</span></button>
+              <button class="om-dpi__stage"><span class="om-label">STAGE 4</span><span class="om-mono">3200</span></button>
             </div>
-            <p class="op-caption" style="margin: 0;">The forward button steps through these stages; its own click is off while this profile is in use.</p>
+            <p class="om-caption" style="margin: 0;">The forward button steps through these stages; its own click is off while this profile is in use.</p>
             <div class="row">
-              <button class="op-btn op-btn--secondary">400</button><button class="op-btn op-btn--secondary" style="border-color: var(--accent); background: var(--accent-soft); color: var(--accent);">800</button><button class="op-btn op-btn--secondary">1200</button><button class="op-btn op-btn--secondary">1600</button><button class="op-btn op-btn--secondary">3200</button><button class="op-btn op-btn--secondary">6400</button>
+              <button class="om-btn om-btn--secondary">400</button><button class="om-btn om-btn--secondary" style="border-color: var(--accent); background: var(--accent-soft); color: var(--accent);">800</button><button class="om-btn om-btn--secondary">1200</button><button class="om-btn om-btn--secondary">1600</button><button class="om-btn om-btn--secondary">3200</button><button class="om-btn om-btn--secondary">6400</button>
             </div>
-            <p class="op-caption" style="margin: 0;">100–44000 DPI in the sensor's own steps · HID++ 0x2202 · Sent when you let go, then read back from the mouse. The slider runs on a log scale.</p>
+            <p class="om-caption" style="margin: 0;">100–44000 DPI in the sensor's own steps · HID++ 0x2202 · Sent when you let go, then read back from the mouse. The slider runs on a log scale.</p>
           </section>
-          <section class="op-panel">
-            <div class="op-panel__head"><h2 class="op-heading">Buttons</h2><span class="op-caption">Planned (M9)</span></div>
+          <section class="om-panel">
+            <div class="om-panel__head"><h2 class="om-heading">Buttons</h2><span class="om-caption">Planned (M9)</span></div>
             <div class="map">
-              <span class="op-muted">Left</span><span class="op-muted" aria-hidden="true">→</span><span class="map__to">Left click</span>
-              <span class="op-muted">Right</span><span class="op-muted" aria-hidden="true">→</span><span class="map__to">Right click</span>
-              <span class="op-muted">Wheel</span><span class="op-muted" aria-hidden="true">→</span><span class="map__to">Middle click</span>
-              <span class="op-muted">Back</span><span class="op-muted" aria-hidden="true">→</span><span class="map__to">Back</span>
-              <span class="op-muted">Forward</span><span class="op-muted" aria-hidden="true">→</span><span class="map__to" style="color: var(--accent);">DPI stages</span>
+              <span class="om-muted">Left</span><span class="om-muted" aria-hidden="true">→</span><span class="map__to">Left click</span>
+              <span class="om-muted">Right</span><span class="om-muted" aria-hidden="true">→</span><span class="map__to">Right click</span>
+              <span class="om-muted">Wheel</span><span class="om-muted" aria-hidden="true">→</span><span class="map__to">Middle click</span>
+              <span class="om-muted">Back</span><span class="om-muted" aria-hidden="true">→</span><span class="map__to">Back</span>
+              <span class="om-muted">Forward</span><span class="om-muted" aria-hidden="true">→</span><span class="map__to" style="color: var(--accent);">DPI stages</span>
             </div>
-            <p class="op-caption" style="margin: 0;">This mouse has no 0x1B04, so remapping will go through onboard profiles. Today only the DPI stage button exists (0x8110, from a profile).</p>
+            <p class="om-caption" style="margin: 0;">This mouse has no 0x1B04, so remapping will go through onboard profiles. Today only the DPI stage button exists (0x8110, from a profile).</p>
           </section>
         </div>
       </div>

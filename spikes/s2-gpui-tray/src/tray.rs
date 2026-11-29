@@ -175,7 +175,7 @@ fn run() {
         nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         nid.uCallbackMessage = WM_TRAY;
         nid.hIcon = LoadIconW(std::ptr::null_mut(), IDI_APPLICATION);
-        let tip = wide("open-peripherals S2 (click: open, right-click: menu)");
+        let tip = wide("OpenMode S2 (click: open, right-click: menu)");
         let n = tip.len().min(nid.szTip.len() - 1);
         nid.szTip[..n].copy_from_slice(&tip[..n]);
         if Shell_NotifyIconW(NIM_ADD, &nid) == 0 {

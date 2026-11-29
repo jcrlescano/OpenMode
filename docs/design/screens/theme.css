@@ -1,4 +1,4 @@
-/* open-peripherals theme variables, copied from the design system's tokens.json. Light is the default; dark is scoped by data-theme. */
+/* OpenMode theme variables, copied from the design system's tokens.json. Light is the default; dark is scoped by data-theme. */
 :root, [data-theme="light"] {
   --surface-0: #f2f4f7; --surface-1: #ffffff; --surface-2: #e7eaf0; --surface-3: #dce1e9;
   --line: #d3d8e0; --line-strong: #8a93a3;
@@ -46,7 +46,7 @@
 .kv dd { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .map { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px 12px; font-size: 13px; }
 .map__to { font-weight: 500; }
-.op-navrow { color: var(--ink); }
-.op-navrow:hover { background: var(--surface-3); }
-.op-navrow.is-selected { background: var(--accent-soft); color: var(--accent); }
+.om-navrow { color: var(--ink); }
+.om-navrow:hover { background: var(--surface-3); }
+.om-navrow.is-selected { background: var(--accent-soft); color: var(--accent); }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: var(--surface-1); font: 500 13px/18px var(--font-sans); color: var(--ink); cursor: pointer; }

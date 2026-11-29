@@ -57,7 +57,7 @@ impl Render for Panel {
             .size_full()
             .bg(rgb(0xF5F6F8))
             .text_color(rgb(0x1B1F24))
-            .child(div().text_xl().child("open-peripherals · S2"))
+            .child(div().text_xl().child("OpenMode · S2"))
             .child(SharedString::from(format!(
                 "working set {:.1} MB, private {:.1} MB",
                 m.working_set_mb, m.private_mb

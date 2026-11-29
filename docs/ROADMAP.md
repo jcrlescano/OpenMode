@@ -1,4 +1,4 @@
-# open-peripherals — Roadmap
+# OpenMode — Roadmap
 
 Each milestone ends with something you can run, plus a short list of **done when** checks.
 - **Estimates** are for one developer working part-time (about 10 h/week), so treat them as relative sizes.
@@ -7,7 +7,7 @@ Each milestone ends with something you can run, plus a short list of **done when
 | # | Milestone | Size | Status |
 |---|---|---|---|
 | 0 | Spikes | 1 week | ◐ |
-| 1 | Foundations + `op probe` | 1 week | ☑ |
+| 1 | Foundations + `om probe` | 1 week | ☑ |
 | 2 | Monitoring: Logitech + HyperX | 2 weeks | ☑ |
 | 3 | Engine | 2 weeks | ☑ |
 | 4 | Tray app (**first usable build, v0.1**) | 2 weeks | ◐ |
@@ -41,45 +41,45 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 ## M1: Foundations
 
-- [x] Cargo workspace with `op-core`, `op-hid`, `op-protocols`, `op-devices`, `op-engine`, `op-cli`, `op-app` (empty).
-- [x] `op-core`: `DeviceKey`, `DeviceInfo`, `Reading`, `ChargeState`, the `Device` accessor trait, the capability traits (Battery, Dpi), `SettingDesc`/`SettingKind`/`Value`, `Error`.
-- [x] `op-hid`: `Transport` trait (`write`, `read_timeout`, `info`), the hidapi implementation, enumeration that returns `HidInfo { vid, pid, usage_page, usage, in_len, out_len, path, serial }`, and `MockTransport` (a scripted request → reply list).
-- [x] `op-cli`: `op probe` (table of every HID interface) and `op sniff <path>` (hex dump of input reports, Ctrl+C to stop).
+- [x] Cargo workspace with `om-core`, `om-hid`, `om-protocols`, `om-devices`, `om-engine`, `om-cli`, `om-app` (empty).
+- [x] `om-core`: `DeviceKey`, `DeviceInfo`, `Reading`, `ChargeState`, the `Device` accessor trait, the capability traits (Battery, Dpi), `SettingDesc`/`SettingKind`/`Value`, `Error`.
+- [x] `om-hid`: `Transport` trait (`write`, `read_timeout`, `info`), the hidapi implementation, enumeration that returns `HidInfo { vid, pid, usage_page, usage, in_len, out_len, path, serial }`, and `MockTransport` (a scripted request → reply list).
+- [x] `om-cli`: `om probe` (table of every HID interface) and `om sniff <path>` (hex dump of input reports, Ctrl+C to stop).
 - [x] Repo hygiene: `rustfmt.toml`, `clippy.toml`, `deny.toml` (cargo-deny for licenses), `.gitignore`, README. (The license file waits for DECISIONS #6.)
 
 **Done when:**
-- `op probe` lists your receiver and the HyperX dongle with the right usage pages.
+- `om probe` lists your receiver and the HyperX dongle with the right usage pages.
 - `cargo clippy --all-targets -- -D warnings` is clean.
 
-**Status (2026-11-28):** done. `op probe` shows the receiver `046D:C54D` with `FF00:0001` (7/7) and `FF00:0002` (20/20). The headset plugged in was a **Cloud III S Wireless `03F0:06BE`** (`FF13:0001`, 62/62), not the Cloud Alpha Wireless. See [spikes/S1.md](spikes/S1.md).
+**Status (2026-11-28):** done. `om probe` shows the receiver `046D:C54D` with `FF00:0001` (7/7) and `FF00:0002` (20/20). The headset plugged in was a **Cloud III S Wireless `03F0:06BE`** (`FF13:0001`, 62/62), not the Cloud Alpha Wireless. See [spikes/S1.md](spikes/S1.md).
 
 ## M2: Monitoring for your two devices
 
-- [x] `op-protocols::hidpp`:
+- [x] `om-protocols::hidpp`:
   - frame encode/decode and error decode
   - IRoot getFeature, IFeatureSet, DeviceName
   - battery parsers for 0x1000, 0x1001 and 0x1004
-- [x] `op-devices::logitech`:
+- [x] `om-devices::logitech`:
   - receiver endpoint with a slot scan
   - a feature-index cache
   - a battery capability that tries 0x1004 → 0x1000 → 0x1001
   - asleep (error 0x09) mapped to a connection state, not an error
   - push events through `on_input`
-- [x] `op-protocols::hyperx` + `op-devices::hyperx`: a `HyperxSpec` for the **Cloud III S Wireless** (`03F0:06BE`, control on `01C0:0001`) with battery, charging and link (DECISIONS #9). Confirmed on hardware.
-- [x] `op read` prints every device with its battery, state and source.
+- [x] `om-protocols::hyperx` + `om-devices::hyperx`: a `HyperxSpec` for the **Cloud III S Wireless** (`03F0:06BE`, control on `01C0:0001`) with battery, charging and link (DECISIONS #9). Confirmed on hardware.
+- [x] `om read` prints every device with its battery, state and source.
 - [x] Fixtures: real captured frames in `tests/fixtures/logitech/` and `tests/fixtures/hyperx/` (SUPERLIGHT 2 discovery + battery; Cloud III S descriptors + link/battery/charging read).
 
 **Done when:**
-- `op read` shows both devices with the right percentage (compare against G HUB / NGENUITY).
+- `om read` shows both devices with the right percentage (compare against G HUB / NGENUITY).
 - Turning the mouse off shows "asleep", not an error.
 - The parsers have 100% branch coverage on the fixtures.
 
 **Status (2026-11-28):** done.
-- `op read` shows both devices, each found in ~60–75 ms and each replayed from a captured fixture:
+- `om read` shows both devices, each found in ~60–75 ms and each replayed from a captured fixture:
   - `PRO X 2 · mouse · connected · 49% · discharging · hidpp 0x1004`
   - `HyperX Cloud III S Wireless · headset · connected · 31% · discharging · 3765 mV`
 - The HID++ endpoint also listens on the receiver's short collection (`FF00:0001`). On Windows, that's where the "device unreachable" errors and the `0x41` connection notices arrive.
-- **Mouse off, checked on hardware:** the receiver answered "unreachable" on the short collection in 20 ms, and `op read` lists the mouse as asleep instead of failing.
+- **Mouse off, checked on hardware:** the receiver answered "unreachable" on the short collection in 20 ms, and `om read` lists the mouse as asleep instead of failing.
 - **The percentages match G HUB and NGENUITY**, as you confirmed.
 - **Deferred:** branch coverage isn't measured. It moves to M10 (`cargo llvm-cov` in CI).
 
@@ -90,14 +90,14 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 - [x] State store + `Arc<Snapshot>` publication with a generation number.
 - [x] `Command::{Refresh, Get, Set}` with replies, and read-back verification.
 - [x] Config file (`config.toml`) with load/save and defaults. Device names are cached on disk (`cache.toml`), so a device that is asleep at startup still shows its real name. *(Caching feature indexes is deferred: discovery already takes only ~60–75 ms.)*
-- [x] `op watch`: a CLI that subscribes to snapshots and prints changes. This is the engine's test harness.
+- [x] `om watch`: a CLI that subscribes to snapshots and prints changes. This is the engine's test harness.
 
 **Done when:**
 - Unplugging and replugging the receiver is picked up within 1 s with no polling.
 - A battery change arrives through a push event.
 - Idle CPU is 0.0% in Task Manager over 5 minutes.
 
-**Status (2026-11-28):** done. Built and tested (10 engine tests with mock devices and a fake clock), and run on the hardware with `op watch`:
+**Status (2026-11-28):** done. Built and tested (10 engine tests with mock devices and a fake clock), and run on the hardware with `om watch`:
 - **Push event: confirmed.** The headset pushed 31% → 30% without being polled.
 - **Idle CPU:** 0.03 s in 85 s (~0.04%) quiet. With G HUB running, each mouse click arrives as a MouseButtonSpy (`0x8110`) report that G HUB turned on. That costs ~0.15 ms per report, ~0.1% while clicking.
 - **RAM:** 8.9–9.7 MB working set (release build).
@@ -108,7 +108,7 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 ## M4: Tray app (v0.1, the first usable build)
 
-- [x] `op-app` with no window: the tray icon is on the UI thread and the engine on its own. The icon is rendered with tiny-skia (battery outline and fill, the number from 24 px, a bolt while charging, dashed when unknown), follows the taskbar theme, and is cached.
+- [x] `om-app` with no window: the tray icon is on the UI thread and the engine on its own. The icon is rendered with tiny-skia (battery outline and fill, the number from 24 px, a bolt while charging, dashed when unknown), follows the taskbar theme, and is cached.
 - [x] Tooltip, right-click menu (Open is disabled until M7, Refresh, Start with Windows, Exit).
 - [x] Native tray flyout (DECISIONS #8): a Win32 popup drawn with tiny-skia from the design tokens, showing batteries and connection state. Quick switches are added in M5/M8.
 - [x] Low/critical notifications, once per discharge cycle (re-armed by charging or +5 points). They use shell balloon notifications, which Windows 10/11 shows as toasts, so no WinRT or Start-menu shortcut is needed.
@@ -121,12 +121,12 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 - It runs for a full day with the right numbers.
 - Idle RAM is under the target.
 - No icon is left behind after it's killed.
-- Every connected device's battery is readable on the taskbar at a glance, and nothing from open-peripherals is drawn over a full-screen game.
+- Every connected device's battery is readable on the taskbar at a glance, and nothing from OpenMode is drawn over a full-screen game.
 
 **Status (2026-11-28):** built (101 tests; colours generated from `tokens.json` by `build.rs`), and run on this machine:
 - **Memory:** 2.3 MB private working set (the "Memory" column in Task Manager), 18 MB total working set including shared system DLLs.
 - A second launch exits in 27 ms and opens the first instance's flyout. A close message shuts the app down cleanly in 12 ms, removing the icon.
-- `--crash-test` writes `%APPDATA%\open-peripherals\crash.log`, removes the icon, and exits.
+- `--crash-test` writes `%APPDATA%\OpenMode\crash.log`, removes the icon, and exits.
 - The tray icon has a fixed GUID, so a new instance removes the dead icon a killed one left behind.
 - The flyout and icons were checked as rendered images in both themes (`--features ui-snapshot`).
 - **Taskbar indicator:** placed left of the tray (126×48 px for two devices), headset 30% in warn amber, mouse 47%, transparent over the taskbar (checked with a screen capture). An unreliable `ABN_FULLSCREENAPP` notice had it hidden; full-screen is now judged from `SHQueryUserNotificationState` and from whether the foreground window covers its monitor.
@@ -134,11 +134,11 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 ## M5: Control for Logitech
 
-- [x] `Dpi` capability over 0x2202 (SUPERLIGHT 2): the sensor's segmented ranges are read at runtime (`op_core::DpiRange`, 100–44 000 in 9 segments), plus the current DPI. Writes keep the LOD and are read back. 0x2202 holds only the current DPI; the stages live in the onboard profile (M9).
+- [x] `Dpi` capability over 0x2202 (SUPERLIGHT 2): the sensor's segmented ranges are read at runtime (`om_core::DpiRange`, 100–44 000 in 9 segments), plus the current DPI. Writes keep the LOD and are read back. 0x2202 holds only the current DPI; the stages live in the onboard profile (M9).
 - [x] Generic settings: `report_rate` over 0x8061, with the choices taken from the device's supported-rate list (up to 8 kHz on newer firmware).
 - [ ] Legacy 0x2201/0x8060 paths only once a second mouse needs them.
-- [x] 0x8100 host/onboard mode switch, with a clear warning (`op set DEVICE host_mode on|off`).
-- [x] `op get [device]` and `op set DEVICE SETTING VALUE` (`dpi`, `report_rate`, `host_mode`, or any listed id). Every write is read back. DPI and rate are refused in onboard mode, with an explanation.
+- [x] 0x8100 host/onboard mode switch, with a clear warning (`om set DEVICE host_mode on|off`).
+- [x] `om get [device]` and `om set DEVICE SETTING VALUE` (`dpi`, `report_rate`, `host_mode`, or any listed id). Every write is read back. DPI and rate are refused in onboard mode, with an explanation.
 
 **Done when:**
 - Changing DPI from the CLI is confirmed by the mouse's behavior and by G HUB showing the same value.
@@ -148,19 +148,19 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 - **DPI changed from the CLI and confirmed** by feel and by the mouse's read-back. Whether G HUB shows the same value was not checked (optional; G HUB runs its own host-mode values anyway).
 - **Survives a reconnect? Documented: no.** Host mode and its values reset when the mouse is powered off. Re-applying on connect is M8.
 - The legacy 0x2201/0x8060 paths stay unbuilt until a second mouse needs them.
-- **Writes confirmed on the mouse** (S3, and `op set`): DPI 1600 → 800 and polling rate 1000 → 500 Hz, both read back, then restored. The rate write is also confirmed by the mouse's own rate-change event.
+- **Writes confirmed on the mouse** (S3, and `om set`): DPI 1600 → 800 and polling rate 1000 → 500 Hz, both read back, then restored. The rate write is also confirmed by the mouse's own rate-change event.
 - **0x8061 reads take the link** (1 = Lightspeed, 0 = cable), a fact from OpenMouse. Without it the cable rate reads back.
 - **With G HUB running, G HUB keeps the mouse in host mode** and may re-apply its own values. Close G HUB when changing settings here.
 - Still open:
   - receiver replug and G HUB display (optional, skipped).
 - **Checked with you (G HUB closed):**
-  - The onboard-mode refusal works: `op set dpi 800` was refused and nothing changed.
+  - The onboard-mode refusal works: `om set dpi 800` was refused and nothing changed.
   - `host_mode on` then `dpi 800` works (1600 → 800, read back).
   - **Host mode does not survive a power-off.** Off and on again, the mouse is back on its stored profile: 1600 DPI, 1000 Hz, which you had saved to onboard memory with G HUB.
   - So host-mode settings must be re-applied every time the mouse connects. That is M8 (profiles applied on connect); the engine already reports connections.
 - Codecs for 0x2202, 0x8061 and 0x8100, tested on the S3 bytes.
 - The driver exposes `Dpi` plus the `report_rate` and `host_mode` settings.
-- `op get` on the mouse: 1600 DPI, range 100–44 000, 1000 Hz of 125 Hz–8 kHz, host mode on.
+- `om get` on the mouse: 1600 DPI, range 100–44 000, 1000 Hz of 125 Hz–8 kHz, host mode on.
 - The fixture was re-recorded with the full discovery.
 
 ## M6: Control for HyperX
@@ -174,8 +174,8 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 ## M7: GPUI control window (v0.2, separate process)
 
-- [x] Named-pipe server in the main process carrying `Command`/`Event` as serde JSON. There are two pipes per client: `\\.\pipe\open-peripherals-<user>-events` and `…-commands`, because synchronous I/O on one pipe handle is serialised. `open-peripherals.exe --window` connects as a client (DECISIONS #8). One window at a time: a second Open focuses it. The test client is `op ipc`.
-- [x] Theme: `build.rs` generates it from `tokens.json` (done in M4). Fonts: Space Grotesk, IBM Plex Sans and IBM Plex Mono (SIL OFL 1.1) are embedded and registered by the window process only; Segoe UI Variable and Cascadia Mono are the fallback. Sources and licences: `crates/op-app/assets/fonts/README.md`. Window 960 × 640 by default, sidebar 264 px, as in the design.
+- [x] Named-pipe server in the main process carrying `Command`/`Event` as serde JSON. There are two pipes per client: `\\.\pipe\OpenMode-<user>-events` and `…-commands`, because synchronous I/O on one pipe handle is serialised. `OpenMode.exe --window` connects as a client (DECISIONS #8). One window at a time: a second Open focuses it. The test client is `om ipc`.
+- [x] Theme: `build.rs` generates it from `tokens.json` (done in M4). Fonts: Space Grotesk, IBM Plex Sans and IBM Plex Mono (SIL OFL 1.1) are embedded and registered by the window process only; Segoe UI Variable and Cascadia Mono are the fallback. Sources and licences: `crates/om-app/assets/fonts/README.md`. Window 960 × 640 by default, sidebar 264 px, as in the design.
 - [x] Components: BatteryGauge, StatusPill, Banner, Button, Switch, SegmentedControl, Slider, SettingRow and DeviceListItem. The Slider sends one write on release (or on arrow-key release), and DPI uses a log scale that snaps to the sensor's real steps, next to presets and ± buttons. **DpiStages moves to M8:** the SUPERLIGHT 2 has no stage feature (0x2201), and stages kept in onboard memory are off limits, so stages become host-side profile data that follows the DPI button.
 - [x] Screens: the Sidebar, the device page (mouse: battery, DPI, polling rate, host mode with an onboard-mode banner; headset: battery, Audio, Power), the Empty and "app not running" states, and Settings (theme, battery alert thresholds, taskbar indicator, start with Windows, about). Settings saves config.toml and tells the tray app to reload it (`WM_APP_CONFIG`). (The tray flyout is native, see M4.)
 - [x] Theme: follows Windows live (the window and its title bar), or a fixed Light/Dark from Settings, which the tray flyout also uses.
@@ -214,7 +214,7 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 ## M10: Packaging, CI and releases (starts with M4)
 
 - [ ] GitHub Actions: fmt, clippy, test, cargo-deny, and a release build on tags.
-- [ ] Coverage report (`cargo llvm-cov`), with branch coverage for the `op-protocols` parsers (deferred from M2).
+- [ ] Coverage report (`cargo llvm-cov`), with branch coverage for the `om-protocols` parsers (deferred from M2).
 - [ ] Artifacts: a portable zip, then an installer (Inno Setup or MSIX). Code signing once there's a certificate.
 - [ ] An update check against GitHub Releases, which can be turned off.
 - [ ] A size budget enforced in CI: the release exe should be under 15 MB.

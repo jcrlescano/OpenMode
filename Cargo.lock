@@ -3601,6 +3601,78 @@ dependencies = [
 ]
 
 [[package]]
+name = "om-app"
+version = "0.0.1"
+dependencies = [
+ "crossbeam-channel",
+ "embed-resource",
+ "futures",
+ "gpui",
+ "om-core",
+ "om-devices",
+ "om-engine",
+ "raw-window-handle",
+ "serde_json",
+ "tiny-skia 0.12.0",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "om-cli"
+version = "0.0.1"
+dependencies = [
+ "ctrlc",
+ "om-core",
+ "om-devices",
+ "om-engine",
+ "om-hid",
+ "om-protocols",
+]
+
+[[package]]
+name = "om-core"
+version = "0.0.1"
+
+[[package]]
+name = "om-devices"
+version = "0.0.1"
+dependencies = [
+ "om-core",
+ "om-hid",
+ "om-protocols",
+]
+
+[[package]]
+name = "om-engine"
+version = "0.0.1"
+dependencies = [
+ "crossbeam-channel",
+ "om-core",
+ "om-devices",
+ "om-hid",
+ "serde",
+ "serde_json",
+ "toml 1.2.3+spec-1.1.0",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "om-hid"
+version = "0.0.1"
+dependencies = [
+ "hidapi",
+ "om-core",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "om-protocols"
+version = "0.0.1"
+dependencies = [
+ "om-core",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3639,77 +3711,6 @@ dependencies = [
  "zbus_macros",
  "zeroize",
  "zvariant",
-]
-
-[[package]]
-name = "op-app"
-version = "0.0.1"
-dependencies = [
- "crossbeam-channel",
- "futures",
- "gpui",
- "op-core",
- "op-devices",
- "op-engine",
- "raw-window-handle",
- "serde_json",
- "tiny-skia 0.12.0",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "op-cli"
-version = "0.0.1"
-dependencies = [
- "ctrlc",
- "op-core",
- "op-devices",
- "op-engine",
- "op-hid",
- "op-protocols",
-]
-
-[[package]]
-name = "op-core"
-version = "0.0.1"
-
-[[package]]
-name = "op-devices"
-version = "0.0.1"
-dependencies = [
- "op-core",
- "op-hid",
- "op-protocols",
-]
-
-[[package]]
-name = "op-engine"
-version = "0.0.1"
-dependencies = [
- "crossbeam-channel",
- "op-core",
- "op-devices",
- "op-hid",
- "serde",
- "serde_json",
- "toml 1.2.3+spec-1.1.0",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "op-hid"
-version = "0.0.1"
-dependencies = [
- "hidapi",
- "op-core",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "op-protocols"
-version = "0.0.1"
-dependencies = [
- "op-core",
 ]
 
 [[package]]

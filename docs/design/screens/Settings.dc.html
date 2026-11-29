@@ -5,7 +5,7 @@
 <title>App settings</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="theme.css">
-<link rel="stylesheet" href="ds/openperipherals/components/bundle.css">
+<link rel="stylesheet" href="ds/openmode/components/bundle.css">
 </head>
 <body>
 <x-dc>
@@ -18,7 +18,7 @@ a{color:inherit;text-decoration:none}a:hover{color:inherit}
 </helmet>
 <div class="win" data-theme="{{theme}}">
   <header class="win__bar">
-    <span class="win__brand">open-peripherals</span>
+    <span class="win__brand">OpenMode</span>
     <span class="win__ctl">
       <button aria-label="Minimize"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1 6h10" stroke="currentColor" stroke-width="1.2"></path></svg></button>
       <button aria-label="Maximize"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.2"></rect></svg></button>
@@ -28,49 +28,49 @@ a{color:inherit;text-decoration:none}a:hover{color:inherit}
   <div class="win__body">
     <dc-import name="Sidebar" selected="settings" theme="{{theme}}" hint-size="264px,680px"></dc-import>
     <main class="win__main">
-      <h1 class="op-title">Settings</h1>
+      <h1 class="om-title">Settings</h1>
       <div class="cols">
         <div class="stack">
-          <section class="op-panel">
-            <div class="op-label">GENERAL</div>
+          <section class="om-panel">
+            <div class="om-label">GENERAL</div>
             <div>
-              <div class="op-setting"><div><div class="op-setting__label">Start with Windows</div><div class="op-setting__desc">Opens in the tray when you sign in.</div></div>
-                <span class="op-switch"><input type="checkbox" id="auto" checked aria-label="Start with Windows"><span class="op-switch__track"></span></span></div>
-              <div class="op-setting"><div><div class="op-setting__label">Theme</div><div class="op-setting__desc">This window and the tray flyout. System follows Windows.</div></div>
-                <div class="op-seg" role="group" aria-label="Theme"><button aria-pressed="true" style="font-family: var(--font-sans);">System</button><button aria-pressed="false" style="font-family: var(--font-sans);">Light</button><button aria-pressed="false" style="font-family: var(--font-sans);">Dark</button></div></div>
-              <div class="op-setting"><div><div class="op-setting__label">Battery on the taskbar</div><div class="op-setting__desc">Every connected device's battery, next to the tray. Hidden while a game runs full screen.</div></div>
-                <span class="op-switch"><input type="checkbox" id="taskbar" checked aria-label="Battery on the taskbar"><span class="op-switch__track"></span></span></div>
-              <div class="op-setting"><div><div class="op-setting__label">Tray icon shows</div><div class="op-setting__desc">Which device the tray number follows.</div></div>
-                <div class="op-seg" role="group" aria-label="Tray icon shows"><button aria-pressed="true" style="font-family: var(--font-sans);">Lowest</button><button aria-pressed="false" style="font-family: var(--font-sans);">Mouse</button><button aria-pressed="false" style="font-family: var(--font-sans);">Headset</button></div></div>
+              <div class="om-setting"><div><div class="om-setting__label">Start with Windows</div><div class="om-setting__desc">Opens in the tray when you sign in.</div></div>
+                <span class="om-switch"><input type="checkbox" id="auto" checked aria-label="Start with Windows"><span class="om-switch__track"></span></span></div>
+              <div class="om-setting"><div><div class="om-setting__label">Theme</div><div class="om-setting__desc">This window and the tray flyout. System follows Windows.</div></div>
+                <div class="om-seg" role="group" aria-label="Theme"><button aria-pressed="true" style="font-family: var(--font-sans);">System</button><button aria-pressed="false" style="font-family: var(--font-sans);">Light</button><button aria-pressed="false" style="font-family: var(--font-sans);">Dark</button></div></div>
+              <div class="om-setting"><div><div class="om-setting__label">Battery on the taskbar</div><div class="om-setting__desc">Every connected device's battery, next to the tray. Hidden while a game runs full screen.</div></div>
+                <span class="om-switch"><input type="checkbox" id="taskbar" checked aria-label="Battery on the taskbar"><span class="om-switch__track"></span></span></div>
+              <div class="om-setting"><div><div class="om-setting__label">Tray icon shows</div><div class="om-setting__desc">Which device the tray number follows.</div></div>
+                <div class="om-seg" role="group" aria-label="Tray icon shows"><button aria-pressed="true" style="font-family: var(--font-sans);">Lowest</button><button aria-pressed="false" style="font-family: var(--font-sans);">Mouse</button><button aria-pressed="false" style="font-family: var(--font-sans);">Headset</button></div></div>
             </div>
           </section>
-          <section class="op-panel">
-            <div class="op-label">ADVANCED</div>
+          <section class="om-panel">
+            <div class="om-label">ADVANCED</div>
             <div>
-              <div class="op-setting"><div><div class="op-setting__label">Remember last readings</div><div class="op-setting__desc">Shows the last known battery for devices that are off.</div></div>
-                <span class="op-switch"><input type="checkbox" id="rem" checked aria-label="Remember last readings"><span class="op-switch__track"></span></span></div>
-              <div class="op-setting"><div><div class="op-setting__label">Debug log</div><div class="op-setting__desc">Records every HID write to a log file.</div></div>
-                <span class="op-switch"><input type="checkbox" id="dbg" aria-label="Debug log"><span class="op-switch__track"></span></span></div>
+              <div class="om-setting"><div><div class="om-setting__label">Remember last readings</div><div class="om-setting__desc">Shows the last known battery for devices that are off.</div></div>
+                <span class="om-switch"><input type="checkbox" id="rem" checked aria-label="Remember last readings"><span class="om-switch__track"></span></span></div>
+              <div class="om-setting"><div><div class="om-setting__label">Debug log</div><div class="om-setting__desc">Records every HID write to a log file.</div></div>
+                <span class="om-switch"><input type="checkbox" id="dbg" aria-label="Debug log"><span class="om-switch__track"></span></span></div>
             </div>
-            <div class="row"><button class="op-btn op-btn--secondary">Open log folder</button><button class="op-btn op-btn--secondary">Copy device report</button></div>
+            <div class="row"><button class="om-btn om-btn--secondary">Open log folder</button><button class="om-btn om-btn--secondary">Copy device report</button></div>
           </section>
         </div>
         <div class="stack">
-          <section class="op-panel">
-            <div class="op-label">BATTERY</div>
+          <section class="om-panel">
+            <div class="om-label">BATTERY</div>
             <div>
-              <div class="op-setting"><div><div class="op-setting__label">Low battery at</div></div>
-                <div class="op-slider" style="width: 200px;"><input type="range" id="low" min="5" max="50" step="5" value="30" aria-label="Low battery threshold"><span class="op-slider__value">30%</span></div></div>
-              <div class="op-setting"><div><div class="op-setting__label">Critical at</div></div>
-                <div class="op-slider" style="width: 200px;"><input type="range" id="crit" min="5" max="30" step="5" value="15" aria-label="Critical battery threshold"><span class="op-slider__value">15%</span></div></div>
-              <div class="op-setting"><div><div class="op-setting__label">Notify me</div><div class="op-setting__desc">Once for each discharge, when a device reaches low and again at critical.</div></div>
-                <span class="op-switch"><input type="checkbox" id="notify" checked aria-label="Battery notifications"><span class="op-switch__track"></span></span></div>
-              <div class="op-setting"><div><div class="op-setting__label">Check every</div><div class="op-setting__desc">Devices that report changes on their own update right away.</div></div>
-                <div class="op-seg" role="group" aria-label="Poll interval"><button aria-pressed="false">30 s</button><button aria-pressed="true">1 min</button><button aria-pressed="false">5 min</button></div></div>
+              <div class="om-setting"><div><div class="om-setting__label">Low battery at</div></div>
+                <div class="om-slider" style="width: 200px;"><input type="range" id="low" min="5" max="50" step="5" value="30" aria-label="Low battery threshold"><span class="om-slider__value">30%</span></div></div>
+              <div class="om-setting"><div><div class="om-setting__label">Critical at</div></div>
+                <div class="om-slider" style="width: 200px;"><input type="range" id="crit" min="5" max="30" step="5" value="15" aria-label="Critical battery threshold"><span class="om-slider__value">15%</span></div></div>
+              <div class="om-setting"><div><div class="om-setting__label">Notify me</div><div class="om-setting__desc">Once for each discharge, when a device reaches low and again at critical.</div></div>
+                <span class="om-switch"><input type="checkbox" id="notify" checked aria-label="Battery notifications"><span class="om-switch__track"></span></span></div>
+              <div class="om-setting"><div><div class="om-setting__label">Check every</div><div class="om-setting__desc">Devices that report changes on their own update right away.</div></div>
+                <div class="om-seg" role="group" aria-label="Poll interval"><button aria-pressed="false">30 s</button><button aria-pressed="true">1 min</button><button aria-pressed="false">5 min</button></div></div>
             </div>
           </section>
-          <section class="op-panel">
-            <div class="op-label">ABOUT</div>
+          <section class="om-panel">
+            <div class="om-label">ABOUT</div>
             <dl class="kv"><dt>Version</dt><dd>0.1.0</dd><dt>Engine</dt><dd>2 drivers · 2 devices</dd><dt>Memory</dt><dd>11.4 MB</dd></dl>
           </section>
         </div>

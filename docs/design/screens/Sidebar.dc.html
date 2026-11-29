@@ -5,7 +5,7 @@
 <title>Sidebar</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="theme.css">
-<link rel="stylesheet" href="ds/openperipherals/components/bundle.css">
+<link rel="stylesheet" href="ds/openmode/components/bundle.css">
 </head>
 <body>
 <x-dc>
@@ -17,10 +17,10 @@ a{color:inherit;text-decoration:none}a:hover{color:inherit}
 </style>
 </helmet>
 <nav data-theme="{{theme}}" aria-label="Main" style="width: 264px; height: 680px; box-sizing: border-box; background: var(--surface-2); color: var(--ink); font-family: var(--font-sans); font-size: 14px; line-height: 20px; border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; gap: 2px;">
-  <div class="op-label" style="padding: 0 12px 8px;">DEVICES</div>
+  <div class="om-label" style="padding: 0 12px 8px;">DEVICES</div>
   <sc-for list="{{devices}}" as="d" hint-placeholder-count="2">
     <a href="{{d.href}}" class="{{d.cls}}">
-      <span class="op-device__glyph">
+      <span class="om-device__glyph">
         <sc-if value="{{d.isMouse}}" hint-placeholder-val="{{ true }}">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="6"></rect><path d="M12 7v4"></path></svg>
         </sc-if>
@@ -28,28 +28,28 @@ a{color:inherit;text-decoration:none}a:hover{color:inherit}
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 15v-3a8 8 0 0 1 16 0v3"></path><rect x="3" y="14" width="5" height="7" rx="2"></rect><rect x="16" y="14" width="5" height="7" rx="2"></rect></svg>
         </sc-if>
       </span>
-      <span class="op-device__name">{{d.name}}</span>
-      <span class="op-device__meta"><span class="op-mono" style="color: {{d.pctColor}};">{{d.pct}}</span>{{d.meta}}</span>
+      <span class="om-device__name">{{d.name}}</span>
+      <span class="om-device__meta"><span class="om-mono" style="color: {{d.pctColor}};">{{d.pct}}</span>{{d.meta}}</span>
     </a>
   </sc-for>
-  <div class="op-label" style="padding: 16px 12px 8px;">PROFILE</div>
-  <button class="op-switcher" aria-haspopup="listbox" aria-expanded="{{profileOpen}}" aria-label="Profile in use: {{profileName}}">
-    <span class="op-switcher__name">{{profileName}}</span>
-    <sc-if value="{{profileByRule}}" hint-placeholder-val="{{ true }}"><span class="op-pill op-pill--connected" style="font-size: 11px; line-height: 16px;">App rule</span></sc-if>
-    <svg class="op-switcher__chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="{{chevron}}"></path></svg>
+  <div class="om-label" style="padding: 16px 12px 8px;">PROFILE</div>
+  <button class="om-switcher" aria-haspopup="listbox" aria-expanded="{{profileOpen}}" aria-label="Profile in use: {{profileName}}">
+    <span class="om-switcher__name">{{profileName}}</span>
+    <sc-if value="{{profileByRule}}" hint-placeholder-val="{{ true }}"><span class="om-pill om-pill--connected" style="font-size: 11px; line-height: 16px;">App rule</span></sc-if>
+    <svg class="om-switcher__chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="{{chevron}}"></path></svg>
   </button>
   <sc-if value="{{profileOpen}}" hint-placeholder-val="{{ true }}">
-    <div class="op-switcher__menu" role="listbox" aria-label="Profiles">
+    <div class="om-switcher__menu" role="listbox" aria-label="Profiles">
       <sc-for list="{{profiles}}" as="p" hint-placeholder-count="3">
-        <div class="op-switcher__item" role="option" aria-selected="{{p.on}}">
-          <span class="op-switcher__check">{{p.check}}</span><span>{{p.name}}</span>
+        <div class="om-switcher__item" role="option" aria-selected="{{p.on}}">
+          <span class="om-switcher__check">{{p.check}}</span><span>{{p.name}}</span>
         </div>
       </sc-for>
-      <a href="{{profilesHref}}" class="op-switcher__item op-switcher__manage">Manage profiles…</a>
+      <a href="{{profilesHref}}" class="om-switcher__item om-switcher__manage">Manage profiles…</a>
     </div>
   </sc-if>
   <div style="flex-grow: 1;"></div>
-  <div class="op-label" style="padding: 8px 12px;">APP</div>
+  <div class="om-label" style="padding: 8px 12px;">APP</div>
   <a href="{{profilesHref}}" class="{{profilesCls}}" style="display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: var(--radius-md);">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="2"></rect><rect x="4" y="14" width="16" height="6" rx="2"></rect></svg>
     <span style="font-weight: 500;">Profiles</span>
@@ -69,8 +69,8 @@ class Component extends DCLogic {
     const devices = [
       { id: 'mouse', isMouse: true, isHeadset: false, name: 'PRO X 2', pct: '87%', pctColor: 'var(--ink)', meta: ' · Logitech', href: 'Main' + sfx + '.dc.html' },
       { id: 'headset', isMouse: false, isHeadset: true, name: 'HyperX Cloud III S Wireless', pct: '58%', pctColor: 'var(--accent)', meta: ' · Charging', href: 'Headset' + sfx + '.dc.html' }
-    ].map((d) => ({ ...d, cls: 'op-device' + (d.id === sel ? ' is-selected' : '') }));
-    const nav = (id) => 'op-navrow' + (id === sel ? ' is-selected' : '');
+    ].map((d) => ({ ...d, cls: 'om-device' + (d.id === sel ? ' is-selected' : '') }));
+    const nav = (id) => 'om-navrow' + (id === sel ? ' is-selected' : '');
     // Profile switcher: the profile in use (an app rule may have picked it).
     const active = this.props.active ?? 'valorant-rule';
     const activeId = active.replace('-rule', '');

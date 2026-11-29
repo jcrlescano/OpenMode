@@ -11,11 +11,11 @@ publish = false
 # license: undecided, see docs/DECISIONS.md #6
 
 [workspace.dependencies]
-op-core = { path = "crates/op-core" }
-op-hid = { path = "crates/op-hid" }
-op-protocols = { path = "crates/op-protocols" }
-op-devices = { path = "crates/op-devices" }
-op-engine = { path = "crates/op-engine" }
+om-core = { path = "crates/om-core" }
+om-hid = { path = "crates/om-hid" }
+om-protocols = { path = "crates/om-protocols" }
+om-devices = { path = "crates/om-devices" }
+om-engine = { path = "crates/om-engine" }
 hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
 windows-sys = "0.61"
 ctrlc = "3.5"

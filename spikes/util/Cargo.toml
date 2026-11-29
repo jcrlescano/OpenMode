@@ -5,5 +5,5 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-op-core.workspace = true
-op-hid.workspace = true
+om-core.workspace = true
+om-hid.workspace = true

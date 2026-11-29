@@ -1,9 +1,9 @@
 //! Throwaway helpers shared by the spikes: a minimal HID++ 2.0 request/reply
-//! loop and vendor-app detection. The real codec lands in op-protocols (M2).
+//! loop and vendor-app detection. The real codec lands in om-protocols (M2).
 
 use std::time::{Duration, Instant};
 
-use op_hid::{HidInfo, Transport, hex};
+use om_hid::{HidInfo, Transport, hex};
 
 pub const LOGITECH: u16 = 0x046D;
 pub const HYPERX_HP: u16 = 0x03F0;

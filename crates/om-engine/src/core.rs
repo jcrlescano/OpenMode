@@ -1,0 +1,917 @@
+//! The engine's logic without threads: endpoints, state store, poll schedule,
+//! backoff and commands. The worker loop (`worker.rs`) drives it; tests drive
+//! it directly with mock transports and an explicit clock.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use om_core::{Connection, Device, DeviceKey, DpiStage, DpiState, Error, Result, SettingId, Value};
+use om_devices::{DeviceEvent, Endpoint, driver_for, find_sibling};
+use om_hid::{HidInfo, Transport};
+
+use crate::config::{Cache, CachedDevice, Config, kind_from_str, kind_to_str};
+use crate::profiles::{DeviceProfile, Profile};
+use crate::state::{ActiveProfile, DeviceState, DpiInfo, SettingState, Snapshot, StagesInfo};
+
+/// Backoff for sleeping devices: 60 s, then 2 min, then 5 min.
+const ASLEEP_BACKOFF: [Duration; 3] = [
+    Duration::from_secs(60),
+    Duration::from_secs(120),
+    Duration::from_secs(300),
+];
+/// Deadline used when nothing is scheduled.
+pub(crate) const IDLE: Duration = Duration::from_secs(3600);
+
+/// Lists and opens HID interfaces (hidapi in production, mocks in tests).
+pub trait Backend {
+    fn enumerate(&mut self) -> Result<Vec<HidInfo>>;
+    fn open(&mut self, info: &HidInfo) -> Result<Box<dyn Transport>>;
+}
+
+/// Starts and stops the per-endpoint input readers.
+pub trait Readers {
+    /// Forward input reports from these interfaces, tagged with `endpoint`.
+    fn start(&mut self, endpoint: usize, interfaces: &[HidInfo]);
+    fn stop(&mut self, endpoint: usize);
+}
+
+struct Entry {
+    id: usize,
+    /// Primary interface path (identity of the endpoint).
+    path: String,
+    ep: Box<dyn Endpoint>,
+}
+
+struct Tracked {
+    endpoint: usize,
+    state: DeviceState,
+    next_poll: Instant,
+    /// Consecutive "asleep" polls.
+    asleep_polls: usize,
+    /// DPI and settings should be read again at the next successful poll
+    /// (the device woke up, or a refresh was asked for).
+    controls_stale: bool,
+    /// The device just connected: apply the active profile once its controls
+    /// have been read.
+    apply_on_read: bool,
+}
+
+/// Reads DPI and every setting value. A value that fails to read stays `None`.
+fn read_controls(d: &mut dyn Device) -> (Option<DpiInfo>, Vec<SettingState>) {
+    let dpi = d.dpi().and_then(|dpi| {
+        let caps = dpi.caps();
+        let current = dpi.get().ok()?.current()?;
+        Some(DpiInfo { current, caps })
+    });
+    let settings = match d.settings() {
+        Some(s) => {
+            let descs = s.describe().to_vec();
+            descs
+                .into_iter()
+                .map(|desc| SettingState {
+                    desc,
+                    value: s.get(desc.id).ok(),
+                })
+                .collect()
+        }
+        None => Vec::new(),
+    };
+    (dpi, settings)
+}
+
+pub struct Core {
+    backend: Box<dyn Backend>,
+    readers: Box<dyn Readers>,
+    config: Config,
+    entries: Vec<Entry>,
+    next_id: usize,
+    devices: BTreeMap<DeviceKey, Tracked>,
+    generation: u64,
+    dirty: bool,
+    cache: Cache,
+    cache_path: Option<PathBuf>,
+    /// Matching interfaces that could not be opened in the last rescan.
+    failed_opens: usize,
+    /// The profile picked by hand (tray, window), if any.
+    base: Option<Profile>,
+    /// The profile an app rule switched to; wins over `base` while set.
+    rule: Option<Profile>,
+    /// What the rule profile replaced, by device: put back when the rule ends
+    /// (where `base` doesn't say otherwise).
+    restore: BTreeMap<String, DeviceProfile>,
+    /// Devices whose controls were just read after connecting.
+    to_apply: Vec<DeviceKey>,
+    /// DPI stages running, by device (docs/spikes/S5.md).
+    stages: BTreeMap<DeviceKey, StageRun>,
+}
+
+impl std::fmt::Debug for Core {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Core")
+            .field("endpoints", &self.entries.len())
+            .field("devices", &self.devices.len())
+            .field("generation", &self.generation)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Core {
+    pub fn new(
+        backend: Box<dyn Backend>,
+        readers: Box<dyn Readers>,
+        config: Config,
+        cache_path: Option<PathBuf>,
+    ) -> Self {
+        let cache = cache_path.as_deref().map(Cache::load).unwrap_or_default();
+        Self {
+            backend,
+            readers,
+            config,
+            entries: Vec::new(),
+            next_id: 1,
+            devices: BTreeMap::new(),
+            generation: 0,
+            dirty: true,
+            cache,
+            cache_path,
+            failed_opens: 0,
+            base: None,
+            rule: None,
+            restore: BTreeMap::new(),
+            to_apply: Vec::new(),
+            stages: BTreeMap::new(),
+        }
+    }
+
+    /// True if the last rescan skipped a supported interface that failed to
+    /// open (often just not ready yet, right after it was plugged in).
+    pub fn wants_retry(&self) -> bool {
+        self.failed_opens > 0
+    }
+
+    /// Re-enumerates: drops endpoints whose interface is gone, opens new ones.
+    pub fn rescan(&mut self, now: Instant) -> Result<()> {
+        let list = self.backend.enumerate()?;
+        self.failed_opens = 0;
+        let trace = om_devices::trace_engine();
+
+        let gone: Vec<usize> = self
+            .entries
+            .iter()
+            .filter(|e| !list.iter().any(|i| i.path == e.path))
+            .map(|e| e.id)
+            .collect();
+        for id in gone {
+            self.drop_endpoint(id);
+        }
+
+        for info in &list {
+            if self.entries.iter().any(|e| e.path == info.path) {
+                continue;
+            }
+            let Some(driver) = driver_for(info) else {
+                continue;
+            };
+            let t = match self.backend.open(info) {
+                Ok(t) => t,
+                Err(e) => {
+                    // Not ready yet, or held exclusively: the worker retries.
+                    if trace {
+                        eprintln!(
+                            "engine: open {:04X}:{:04X} {:04X}:{:04X} failed: {e}",
+                            info.vid, info.pid, info.usage_page, info.usage
+                        );
+                    }
+                    self.failed_opens += 1;
+                    continue;
+                }
+            };
+            let mut opened = vec![info.clone()];
+            let backend = &mut self.backend;
+            let mut siblings = |page: u16, usage: u16| -> Option<Box<dyn Transport>> {
+                let s = find_sibling(&list, info, page, usage)?;
+                let t = backend.open(s).ok()?;
+                opened.push(s.clone());
+                Some(t)
+            };
+            let ep = match driver.open(t, &mut siblings) {
+                Ok(ep) => ep,
+                Err(e) => {
+                    if trace {
+                        eprintln!(
+                            "engine: {} on {:04X}:{:04X} not ready: {e}",
+                            driver.name(),
+                            info.vid,
+                            info.pid
+                        );
+                    }
+                    self.failed_opens += 1;
+                    continue;
+                }
+            };
+            if trace {
+                eprintln!(
+                    "engine: opened {} on {:04X}:{:04X} {:04X}:{:04X} ({} collections)",
+                    driver.name(),
+                    info.vid,
+                    info.pid,
+                    info.usage_page,
+                    info.usage,
+                    opened.len()
+                );
+            }
+            let id = self.next_id;
+            self.next_id += 1;
+            self.readers.start(id, &opened);
+            self.entries.push(Entry {
+                id,
+                path: info.path.clone(),
+                ep,
+            });
+            self.sync_devices(id, now);
+        }
+        Ok(())
+    }
+
+    fn drop_endpoint(&mut self, id: usize) {
+        self.readers.stop(id);
+        self.entries.retain(|e| e.id != id);
+        let before = self.devices.len();
+        self.devices.retain(|_, t| t.endpoint != id);
+        if self.devices.len() != before {
+            self.dirty = true;
+        }
+    }
+
+    /// Reads the endpoint's device list into the state store.
+    fn sync_devices(&mut self, id: usize, now: Instant) {
+        let Some(entry) = self.entries.iter_mut().find(|e| e.id == id) else {
+            return;
+        };
+        let mut seen = Vec::new();
+        for d in entry.ep.devices() {
+            let info = d.info().clone();
+            let connection = d.connection();
+            let has_battery = d.battery().is_some();
+            let (name, kind) = if connection == Connection::Connected {
+                // Remember real names for next time the device is asleep at startup.
+                let cached = CachedDevice {
+                    name: info.name.clone(),
+                    kind: kind_to_str(info.kind).into(),
+                };
+                if self.cache.devices.get(info.key.as_str()) != Some(&cached) {
+                    self.cache.devices.insert(info.key.to_string(), cached);
+                    if let Some(p) = &self.cache_path {
+                        let _ = self.cache.save(p);
+                    }
+                }
+                (info.name.clone(), info.kind)
+            } else {
+                match self.cache.devices.get(info.key.as_str()) {
+                    Some(c) => (c.name.clone(), kind_from_str(&c.kind)),
+                    None => (info.name.clone(), info.kind),
+                }
+            };
+            seen.push(info.key.clone());
+            let t = self
+                .devices
+                .entry(info.key.clone())
+                .or_insert_with(|| Tracked {
+                    endpoint: id,
+                    state: DeviceState {
+                        key: info.key.clone(),
+                        name: name.clone(),
+                        vendor: info.vendor,
+                        kind,
+                        support: info.support,
+                        connection,
+                        battery: None,
+                        error: None,
+                        has_battery,
+                        dpi: None,
+                        settings: Vec::new(),
+                        stages: None,
+                    },
+                    next_poll: now,
+                    asleep_polls: 0,
+                    controls_stale: true,
+                    apply_on_read: true,
+                });
+            if connection == Connection::Connected && t.state.connection != Connection::Connected {
+                t.apply_on_read = true;
+            }
+            let mut new = DeviceState {
+                name,
+                kind,
+                vendor: info.vendor,
+                support: info.support,
+                connection,
+                has_battery,
+                ..t.state.clone()
+            };
+            if connection == Connection::Connected {
+                (new.dpi, new.settings) = read_controls(d);
+                t.controls_stale = false;
+                if std::mem::take(&mut t.apply_on_read) {
+                    self.to_apply.push(info.key.clone());
+                }
+            }
+            if new != t.state {
+                t.state = new;
+                self.dirty = true;
+            }
+            t.endpoint = id;
+            if connection == Connection::Connected {
+                t.next_poll = now;
+                t.asleep_polls = 0;
+            }
+        }
+        let before = self.devices.len();
+        self.devices
+            .retain(|k, t| t.endpoint != id || seen.contains(k));
+        if self.devices.len() != before {
+            self.dirty = true;
+        }
+    }
+
+    /// Polls every device whose time has come.
+    pub fn poll_due(&mut self, now: Instant) {
+        let interval = self.config.poll_interval();
+        for entry in &mut self.entries {
+            for d in entry.ep.devices() {
+                let key = d.info().key.clone();
+                let Some(t) = self.devices.get_mut(&key) else {
+                    continue;
+                };
+                if t.next_poll > now {
+                    continue;
+                }
+                let mut new = t.state.clone();
+                match d.battery().map(|b| b.read()) {
+                    Some(Ok(r)) => {
+                        if t.state.connection != Connection::Connected {
+                            // Answered after sleeping: re-read controls, re-apply the profile.
+                            t.controls_stale = true;
+                            t.apply_on_read = true;
+                        }
+                        new.battery = Some(r);
+                        new.error = None;
+                        t.asleep_polls = 0;
+                        t.next_poll = now + interval;
+                        if t.controls_stale {
+                            (new.dpi, new.settings) = read_controls(d);
+                            t.controls_stale = false;
+                            if std::mem::take(&mut t.apply_on_read) {
+                                self.to_apply.push(key.clone());
+                            }
+                        }
+                    }
+                    Some(Err(Error::Asleep)) => {
+                        t.next_poll =
+                            now + ASLEEP_BACKOFF[t.asleep_polls.min(ASLEEP_BACKOFF.len() - 1)];
+                        t.asleep_polls += 1;
+                    }
+                    Some(Err(e)) => {
+                        new.error = Some(e.to_string());
+                        t.next_poll = now + interval;
+                    }
+                    None => {
+                        // No battery to ask: wait for a connection event instead.
+                        t.next_poll = now
+                            + if d.connection() == Connection::Connected {
+                                interval
+                            } else {
+                                IDLE
+                            };
+                    }
+                }
+                new.connection = d.connection();
+                if new != t.state {
+                    t.state = new;
+                    self.dirty = true;
+                }
+            }
+        }
+    }
+
+    /// Handles one input report from an endpoint's reader.
+    pub fn input(&mut self, endpoint: usize, report: &[u8], now: Instant) {
+        let Some(entry) = self.entries.iter_mut().find(|e| e.id == endpoint) else {
+            return;
+        };
+        let events = entry.ep.on_input(report);
+        let interval = self.config.poll_interval();
+        for ev in events {
+            match ev {
+                DeviceEvent::Battery { key, reading } => {
+                    if let Some(t) = self.devices.get_mut(&key) {
+                        let woke = t.state.connection != Connection::Connected;
+                        let new = DeviceState {
+                            battery: Some(reading),
+                            error: None,
+                            connection: Connection::Connected,
+                            ..t.state.clone()
+                        };
+                        t.asleep_polls = 0;
+                        t.next_poll = now + interval;
+                        if woke {
+                            // A report from a device we thought was off: read
+                            // its controls now and re-apply the profile.
+                            t.controls_stale = true;
+                            t.apply_on_read = true;
+                            t.next_poll = now;
+                        }
+                        if new != t.state {
+                            t.state = new;
+                            self.dirty = true;
+                        }
+                    }
+                }
+                DeviceEvent::Connection { key, state } => {
+                    if let Some(t) = self.devices.get_mut(&key) {
+                        if state == Connection::Connected {
+                            // Woke up: read it now (and its settings) and forget the backoff.
+                            t.asleep_polls = 0;
+                            t.next_poll = now;
+                            t.controls_stale = true;
+                            if t.state.connection != Connection::Connected {
+                                // Host settings are lost when a mouse is switched off.
+                                t.apply_on_read = true;
+                            }
+                        }
+                        if t.state.connection != state {
+                            t.state.connection = state;
+                            self.dirty = true;
+                        }
+                    }
+                }
+                DeviceEvent::DevicesChanged => self.sync_devices(endpoint, now),
+                DeviceEvent::Buttons { key, mask } => self.on_buttons(&key, mask),
+            }
+        }
+    }
+
+    /// Asks every device again now.
+    pub fn refresh(&mut self, now: Instant) {
+        for t in self.devices.values_mut() {
+            t.next_poll = now;
+            t.controls_stale = true;
+        }
+        self.poll_due(now);
+    }
+
+    pub fn get(&mut self, key: &DeviceKey, id: SettingId) -> Result<Value> {
+        let d = self.device_mut(key)?;
+        d.settings().ok_or(Error::Unsupported)?.get(id)
+    }
+
+    /// Writes a setting, reads it back, and fails if the device disagrees.
+    pub fn set(&mut self, key: &DeviceKey, id: SettingId, value: Value) -> Result<Value> {
+        let d = self.device_mut(key)?;
+        let s = d.settings().ok_or(Error::Unsupported)?;
+        let desc = *s.find(id).ok_or(Error::Unsupported)?;
+        desc.validate(value)?;
+        s.set(id, value)?;
+        if desc.write_only {
+            return Ok(value);
+        }
+        let back = s.get(id)?;
+        self.reload_controls(key);
+        if back != value {
+            return Err(Error::Protocol(format!(
+                "{id}: wrote {value:?}, device reports {back:?}"
+            )));
+        }
+        Ok(back)
+    }
+
+    /// Sets the current DPI (validated against the sensor, read back by the driver).
+    pub fn set_dpi(&mut self, key: &DeviceKey, stage: DpiStage) -> Result<DpiStage> {
+        let d = self.device_mut(key)?;
+        let dpi = d.dpi().ok_or(Error::Unsupported)?;
+        dpi.set(&DpiState {
+            stages: vec![stage],
+            active: 0,
+        })?;
+        let back = dpi.get()?.current().ok_or(Error::Unsupported)?;
+        self.reload_controls(key);
+        // Picking a stage value by hand moves the stage marker too.
+        if let Some(s) = self.stages.get_mut(key)
+            && let Some(i) = s.list.iter().position(|&v| v == back.x)
+        {
+            s.index = i;
+            self.sync_stages(key);
+        }
+        Ok(back)
+    }
+
+    /// The profile in force: an app rule's, else the one picked by hand.
+    fn active(&self) -> Option<&Profile> {
+        self.rule.as_ref().or(self.base.as_ref())
+    }
+
+    /// Sets the hand-picked profile (`by_rule == false`) or the app-rule
+    /// profile (`by_rule == true`; `None` ends the rule), and applies the
+    /// result to every connected device. Returns one message per write that
+    /// failed; devices that are away get it when they connect.
+    pub fn apply_profile(&mut self, profile: Option<Profile>, by_rule: bool) -> Vec<String> {
+        let target = if by_rule {
+            match profile {
+                Some(p) => {
+                    // Remember what the rule replaces (the first rule's view of
+                    // things, if rules follow each other).
+                    for (key, t) in &self.devices {
+                        let Some(dp) = profile_entry(&p, key, &t.state.name) else {
+                            continue;
+                        };
+                        let before = current_values(&t.state, dp);
+                        let r = self.restore.entry(key.as_str().to_owned()).or_default();
+                        if r.dpi.is_none() {
+                            r.dpi = before.dpi;
+                        }
+                        for (id, v) in before.settings {
+                            r.settings.entry(id).or_insert(v);
+                        }
+                    }
+                    self.rule = Some(p);
+                    self.rule.clone()
+                }
+                None => {
+                    self.rule.take();
+                    // Back to the hand-picked profile, and put back whatever
+                    // the rule changed that it doesn't cover.
+                    let mut back = Profile {
+                        id: String::new(),
+                        name: String::new(),
+                        devices: std::mem::take(&mut self.restore),
+                    };
+                    if let Some(b) = &self.base {
+                        for (key, t) in &self.devices {
+                            let Some(dp) = profile_entry(b, key, &t.state.name) else {
+                                continue;
+                            };
+                            let r = back.devices.entry(key.as_str().to_owned()).or_default();
+                            if dp.dpi.is_some() {
+                                r.dpi = dp.dpi;
+                            }
+                            r.settings.extend(dp.settings.clone());
+                            r.dpi_stages.clone_from(&dp.dpi_stages);
+                            r.dpi_button = dp.dpi_button;
+                        }
+                    }
+                    Some(back)
+                }
+            }
+        } else {
+            self.base = profile;
+            self.active().cloned()
+        };
+        self.dirty = true;
+        let Some(target) = target else {
+            // No profile any more: stop stages and give the buttons back.
+            let running: Vec<DeviceKey> = self.stages.keys().cloned().collect();
+            for k in running {
+                let _ = self.configure_stages(&k, None);
+            }
+            return Vec::new();
+        };
+        let keys: Vec<DeviceKey> = self.devices.keys().cloned().collect();
+        keys.iter()
+            .flat_map(|k| self.apply_to(k, &target))
+            .collect()
+    }
+
+    /// Applies the active profile to devices that just connected.
+    pub fn apply_pending(&mut self) {
+        if self.to_apply.is_empty() {
+            return;
+        }
+        let keys = std::mem::take(&mut self.to_apply);
+        let Some(p) = self.active().cloned() else {
+            // No profile: just repair a button left off by a crash.
+            for k in keys {
+                self.release_button(&k, false);
+            }
+            return;
+        };
+        for k in keys {
+            // Failures show up as the device's state; nothing to report to.
+            let _ = self.apply_to(&k, &p);
+        }
+    }
+
+    /// Writes what `p` sets for `key` and the device doesn't have yet.
+    fn apply_to(&mut self, key: &DeviceKey, p: &Profile) -> Vec<String> {
+        let Some(t) = self.devices.get(key) else {
+            return Vec::new();
+        };
+        if t.state.connection != Connection::Connected {
+            return Vec::new();
+        }
+        let dp = profile_entry(p, key, &t.state.name).cloned();
+        let writes = dp.as_ref().map(|dp| plan(&t.state, dp)).unwrap_or_default();
+        let mut errors = Vec::new();
+        for w in writes {
+            let r = match w {
+                Write::Setting(id, v) => self.set(key, id, v).map(|_| ()),
+                Write::Dpi(x) => self.set_dpi(key, DpiStage { x, y: x }).map(|_| ()),
+            };
+            if let Err(e) = r {
+                errors.push(format!("{}: {e}", t_name(&self.devices, key)));
+            }
+        }
+        // After host mode is on: stages need it.
+        if let Err(e) = self.configure_stages(key, dp.as_ref()) {
+            errors.push(format!("{} DPI stages: {e}", t_name(&self.devices, key)));
+        }
+        errors
+    }
+
+    /// Starts, changes or stops DPI stages on `key` to match `dp`.
+    fn configure_stages(&mut self, key: &DeviceKey, dp: Option<&DeviceProfile>) -> Result<()> {
+        let host_mode_on = self.devices.get(key).is_some_and(|t| {
+            t.state
+                .settings
+                .iter()
+                .find(|s| s.desc.id == om_core::ids::HOST_MODE)
+                .is_none_or(|s| s.value == Some(Value::Bool(true)))
+        });
+        let want = dp
+            .filter(|d| d.has_stages() && host_mode_on)
+            .map(|d| (d.dpi_stages.clone(), d.dpi_button.unwrap_or(0)));
+        let Some((list, button)) = want else {
+            let had = self.stages.remove(key).is_some();
+            self.release_button(key, had);
+            self.sync_stages(key);
+            return Ok(());
+        };
+        // The chosen button's click off, the spy on.
+        {
+            let d = self.device_mut(key)?;
+            let spy = d.button_spy().ok_or(Error::Unsupported)?;
+            let count = spy.button_count()?;
+            if button == 0 || usize::from(button) > count {
+                return Err(Error::InvalidValue(format!(
+                    "button {button}: this mouse has buttons 1 to {count}"
+                )));
+            }
+            let target = om_core::mapping_without(count, usize::from(button));
+            if spy.button_mapping()? != target {
+                spy.set_button_mapping(&target)?;
+            }
+            spy.set_spy(true)?;
+        }
+        // Continue from the current DPI if it is one of the stages.
+        let current = self
+            .devices
+            .get(key)
+            .and_then(|t| t.state.dpi.as_ref())
+            .map(|i| i.current.x);
+        let index = match current.and_then(|c| list.iter().position(|&s| s == c)) {
+            Some(i) => i,
+            None => {
+                self.set_dpi(
+                    key,
+                    DpiStage {
+                        x: list[0],
+                        y: list[0],
+                    },
+                )?;
+                0
+            }
+        };
+        self.stages.insert(
+            key.clone(),
+            StageRun {
+                list,
+                index,
+                button,
+                held: 0,
+            },
+        );
+        self.sync_stages(key);
+        Ok(())
+    }
+
+    /// Puts a button left off back on (normal mapping) and, if stages were
+    /// running, turns the spy off. Also repairs a mapping left by a crash.
+    /// Best effort: a device that is away gets repaired when it connects.
+    fn release_button(&mut self, key: &DeviceKey, spy_was_on: bool) {
+        let Ok(d) = self.device_mut(key) else { return };
+        let Some(spy) = d.button_spy() else { return };
+        if let (Ok(count), Ok(m)) = (spy.button_count(), spy.button_mapping())
+            && m.contains(&0)
+        {
+            let _ = spy.set_button_mapping(&om_core::normal_mapping(count));
+        }
+        if spy_was_on {
+            let _ = spy.set_spy(false);
+        }
+    }
+
+    /// Button presses: the stage button moves to the next stage.
+    fn on_buttons(&mut self, key: &DeviceKey, mask: u16) {
+        let Some(next) = self.stages.get_mut(key).and_then(|s| s.press(mask)) else {
+            return;
+        };
+        let _ = self.set_dpi(key, DpiStage { x: next, y: next });
+        self.sync_stages(key);
+    }
+
+    /// Copies the running stages into the device's published state.
+    fn sync_stages(&mut self, key: &DeviceKey) {
+        let info = self.stages.get(key).map(|s| StagesInfo {
+            list: s.list.clone(),
+            index: s.index,
+            button: s.button,
+        });
+        if let Some(t) = self.devices.get_mut(key)
+            && t.state.stages != info
+        {
+            t.state.stages = info;
+            self.dirty = true;
+        }
+    }
+
+    /// Re-reads one device's DPI and settings into the state store.
+    fn reload_controls(&mut self, key: &DeviceKey) {
+        let Ok(d) = self.device_mut(key) else { return };
+        let (dpi, settings) = read_controls(d);
+        if let Some(t) = self.devices.get_mut(key)
+            && (t.state.dpi != dpi || t.state.settings != settings)
+        {
+            t.state.dpi = dpi;
+            t.state.settings = settings;
+            self.dirty = true;
+        }
+    }
+
+    fn device_mut(&mut self, key: &DeviceKey) -> Result<&mut dyn om_core::Device> {
+        let endpoint = self.devices.get(key).ok_or(Error::Disconnected)?.endpoint;
+        let entry = self
+            .entries
+            .iter_mut()
+            .find(|e| e.id == endpoint)
+            .ok_or(Error::Disconnected)?;
+        entry
+            .ep
+            .devices()
+            .into_iter()
+            .find(|d| &d.info().key == key)
+            .ok_or(Error::Disconnected)
+    }
+
+    /// The earliest moment something is scheduled.
+    pub fn next_deadline(&self, now: Instant) -> Instant {
+        self.devices
+            .values()
+            .map(|t| t.next_poll)
+            .min()
+            .unwrap_or(now + IDLE)
+    }
+
+    /// A new snapshot if anything changed since the last call.
+    pub fn take_snapshot(&mut self) -> Option<Arc<Snapshot>> {
+        if !self.dirty {
+            return None;
+        }
+        self.dirty = false;
+        self.generation += 1;
+        Some(Arc::new(self.snapshot()))
+    }
+
+    /// The current state (does not bump the generation).
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            generation: self.generation,
+            devices: self.devices.values().map(|t| t.state.clone()).collect(),
+            profile: self.active().map(|p| ActiveProfile {
+                id: p.id.clone(),
+                name: p.name.clone(),
+                by_rule: self.rule.is_some(),
+            }),
+            base_profile: self.base.as_ref().map(|p| p.id.clone()),
+        }
+    }
+
+    /// Stops every reader (shutdown).
+    pub fn stop_all(&mut self) {
+        // Give the stage buttons their clicks back before going away.
+        let running: Vec<DeviceKey> = self.stages.keys().cloned().collect();
+        for k in running {
+            self.release_button(&k, true);
+        }
+        for e in &self.entries {
+            self.readers.stop(e.id);
+        }
+    }
+}
+
+/// DPI stages running on one device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct StageRun {
+    list: Vec<u32>,
+    index: usize,
+    /// Physical button (1-based) that cycles them.
+    button: u8,
+    /// Buttons held at the last report.
+    held: u16,
+}
+
+impl StageRun {
+    /// A button report: the next stage's DPI if the stage button went down.
+    fn press(&mut self, mask: u16) -> Option<u32> {
+        let bit = 1u16.checked_shl(u32::from(self.button).checked_sub(1)?)?;
+        let down = mask & bit != 0 && self.held & bit == 0;
+        self.held = mask;
+        if !down || self.list.is_empty() {
+            return None;
+        }
+        self.index = (self.index + 1) % self.list.len();
+        Some(self.list[self.index])
+    }
+}
+
+/// One write a profile needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Write {
+    Setting(SettingId, Value),
+    Dpi(u32),
+}
+
+/// The writes that bring `state` to what `dp` says: only values that differ,
+/// only settings the device has, host mode first (DPI and polling rate need
+/// it), DPI last. Values the device would reject are left out.
+fn plan(state: &DeviceState, dp: &DeviceProfile) -> Vec<Write> {
+    let mut writes = Vec::new();
+    let mut settings: Vec<_> = dp.settings.iter().collect();
+    settings.sort_by_key(|(id, _)| id.as_str() != "host_mode");
+    for (id, v) in settings {
+        let Some(s) = state.settings.iter().find(|s| s.desc.id.as_str() == id) else {
+            continue;
+        };
+        let v = Value::from(*v);
+        if s.value == Some(v) || s.desc.validate(v).is_err() {
+            continue;
+        }
+        writes.push(Write::Setting(s.desc.id, v));
+    }
+    if let (Some(x), Some(info)) = (dp.dpi, &state.dpi)
+        && (info.current.x != x || info.current.y != x)
+        && info.caps.nearest(x) == x
+    {
+        writes.push(Write::Dpi(x));
+    }
+    writes
+}
+
+/// The profile's entry for a device: by key, or else by name when exactly one
+/// entry has that name. The same mouse has another key on its charging cable
+/// (046d:c09b/…) than through its receiver (046d:c54d/…).
+fn profile_entry<'a>(p: &'a Profile, key: &DeviceKey, name: &str) -> Option<&'a DeviceProfile> {
+    if let Some(dp) = p.devices.get(key.as_str()) {
+        return Some(dp);
+    }
+    let mut by_name = p
+        .devices
+        .values()
+        .filter(|d| d.name.as_deref() == Some(name));
+    match (by_name.next(), by_name.next()) {
+        (Some(dp), None) => Some(dp),
+        _ => None,
+    }
+}
+
+/// What the device has now for every value `dp` sets (for restoring later).
+fn current_values(state: &DeviceState, dp: &DeviceProfile) -> DeviceProfile {
+    let mut out = DeviceProfile::default();
+    if dp.dpi.is_some() {
+        out.dpi = state
+            .dpi
+            .as_ref()
+            .filter(|i| i.current.x == i.current.y)
+            .map(|i| i.current.x);
+    }
+    for id in dp.settings.keys() {
+        if let Some(v) = state
+            .settings
+            .iter()
+            .find(|s| s.desc.id.as_str() == id)
+            .and_then(|s| s.value)
+        {
+            out.settings.insert(id.clone(), v.into());
+        }
+    }
+    out
+}
+
+fn t_name(devices: &BTreeMap<DeviceKey, Tracked>, key: &DeviceKey) -> String {
+    devices
+        .get(key)
+        .map_or_else(|| key.to_string(), |t| t.state.name.clone())
+}
+
+#[cfg(test)]
+mod tests;

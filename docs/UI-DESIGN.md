@@ -1,4 +1,4 @@
-# open-peripherals — UI design
+# OpenMode — UI design
 
 **Live design files:**
 - **Design system:** https://claude.ai/artifact/Efj6Dkt6dsyJMMi34GEehm (tokens for light and dark, type, components)
@@ -40,7 +40,7 @@ Both links are private until you share them.
 ## 3. Navigation
 
 ```
-Tray icon ──left click──▶ Flyout ──"Open open-peripherals"──▶ Main window
+Tray icon ──left click──▶ Flyout ──"Open OpenMode"──▶ Main window
           └─right click─▶ Menu
 
 Main window
@@ -53,7 +53,7 @@ Main window
     └─ Settings               → General · Battery · Advanced · About
 ```
 
-- With no devices, the main window opens on the **Empty** state, with Refresh and "Show HID interfaces" (which runs the same code as `op probe`).
+- With no devices, the main window opens on the **Empty** state, with Refresh and "Show HID interfaces" (which runs the same code as `om probe`).
 - The window remembers the last selected device.
 
 ## 4. Device page anatomy
@@ -98,7 +98,7 @@ Main window
 
 ## 6. Theme in the Rust app
 
-- `docs/design/system/tokens.json` → a `build.rs` in `op-app` generates `theme.rs`. It holds `pub struct Theme { surface_0: Hsla, … }` with `Theme::LIGHT` and `Theme::DARK`, plus spacing, radius and type constants.
+- `docs/design/system/tokens.json` → a `build.rs` in `om-app` generates `theme.rs`. It holds `pub struct Theme { surface_0: Hsla, … }` with `Theme::LIGHT` and `Theme::DARK`, plus spacing, radius and type constants.
 - **Follows the system theme:** read `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize\AppsUseLightTheme` at startup, and listen for `WM_SETTINGCHANGE` ("ImmersiveColorSet") to switch live. Settings → Theme can override it.
 - **Fonts:** Space Grotesk, IBM Plex Sans and IBM Plex Mono (OFL), embedded with `include_bytes!` and registered with GPUI's text system. The fallbacks are Segoe UI Variable and Cascadia Mono.
 - **Components:** one Rust module per design-system component (`ui/battery_gauge.rs`, `ui/setting_row.rs`, …). Names stay the same as in the design system, so design and code stay easy to map.

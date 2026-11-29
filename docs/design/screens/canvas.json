@@ -1,7 +1,7 @@
 {
   "v": 3,
   "createdOnFiles": { "v": 1, "at": "2026-11-28T12:30:00Z" },
-  "title": "open-peripherals screens",
+  "title": "OpenMode screens",
   "launch": { "view": "canvas", "page": "light" },
   "pages": [
     { "id": "light", "name": "Light" },
@@ -29,12 +29,12 @@
     "MainDark.dc.html", "HeadsetDark.dc.html", "ProfilesDark.dc.html", "SettingsDark.dc.html", "EmptyDark.dc.html", "TrayFlyoutDark.dc.html", "SidebarProfileDark.dc.html"
   ],
   "notes": {
-    "lightTitle": { "x": 0, "y": -300, "text": "open-peripherals · Light theme", "kind": "title1", "maxW": 2320, "page": "light" },
-    "darkTitle": { "x": 0, "y": -300, "text": "open-peripherals · Dark theme", "kind": "title1", "maxW": 2320, "page": "dark" },
+    "lightTitle": { "x": 0, "y": -300, "text": "OpenMode · Light theme", "kind": "title1", "maxW": 2320, "page": "light" },
+    "darkTitle": { "x": 0, "y": -300, "text": "OpenMode · Dark theme", "kind": "title1", "maxW": 2320, "page": "dark" },
     "lightNote": { "x": 2400, "y": 0, "w": 360, "text": "Window 1120 × 720 (the app opens at 960 × 640; its minimum is 720 × 480). The sidebar is shared, and each screen imports Sidebar.dc.html; its PROFILE switcher shows the profile in use and opens in place (see the open board). Every control maps to an engine capability: the Switch, Slider and Segmented rows are drawn from SettingDesc, and DPI stages and buttons are typed panels.", "fill": "blue", "page": "light" },
     "darkNote": { "x": 2400, "y": 0, "w": 360, "text": "The dark screens reuse the light screens with theme=\"dark\". There's one source per screen, so the two themes can't drift apart.", "fill": "blue", "page": "dark" }
   },
   "designSystems": [
-    { "title": "open-peripherals", "namespace": "openperipherals", "artifact": "https://claude.ai/artifact/Efj6Dkt6dsyJMMi34GEehm", "version": "1795842627-c467", "copiedAt": "2026-11-28T12:30:00Z" }
+    { "title": "OpenMode", "namespace": "openmode", "artifact": "https://claude.ai/artifact/Efj6Dkt6dsyJMMi34GEehm", "version": "1795842627-c467", "copiedAt": "2026-11-28T12:30:00Z" }
   ]
 }

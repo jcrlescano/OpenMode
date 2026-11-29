@@ -1,4 +1,4 @@
-open-peripherals is a native Windows app (Rust + GPUI) that monitors and controls wireless mice, headsets and keyboards. Its UI should feel like a precise instrument panel: quiet neutrals, one interactive blue, monospaced numbers, and color only when something needs attention.
+OpenMode is a native Windows app (Rust + GPUI) that monitors and controls wireless mice, headsets and keyboards. Its UI should feel like a precise instrument panel: quiet neutrals, one interactive blue, monospaced numbers, and color only when something needs attention.
 
 ## Content fundamentals
 
@@ -58,4 +58,4 @@ open-peripherals is a native Windows app (Rust + GPUI) that monitors and control
 - **Device controls:** DpiStages.
 - **Navigation:** DeviceListItem, ProfileSwitcher (the profile in use, in the sidebar).
 
-All component classes are prefixed `op-` in `components/bundle.css`. In the Rust app the same tokens are exposed as a `Theme` struct (`theme.surface_1`, `theme.accent`, …) that is generated from `tokens.json`.
+All component classes are prefixed `om-` in `components/bundle.css`. In the Rust app the same tokens are exposed as a `Theme` struct (`theme.surface_1`, `theme.accent`, …) that is generated from `tokens.json`.

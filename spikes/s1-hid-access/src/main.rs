@@ -11,7 +11,7 @@
 
 use std::time::{Duration, Instant};
 
-use op_hid::{HidBackend, HidInfo, Transport, hex};
+use om_hid::{HidBackend, HidInfo, Transport, hex};
 use spike_util::{HYPERX_HP, Hidpp, device_indexes, logitech_long, print_vendor_apps};
 
 fn main() {

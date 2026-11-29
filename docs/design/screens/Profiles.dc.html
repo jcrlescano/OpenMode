@@ -5,7 +5,7 @@
 <title>Profiles and app rules</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="theme.css">
-<link rel="stylesheet" href="ds/openperipherals/components/bundle.css">
+<link rel="stylesheet" href="ds/openmode/components/bundle.css">
 </head>
 <body>
 <x-dc>
@@ -18,7 +18,7 @@ a{color:inherit;text-decoration:none}a:hover{color:inherit}
 </helmet>
 <div class="win" data-theme="{{theme}}">
   <header class="win__bar">
-    <span class="win__brand">open-peripherals</span>
+    <span class="win__brand">OpenMode</span>
     <span class="win__ctl">
       <button aria-label="Minimize"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1 6h10" stroke="currentColor" stroke-width="1.2"></path></svg></button>
       <button aria-label="Maximize"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.2"></rect></svg></button>
@@ -29,51 +29,51 @@ a{color:inherit;text-decoration:none}a:hover{color:inherit}
     <dc-import name="Sidebar" selected="profiles" theme="{{theme}}" hint-size="264px,680px"></dc-import>
     <main class="win__main">
       <div class="dev-head">
-        <div class="dev-head__text"><h1 class="op-title">Profiles</h1><span class="op-caption">A profile saves settings for each device. Use it yourself, or let an app rule switch to it.</span></div>
-        <button class="op-btn op-btn--secondary">Import</button>
-        <button class="op-btn op-btn--primary">New profile</button>
+        <div class="dev-head__text"><h1 class="om-title">Profiles</h1><span class="om-caption">A profile saves settings for each device. Use it yourself, or let an app rule switch to it.</span></div>
+        <button class="om-btn om-btn--secondary">Import</button>
+        <button class="om-btn om-btn--primary">New profile</button>
       </div>
       <div style="display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; align-items: start;">
-        <section class="op-panel" style="padding: 8px; gap: 2px;" aria-label="Profile list">
-          <a href="#" class="op-navrow" style="display: flex; justify-content: space-between; padding: 8px 12px; border-radius: var(--radius-md);"><span style="font-weight: 500;">Default</span><span class="op-caption">2 devices</span></a>
-          <a href="#" class="op-navrow is-selected" style="display: flex; justify-content: space-between; padding: 8px 12px; border-radius: var(--radius-md);"><span style="font-weight: 500;">Valorant</span><span class="op-pill op-pill--connected" style="font-size: 11px; line-height: 16px;">App rule</span></a>
-          <a href="#" class="op-navrow" style="display: flex; justify-content: space-between; padding: 8px 12px; border-radius: var(--radius-md);"><span style="font-weight: 500;">Work</span><span class="op-caption">1 device</span></a>
+        <section class="om-panel" style="padding: 8px; gap: 2px;" aria-label="Profile list">
+          <a href="#" class="om-navrow" style="display: flex; justify-content: space-between; padding: 8px 12px; border-radius: var(--radius-md);"><span style="font-weight: 500;">Default</span><span class="om-caption">2 devices</span></a>
+          <a href="#" class="om-navrow is-selected" style="display: flex; justify-content: space-between; padding: 8px 12px; border-radius: var(--radius-md);"><span style="font-weight: 500;">Valorant</span><span class="om-pill om-pill--connected" style="font-size: 11px; line-height: 16px;">App rule</span></a>
+          <a href="#" class="om-navrow" style="display: flex; justify-content: space-between; padding: 8px 12px; border-radius: var(--radius-md);"><span style="font-weight: 500;">Work</span><span class="om-caption">1 device</span></a>
         </section>
         <div class="stack">
-          <section class="op-panel">
-            <h2 class="op-heading">Valorant</h2>
+          <section class="om-panel">
+            <h2 class="om-heading">Valorant</h2>
             <div class="row">
-              <button class="op-btn op-btn--primary">Use this profile</button><button class="op-btn op-btn--secondary">Rename</button><button class="op-btn op-btn--secondary">Save current settings</button><button class="op-btn op-btn--secondary">Duplicate</button><button class="op-btn op-btn--secondary">Export</button><button class="op-btn op-btn--secondary">Delete</button>
+              <button class="om-btn om-btn--primary">Use this profile</button><button class="om-btn om-btn--secondary">Rename</button><button class="om-btn om-btn--secondary">Save current settings</button><button class="om-btn om-btn--secondary">Duplicate</button><button class="om-btn om-btn--secondary">Export</button><button class="om-btn om-btn--secondary">Delete</button>
             </div>
-            <div class="op-label">PRO X 2</div>
+            <div class="om-label">PRO X 2</div>
             <dl class="kv"><dt>DPI</dt><dd>800 DPI</dd><dt>Host mode</dt><dd>On</dd><dt>Polling rate</dt><dd>1000 Hz</dd></dl>
             <div style="display: flex; flex-direction: column; gap: 8px;">
-              <div class="op-setting__label">DPI stages</div>
-              <div class="op-dpi">
-                <button class="op-dpi__stage"><span class="op-label">STAGE 1</span><span class="op-mono">400</span></button>
-                <button class="op-dpi__stage is-active" aria-pressed="true"><span class="op-label">EDITING</span><span class="op-mono">800</span></button>
-                <button class="op-dpi__stage"><span class="op-label">STAGE 3</span><span class="op-mono">1600</span></button>
-                <button class="op-dpi__stage op-dpi__add">Add stage</button>
+              <div class="om-setting__label">DPI stages</div>
+              <div class="om-dpi">
+                <button class="om-dpi__stage"><span class="om-label">STAGE 1</span><span class="om-mono">400</span></button>
+                <button class="om-dpi__stage is-active" aria-pressed="true"><span class="om-label">EDITING</span><span class="om-mono">800</span></button>
+                <button class="om-dpi__stage"><span class="om-label">STAGE 3</span><span class="om-mono">1600</span></button>
+                <button class="om-dpi__stage om-dpi__add">Add stage</button>
               </div>
               <div class="row" style="flex-wrap: nowrap;">
-                <div class="op-slider" style="flex: 1;"><input type="range" id="stage" min="0" max="100" value="38" aria-label="Stage 2 DPI"><span class="op-slider__value">800 DPI</span></div>
-                <button class="op-btn op-btn--secondary">Remove stage</button>
+                <div class="om-slider" style="flex: 1;"><input type="range" id="stage" min="0" max="100" value="38" aria-label="Stage 2 DPI"><span class="om-slider__value">800 DPI</span></div>
+                <button class="om-btn om-btn--secondary">Remove stage</button>
               </div>
-              <div class="op-setting" style="border-top: 0;"><div><div class="op-setting__label">Button</div><div class="op-setting__desc">While this profile is in use, the forward button steps through the stages and doesn't do its usual click. The mouse needs host mode.</div></div>
-                <div class="op-seg" role="group" aria-label="Stage button"><button aria-pressed="false" style="font-family: var(--font-sans);">None</button><button aria-pressed="false" style="font-family: var(--font-sans);">Back</button><button aria-pressed="true" style="font-family: var(--font-sans);">Forward</button></div></div>
+              <div class="om-setting" style="border-top: 0;"><div><div class="om-setting__label">Button</div><div class="om-setting__desc">While this profile is in use, the forward button steps through the stages and doesn't do its usual click. The mouse needs host mode.</div></div>
+                <div class="om-seg" role="group" aria-label="Stage button"><button aria-pressed="false" style="font-family: var(--font-sans);">None</button><button aria-pressed="false" style="font-family: var(--font-sans);">Back</button><button aria-pressed="true" style="font-family: var(--font-sans);">Forward</button></div></div>
             </div>
-            <div class="op-label">HYPERX CLOUD III S WIRELESS</div>
+            <div class="om-label">HYPERX CLOUD III S WIRELESS</div>
             <dl class="kv"><dt>Sidetone (hear your own voice)</dt><dd>Off</dd><dt>Auto power-off</dt><dd>20 min</dd></dl>
           </section>
-          <section class="op-panel">
-            <div class="op-panel__head"><h2 class="op-heading">App rules</h2><button class="op-btn op-btn--secondary" style="padding: 4px 12px; font-size: 13px;">Add rule</button></div>
+          <section class="om-panel">
+            <div class="om-panel__head"><h2 class="om-heading">App rules</h2><button class="om-btn om-btn--secondary" style="padding: 4px 12px; font-size: 13px;">Add rule</button></div>
             <div>
-              <div class="op-setting"><div><div class="op-setting__label">When <span class="op-mono">VALORANT-Win64-Shipping.exe</span> is in front</div><div class="op-setting__desc">Switch to Valorant. Switch back to Default when it closes.</div></div>
-                <div class="row"><button class="op-btn op-btn--secondary">Remove</button><span class="op-switch"><input type="checkbox" id="rule1" checked aria-label="Valorant rule"><span class="op-switch__track"></span></span></div></div>
-              <div class="op-setting"><div><div class="op-setting__label">When <span class="op-mono">Code.exe</span> is in front</div><div class="op-setting__desc">Switch to Work. Switch back to Default when it closes.</div></div>
-                <div class="row"><button class="op-btn op-btn--secondary">Remove</button><span class="op-switch"><input type="checkbox" id="rule2" aria-label="Work rule"><span class="op-switch__track"></span></span></div></div>
+              <div class="om-setting"><div><div class="om-setting__label">When <span class="om-mono">VALORANT-Win64-Shipping.exe</span> is in front</div><div class="om-setting__desc">Switch to Valorant. Switch back to Default when it closes.</div></div>
+                <div class="row"><button class="om-btn om-btn--secondary">Remove</button><span class="om-switch"><input type="checkbox" id="rule1" checked aria-label="Valorant rule"><span class="om-switch__track"></span></span></div></div>
+              <div class="om-setting"><div><div class="om-setting__label">When <span class="om-mono">Code.exe</span> is in front</div><div class="om-setting__desc">Switch to Work. Switch back to Default when it closes.</div></div>
+                <div class="row"><button class="om-btn om-btn--secondary">Remove</button><span class="om-switch"><input type="checkbox" id="rule2" aria-label="Work rule"><span class="om-switch__track"></span></span></div></div>
             </div>
-            <p class="op-caption" style="margin: 0;">Add rule lists the apps that have a window open; pick one. Leaving the app keeps its profile; closing it switches back.</p>
+            <p class="om-caption" style="margin: 0;">Add rule lists the apps that have a window open; pick one. Leaving the app keeps its profile; closing it switches back.</p>
           </section>
         </div>
       </div>

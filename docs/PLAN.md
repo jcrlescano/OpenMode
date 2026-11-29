@@ -1,4 +1,4 @@
-# open-peripherals — Plan
+# OpenMode — Plan
 
 A native Rust app for Windows that **monitors** wireless peripherals (battery, connection) and **controls** them (DPI, polling rate, buttons, lighting, profiles, and headset settings) without vendor software.
 - The monitoring side matches [cngksy/wireless-battery](https://github.com/cngksy/wireless-battery).
@@ -32,7 +32,7 @@ A native Rust app for Windows that **monitors** wireless peripherals (battery, c
 | HID | `hidapi`, pure-Rust `windows-native` backend | no C toolchain; shared HID access |
 | Concurrency | one engine worker thread + channels, no async runtime | no locks; I/O to each device is serialised |
 | Device model | capability accessors + a generic `SettingDesc` schema | new devices and knobs need little or no new code |
-| Codecs | the separate `op-protocols` crate has no I/O | tests run on captured bytes |
+| Codecs | the separate `om-protocols` crate has no I/O | tests run on captured bytes |
 | Process | main process (engine + tray + flyout) + short-lived GPUI window process over a named pipe | GPUI cannot idle without a window and keeps ~60 MB once started (S2) |
 | License | our choice (e.g. MIT OR Apache-2.0); we copy protocol facts, not code | the references are GPL/AGPL |
 
@@ -44,13 +44,13 @@ A native Rust app for Windows that **monitors** wireless peripherals (battery, c
 - Check that the SUPERLIGHT 2 (onboard mode by default) accepts a host DPI change after switching to host mode.
 
 **1. Foundations**
-- Workspace, `op-core` (types, capability traits, setting schema), `op-hid` (+ `MockTransport`).
-- `op probe` lists HID interfaces, and `op sniff` dumps reports.
+- Workspace, `om-core` (types, capability traits, setting schema), `om-hid` (+ `MockTransport`).
+- `om probe` lists HID interfaces, and `om sniff` dumps reports.
 
 **2. Monitoring for your two devices**
 - HID++: discovery, caching, battery (0x1004/0x1000/0x1001), name, push events.
 - HyperX Cloud III S Wireless: battery, charging and link.
-- `op read` prints battery for both.
+- `om read` prints battery for both.
 
 **3. Engine**
 - Worker thread, hotplug, polling and backoff, commands, read-back verification, state snapshots.
@@ -61,7 +61,7 @@ A native Rust app for Windows that **monitors** wireless peripherals (battery, c
 
 **5. Control: Logitech**
 - DPI (0x2202), report rate (0x8061), and host/onboard mode (0x8100 mode switch only). The legacy 0x2201/0x8060 paths come later, for other mice.
-- `op get` / `op set` from the CLI.
+- `om get` / `om set` from the CLI.
 
 **6. Control: HyperX**
 - Capture the sidetone, auto-off and voice-prompt commands, then expose them as generic settings.
@@ -87,7 +87,7 @@ A native Rust app for Windows that **monitors** wireless peripherals (battery, c
 ## Testing
 - **Codecs:** pure functions, tested with captured frames in `tests/fixtures/<device>/`. Parsers are fuzzed with `cargo fuzz`.
 - **Drivers:** `MockTransport` replays request → reply scripts. That covers discovery, sleeping devices, error replies and write verification.
-- **End-to-end:** `op-cli` against the real hardware.
+- **End-to-end:** `om-cli` against the real hardware.
 
 ## Risks
 | Risk | Likelihood | Impact | Mitigation |
@@ -95,7 +95,7 @@ A native Rust app for Windows that **monitors** wireless peripherals (battery, c
 | G HUB / NGENUITY take exclusive access or fight over settings | Medium | High | Spike S1. Use our own HID++ sw_id. Show a conflict banner. Tell users to close vendor apps for control (monitoring still works). |
 | GPUI on Windows: idle RAM or tray integration falls short | **Happened (S2)** | Medium | GPUI runs only in the short-lived window process, and the tray and flyout are native (DECISIONS #8). |
 | Logitech onboard mode ignores host writes | High | Medium | Spike S3. Use an explicit host/onboard switch with a warning. |
-| HyperX control bytes are unknown or differ by firmware | Medium | Medium | Capture with `op sniff` and mark settings write-only where they can't be read back. |
+| HyperX control bytes are unknown or differ by firmware | Medium | Medium | Capture with `om sniff` and mark settings write-only where they can't be read back. |
 | Writing bad data to device memory | Low | High | No firmware writes. Read back after every write. Onboard writes only behind verified captures. |
 | Scope creep from "support everything" | High | Medium | Two devices until v0.3. New vendors only through ADDING-A-DEVICE. |
 

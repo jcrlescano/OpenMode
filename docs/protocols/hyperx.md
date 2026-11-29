@@ -6,7 +6,7 @@ Status:
 - **Other models:** design notes only.
 
 ## Driver model
-Every HyperX headset is one data-driven `HyperxSpec` in `op-protocols/src/hyperx.rs`. The driver in `op-devices/src/hyperx.rs` never changes per model.
+Every HyperX headset is one data-driven `HyperxSpec` in `om-protocols/src/hyperx.rs`. The driver in `om-devices/src/hyperx.rs` never changes per model.
 
 ```rust
 pub struct HyperxSpec {
@@ -31,7 +31,7 @@ Settings (`HyperxSetting`) get added in M6.
 
 - VID `0x03F0`, PID `0x06BE` (also `0x02CC`). One USB interface (MI_03) with six collections:
 
-| Page:Usage | In/Out | Report ids (from `op desc`) | Use |
+| Page:Usage | In/Out | Report ids (from `om desc`) | Use |
 |---|---|---|---|
 | **`01C0:0001`** | 64/64 | `0x0C` request/reply, `0x0D` push | **control: battery, charging, link, settings** |
 | `FF13:0001` | 62/62 | out `0x06`, in `0x07` | unknown (not the Cloud III protocol: `66 89` fails with error 87) |
@@ -41,7 +41,7 @@ Settings (`HyperxSetting`) get added in M6.
 
 - **Request:** `0C 02 03 01 00 <cmd>`, zero-padded to 64 bytes.
 - **Reply:** report `0x0C`, with the command echoed at byte 5 and the value at byte 6. `0xFF` means no answer, for example when the headset is off.
-- **Push:** report `0x0D`, with the type at byte 4 and the value at byte 5. The dongle sends these only when something changes, which is why a minute of `op sniff` with nothing changing showed nothing.
+- **Push:** report `0x0D`, with the type at byte 4 and the value at byte 5. The dongle sends these only when something changes, which is why a minute of `om sniff` with nothing changing showed nothing.
 
 | cmd (GET) | Value | Push type | Status here |
 |---|---|---|---|

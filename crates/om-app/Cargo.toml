@@ -1,0 +1,55 @@
+[package]
+name = "om-app"
+description = "OpenMode desktop app: tray icon, native flyout, engine."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "OpenMode"
+path = "src/main.rs"
+
+[dependencies]
+om-core.workspace = true
+om-devices.workspace = true
+om-engine.workspace = true
+crossbeam-channel.workspace = true
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+# The control window (`--window`, a separate process: DECISIONS #8).
+gpui = "0.2.2"
+futures = "0.3"
+raw-window-handle = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Accessibility",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[features]
+# Dev only: `--ui-snapshot <dir>` renders the tray icons and the flyout to PNG.
+ui-snapshot = ["tiny-skia/png-format"]
+
+[build-dependencies]
+embed-resource = "3.0.12"
+serde_json = "1"
+
+[lints]
+workspace = true
+
+[[example]]
+name = "make_icon"
+required-features = ["ui-snapshot"]
