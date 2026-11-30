@@ -140,7 +140,7 @@ pub const ORNATA_V3_TKL: KeyboardSpec = KeyboardSpec {
     led: LED_ZERO,
     game_mode: true,
     polling: false,
-    confirmed: false,
+    confirmed: true,
 };
 
 /// Every known keyboard.

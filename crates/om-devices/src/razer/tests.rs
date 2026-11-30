@@ -67,7 +67,7 @@ fn opens_with_serial_and_firmware() {
     assert_eq!(d.info().name, "Razer Ornata V3 Tenkeyless");
     assert_eq!(d.info().key.as_str(), "1532:02a3/PM2241H01234567");
     assert_eq!(d.info().kind, DeviceKind::Keyboard);
-    assert_eq!(d.info().support, Support::Untested);
+    assert_eq!(d.info().support, Support::Verified);
 }
 
 #[test]
@@ -201,4 +201,33 @@ fn brightness_percent_round_trips() {
     assert_eq!(pct_to_byte(100), 255);
     assert_eq!(pct_to_byte(0), 0);
     assert_eq!(rgb_int(int_rgb(0x12_34_56)), 0x12_34_56);
+}
+
+#[test]
+fn replays_captured_om_get() {
+    let text = include_str!("../../../../tests/fixtures/razer/ornata-v3-tkl-02a3-get.txt");
+    let mut m = MockTransport::new(hid());
+    for line in text.lines() {
+        let Some((dir @ ("->" | "<-"), hex)) = line.split_once(' ') else {
+            continue;
+        };
+        let bytes: Vec<u8> = hex
+            .split_whitespace()
+            .map(|b| u8::from_str_radix(b, 16).unwrap())
+            .collect();
+        m = if dir == "->" {
+            m.expect(&bytes)
+        } else {
+            m.reply(&bytes)
+        };
+    }
+    let mut ep = open(m);
+    let mut devs = ep.devices();
+    assert_eq!(devs[0].info().key.as_str(), "1532:02a3/SI2313F92201691");
+    let s = devs[0].settings().unwrap();
+    assert_eq!(s.get(EFFECT), Ok(Value::Int(3)), "spectrum");
+    // Spectrum has no colour: the one the next colour effect would use.
+    assert_eq!(s.get(COLOR), Ok(Value::Int(0x00FF00)));
+    assert_eq!(s.get(BRIGHTNESS), Ok(Value::Int(20)));
+    assert_eq!(s.get(GAME_MODE), Ok(Value::Bool(false)));
 }

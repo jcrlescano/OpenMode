@@ -1,7 +1,7 @@
 # Razer keyboards
 
 Status:
-- **Ornata V3 Tenkeyless (1532:02A3), wired:** reads **confirmed on hardware** (2026-11-30): serial, firmware, device mode, game mode, lighting effect and brightness. Writes: see [Writes checked on hardware](#writes-checked-on-hardware).
+- **Ornata V3 Tenkeyless (1532:02A3), wired:** **confirmed on hardware** (2026-11-30): serial, firmware and device mode read; lighting effect, colour, brightness and game mode read and written ([details](#writes-checked-on-hardware)). Whether lighting survives a replug isn't checked yet.
 - **Other Razer keyboards:** not supported yet. A sibling is one `KeyboardSpec` (below) once its PID, control collection and transaction id are confirmed.
 
 **Source:** the byte layout and command ids are public protocol facts documented by [OpenRazer](https://github.com/openrazer/openrazer) (GPL-2.0). As with every vendor (DECISIONS #5), we took facts only, wrote our own code, and checked each command on our own keyboard. Credited in ARCHITECTURE §9.
@@ -83,4 +83,21 @@ Extended effects (`0F:02`, `[store, led, …]` then):
 
 ## Writes checked on hardware
 
-(Filled in as each write is checked.)
+2026-11-30, with `om set` and the user's OK. Each write was read back, then everything was restored to the starting state (Spectrum, 20 %, game mode off) and read back again. Frames:
+
+| Write | Request (class id, args) | Result |
+|---|---|---|
+| Brightness 20 → 50 % | `0F 04` `01 00 80` | read back `0x80` |
+| Static green | `0F 02` `01 00 01 00 00 01 00 FF 00` | read back, keyboard green |
+| Colour red (static) | `0F 02` `01 00 01 00 00 01 FF 00 00` | read back, keyboard red |
+| Breathing red | `0F 02` `01 00 02 01 00 01 FF 00 00` | read back, keyboard breathing |
+| Off | `0F 02` `01 00 00 00 00 00` | read back, keyboard dark |
+| Spectrum (restore) | `0F 02` `01 00 03 00 00 00` | read back |
+| Game mode on | `03 00` `01 08 01` | read back on; **the user confirmed the Windows key stopped opening Start** |
+| Game mode off (restore) | `03 00` `01 08 00` | read back off |
+
+Every answer had status `02` on the first read (no busy replies).
+
+**Volatility: not checked yet.** The replug test was skipped. The driver writes with VARSTORE, which other Razer keyboards keep across replugs. Either way, the engine applies the active profile again whenever the keyboard connects, so a profile's lighting and game mode come back after a replug. To check it: set the lighting Off, replug, and run `om get Ornata`.
+
+**Not checked live:** `om watch` and the app's engine with this keyboard (`om watch` applies the user's real profile to every device). Input reads on the zero-access handle fail at once, so the engine's reader for this endpoint stops and asks for one rescan, which keeps the endpoint because its path still exists.
