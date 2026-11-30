@@ -227,9 +227,9 @@ Plan: [M9-PLAN.md](M9-PLAN.md).
   - **Read: built.** `om onboard` reads the description, the directory and each profile (DPI stages, report rate, buttons, name), with a CRC check. `--save` records the raw sectors.
   - **Edit/write: not built, on purpose.** No verified capture of this mouse's memory exists yet; the read-only step in [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md) M9 makes one.
 
-**Status (2026-11-29):**
+**Status (2026-11-30):**
 - Built and unit-tested on documented frames: buttons, lighting, and the onboard read.
-- Not run on your devices; see [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md) M9.
+- On your SUPERLIGHT 2: button mapping (one button acting as another, through 0x8110) confirmed by you on 2026-11-30. The rest of [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md) M9 is still to run (keys, media, DPI actions, kept after restart, crash repair, a game).
 - Still open:
   - onboard writes (waits for the capture)
   - the lighting UI (waits for a device with lighting)
@@ -257,6 +257,6 @@ Plan: [M9-PLAN.md](M9-PLAN.md).
 
 | Device | Transport | Owner | Verified features |
 |---|---|---|---|
-| Logitech PRO X SUPERLIGHT 2 | Lightspeed receiver `C54D` (confirmed), USB-C wired (`C09B` expected) | you | battery (0x1004) matches G HUB; asleep detected; DPI (0x2202) and polling rate (0x8061) read and written in host mode; host/onboard switch (0x8100) |
+| Logitech PRO X SUPERLIGHT 2 | Lightspeed receiver `C54D` (confirmed), USB-C wired (`C09B` expected) | you | battery (0x1004) matches G HUB; asleep detected; DPI (0x2202) and polling rate (0x8061) read and written in host mode; host/onboard switch (0x8100); button mapping (0x8110, M9) |
 | HyperX Cloud Alpha Wireless | USB dongle 03F0:098D | later sibling (DECISIONS #9) | none yet |
 | HyperX Cloud III S Wireless | USB dongle 03F0:06BE, control on `01C0:0001` (64 bytes) | you (first headset target) | battery, voltage, charging, link; battery matches NGENUITY |

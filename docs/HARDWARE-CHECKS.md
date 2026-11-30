@@ -64,7 +64,7 @@ Buttons and DPI stages are now set on the mouse page and kept in `%APPDATA%\Open
 - Stop using a profile no longer resets them; Back to default does.
 
 In the app (PRO X 2 → Edit buttons):
-- [ ] Mouse: Back → Mouse → Forward. In a browser, back goes forward. The mouse page's Buttons panel shows "Back → Forward".
+- [x] Mouse: Back → Mouse → Forward. In a browser, back goes forward. The mouse page's Buttons panel shows "Back → Forward". **Confirmed by you, 2026-11-30: button mapping works.**
 - [ ] Keys: Back → Keys → Record, press Ctrl+C. The field shows `Ctrl + C`. Select text and press back, then paste: it was copied. Hold back in a text editor with Shift recorded: Shift stays held while the button is.
 - [ ] Common keys: Back → Alt + Tab switches windows.
 - [ ] Media: Forward → Media → Volume up; each press raises the volume. Then Play / pause, with a video playing.
