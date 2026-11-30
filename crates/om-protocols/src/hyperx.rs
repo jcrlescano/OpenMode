@@ -219,7 +219,7 @@ const fn c3s_get(cmd: u8) -> Query {
 
 /// One Cloud III S equalizer band: `0C 02 03 00 00 5F <band> <gain hi, lo>`,
 /// one band per report (the headset ignores more). It has no way to read
-/// the bands back, and the bytes are not confirmed on hardware yet.
+/// the bands back. Confirmed by ear on the Cloud III S (03F0:06BE), 2026-11-30.
 const fn c3s_eq(band: u8, label: &'static str) -> HyperxSetting {
     HyperxSetting {
         desc: SettingDesc {
@@ -233,7 +233,7 @@ const fn c3s_eq(band: u8, label: &'static str) -> HyperxSetting {
                 unit: Unit::DecibelTenths,
             },
             write_only: true,
-            untested: true,
+            untested: false,
         },
         get: None,
         set: &[0x0C, 0x02, 0x03, 0x00, 0x00, 0x5F],
@@ -628,7 +628,7 @@ mod tests {
         assert_eq!(bands.len(), 10);
         for (i, b) in bands.iter().enumerate() {
             assert_eq!(b.desc.id, ids::EQ_BANDS[i]);
-            assert!(b.desc.write_only && b.desc.untested && b.get.is_none());
+            assert!(b.desc.write_only && !b.desc.untested && b.get.is_none());
         }
         let band = |id| bands.iter().find(|b| b.desc.id == id).unwrap();
         // +6.0 dB on 32 Hz = 600 = 02 58.
