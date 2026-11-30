@@ -154,7 +154,7 @@ pub struct DeviceDto {
     pub key: String,
     pub name: String,
     pub vendor: String,
-    /// mouse | keyboard | headset | receiver | other
+    /// mouse | keyboard | headset | receiver | monitor | other
     pub kind: String,
     /// verified | untested | read_only
     pub support: String,
@@ -174,6 +174,52 @@ pub struct DeviceDto {
     /// The bindings and DPI stages set for it (mice).
     #[serde(default)]
     pub setup: crate::bindings::DeviceSetup,
+    /// Resolution, refresh rate and gamma state (monitors).
+    #[serde(default)]
+    pub display: Option<DisplayDto>,
+}
+
+/// A monitor's display state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DisplayDto {
+    pub current: ModeDto,
+    /// Every mode the driver lists, largest first.
+    pub modes: Vec<ModeDto>,
+    pub gpu: String,
+    /// Windows' name for the output, e.g. `\\.\DISPLAY1`.
+    pub output: String,
+    /// How far the gamma ramp is from neutral (0 = neutral), if it could be read.
+    pub ramp_offset: Option<u16>,
+}
+
+/// One display mode; the refresh rate in millihertz.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModeDto {
+    pub width: u32,
+    pub height: u32,
+    pub refresh_mhz: u32,
+}
+
+impl From<om_core::Mode> for ModeDto {
+    fn from(m: om_core::Mode) -> Self {
+        Self {
+            width: m.width,
+            height: m.height,
+            refresh_mhz: m.refresh_mhz,
+        }
+    }
+}
+
+impl From<&crate::state::DisplayInfo> for DisplayDto {
+    fn from(d: &crate::state::DisplayInfo) -> Self {
+        Self {
+            current: d.current.into(),
+            modes: d.modes.iter().copied().map(ModeDto::from).collect(),
+            gpu: d.gpu.clone(),
+            output: d.output.clone(),
+            ramp_offset: d.ramp_offset,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -381,6 +427,7 @@ impl From<&DeviceState> for DeviceDto {
             }),
             buttons: d.buttons.as_ref().map(buttons_dto),
             setup: d.setup.clone(),
+            display: d.display.as_ref().map(DisplayDto::from),
         }
     }
 }
@@ -590,6 +637,7 @@ mod tests {
             battery: Some(Reading::new(47, ChargeState::Discharging, "hidpp 0x1004")),
             error: None,
             has_battery: true,
+            display: None,
             dpi: Some(DpiInfo {
                 current: DpiStage::uniform(1600),
                 caps: DpiCaps {

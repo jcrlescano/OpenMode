@@ -1057,6 +1057,7 @@ mod tests {
             error: None,
             has_battery: true,
             dpi: None,
+            display: None,
             settings: vec![SettingDto {
                 id: "report_rate".into(),
                 label: "Polling rate".into(),

@@ -18,7 +18,8 @@ use crate::bindings::{Binding, DeviceSetup, DpiAction, InputSink, parse_keys};
 use crate::config::{Cache, CachedDevice, Config, kind_from_str, kind_to_str};
 use crate::profiles::{DeviceProfile, Profile, ProfileValue};
 use crate::state::{
-    ActiveProfile, ButtonsInfo, DeviceState, DpiInfo, SettingState, Snapshot, StagesInfo,
+    ActiveProfile, ButtonsInfo, DeviceState, DisplayInfo, DpiInfo, SettingState, Snapshot,
+    StagesInfo,
 };
 
 /// Backoff for sleeping devices: 60 s, then 2 min, then 5 min.
@@ -135,6 +136,10 @@ pub struct Core {
     input: Box<dyn InputSink>,
     /// Devices whose buttons we changed (given back on exit).
     button_users: std::collections::BTreeSet<DeviceKey>,
+    /// Lists monitors (Windows in production, a mock in tests); `None`: no monitors.
+    displays: Option<Box<dyn om_display::DisplayBackend>>,
+    /// The active monitors, by key. Not HID: no endpoint, no polling.
+    monitors: BTreeMap<DeviceKey, DeviceState>,
 }
 
 impl std::fmt::Debug for Core {
@@ -174,6 +179,8 @@ impl Core {
             runs: BTreeMap::new(),
             input: Box::new(crate::bindings::NoInput),
             button_users: std::collections::BTreeSet::new(),
+            displays: None,
+            monitors: BTreeMap::new(),
         }
     }
 
@@ -333,6 +340,7 @@ impl Core {
                         stages: None,
                         buttons: None,
                         setup: saved_setup,
+                        display: None,
                     },
                     next_poll: now,
                     asleep_polls: 0,
@@ -502,6 +510,7 @@ impl Core {
             t.controls_stale = true;
         }
         self.poll_due(now);
+        self.rescan_displays();
     }
 
     pub fn get(&mut self, key: &DeviceKey, id: SettingId) -> Result<Value> {
@@ -1087,11 +1096,84 @@ impl Core {
         Some(Arc::new(self.snapshot()))
     }
 
+    /// Gives the engine a way to list monitors. Without one there are none.
+    pub fn set_displays(&mut self, backend: Box<dyn om_display::DisplayBackend>) {
+        self.displays = Some(backend);
+    }
+
+    /// Reads the active monitors again: at start, when Windows reports a
+    /// display change or a monitor arriving or leaving, and on refresh.
+    /// Read-only (MONITORS-PLAN phase A). A failed read keeps what we had.
+    pub fn rescan_displays(&mut self) {
+        let Some(b) = self.displays.as_mut() else {
+            return;
+        };
+        let list = match b.monitors() {
+            Ok(l) => l,
+            Err(e) => {
+                if om_devices::trace_engine() {
+                    eprintln!("engine: reading the monitors failed: {e}");
+                }
+                return;
+            }
+        };
+        let mut next = BTreeMap::new();
+        for m in list {
+            let ramp_offset = b
+                .gamma_ramp(&m.gdi_name)
+                .ok()
+                .map(|r| om_protocols::color::distance_from_identity(&r));
+            let display = DisplayInfo {
+                current: m.current,
+                modes: m.modes.clone(),
+                gpu: m.gpu.clone(),
+                output: m.gdi_name.clone(),
+                ramp_offset,
+            };
+            let dev = om_display::Monitor::new(m);
+            let info = dev.info();
+            next.insert(
+                info.key.clone(),
+                DeviceState {
+                    key: info.key.clone(),
+                    name: info.name.clone(),
+                    vendor: info.vendor,
+                    kind: info.kind,
+                    support: info.support,
+                    connection: Connection::Connected,
+                    battery: None,
+                    error: None,
+                    has_battery: false,
+                    dpi: None,
+                    settings: Vec::new(),
+                    stages: None,
+                    buttons: None,
+                    setup: DeviceSetup::default(),
+                    display: Some(display),
+                },
+            );
+        }
+        if next != self.monitors {
+            if om_devices::trace_engine() {
+                eprintln!("engine: {} monitor(s)", next.len());
+            }
+            self.monitors = next;
+            self.dirty = true;
+        }
+    }
+
     /// The current state (does not bump the generation).
     pub fn snapshot(&self) -> Snapshot {
+        let mut devices: Vec<DeviceState> = self
+            .devices
+            .values()
+            .map(|t| t.state.clone())
+            .chain(self.monitors.values().cloned())
+            .collect();
+        devices.sort_by(|a, b| a.key.cmp(&b.key));
         Snapshot {
             generation: self.generation,
-            devices: self.devices.values().map(|t| t.state.clone()).collect(),
+            devices,
             profile: self.active().map(|p| ActiveProfile {
                 id: p.id.clone(),
                 name: p.name.clone(),

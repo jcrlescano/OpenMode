@@ -585,6 +585,7 @@ fn mouse_state(host: bool, rate: i32, dpi: u32) -> DeviceState {
         battery: None,
         error: None,
         has_battery: true,
+        display: None,
         dpi: Some(DpiInfo {
             current: DpiStage { x: dpi, y: dpi },
             caps: DpiCaps {
@@ -820,4 +821,155 @@ fn held_keys_are_let_go_when_the_run_stops() {
     core.stop_run(&key);
     assert_eq!(*sink.0.lock().unwrap(), vec![(vec![0x10], false)]);
     assert!(core.runs.is_empty());
+}
+
+/// Monitors the test can change between rescans; `None` makes the read fail.
+#[derive(Default)]
+struct Screens(Option<Vec<om_display::MonitorInfo>>);
+
+struct SharedScreens(Rc<RefCell<Screens>>);
+impl om_display::DisplayBackend for SharedScreens {
+    fn monitors(&mut self) -> Result<Vec<om_display::MonitorInfo>> {
+        self.0
+            .borrow()
+            .0
+            .clone()
+            .ok_or(Error::Io("display read failed".into()))
+    }
+    fn gamma_ramp(&mut self, gdi_name: &str) -> Result<om_protocols::color::Ramp> {
+        // DISPLAY2's ramp has been changed by someone; DISPLAY1's is neutral.
+        let mut r = om_protocols::color::identity();
+        if gdi_name.ends_with('2') {
+            r[0][255] = 60_000;
+        }
+        Ok(r)
+    }
+}
+
+fn screen(pnp: &str, inst: &str, gdi: &str, w: u32, h: u32, mhz: u32) -> om_display::MonitorInfo {
+    om_display::MonitorInfo {
+        pnp_id: pnp.into(),
+        instance: inst.into(),
+        friendly_name: pnp.into(),
+        gdi_name: gdi.into(),
+        gpu: "GPU".into(),
+        current: om_core::Mode::new(w, h, mhz),
+        modes: vec![om_core::Mode::new(w, h, mhz.div_ceil(1000) * 1000)],
+        edid: None,
+    }
+}
+
+#[test]
+fn monitors_join_the_snapshot_and_follow_display_changes() {
+    let world = Shared::default();
+    let screens = Rc::new(RefCell::new(Screens(Some(vec![
+        screen(
+            "MSI3DB6",
+            "5&a&1&UID4355",
+            r"\.\DISPLAY2",
+            3440,
+            1440,
+            144_000,
+        ),
+        screen(
+            "GSM5C8C",
+            "5&a&1&UID4353",
+            r"\.\DISPLAY1",
+            1920,
+            1080,
+            179_998,
+        ),
+    ]))));
+    let mut core = core_with(&world, None);
+    core.set_displays(Box::new(SharedScreens(Rc::clone(&screens))));
+    core.rescan_displays();
+    let s = core.take_snapshot().unwrap();
+    let keys: Vec<_> = s.devices.iter().map(|d| d.key.as_str()).collect();
+    assert_eq!(
+        keys,
+        ["display:GSM5C8C/UID4353", "display:MSI3DB6/UID4355"],
+        "sorted by key"
+    );
+    let lg = &s.devices[0];
+    assert_eq!(lg.kind, DeviceKind::Monitor);
+    assert!(!lg.has_battery && lg.settings.is_empty());
+    let d = lg.display.as_ref().unwrap();
+    assert_eq!(d.current, om_core::Mode::new(1920, 1080, 179_998));
+    assert_eq!(
+        (d.output.as_str(), d.ramp_offset),
+        (r"\.\DISPLAY1", Some(0))
+    );
+    let msi = s.devices[1].display.as_ref().unwrap();
+    assert_eq!(msi.ramp_offset, Some(65_535 - 60_000));
+
+    // Nothing changed: no new snapshot.
+    core.rescan_displays();
+    assert!(core.take_snapshot().is_none());
+
+    // A failed read keeps what we had.
+    screens.borrow_mut().0 = None;
+    core.rescan_displays();
+    assert!(core.take_snapshot().is_none());
+
+    // The MSI is unplugged; refresh picks it up.
+    screens.borrow_mut().0 = Some(vec![screen(
+        "GSM5C8C",
+        "5&a&1&UID4353",
+        r"\.\DISPLAY1",
+        1920,
+        1080,
+        179_998,
+    )]);
+    core.refresh(Instant::now());
+    let s = core.take_snapshot().unwrap();
+    assert_eq!(s.devices.len(), 1);
+
+    // The tray and the window don't show monitors yet.
+    assert!(s.without_monitors().devices.is_empty());
+    let dto = crate::ipc::DeviceDto::from(&s.devices[0]);
+    assert_eq!(dto.kind, "monitor");
+    assert_eq!(dto.display.unwrap().current.refresh_mhz, 179_998);
+}
+
+#[test]
+fn no_display_backend_means_no_monitors() {
+    let world = Shared::default();
+    let mut core = core_with(&world, None);
+    core.rescan_displays();
+    assert!(core.snapshot().devices.is_empty());
+}
+
+/// Live, read-only: the real Windows display backend through the engine,
+/// with no HID devices. `cargo test -p om-engine -- --ignored live_monitors --nocapture`
+#[cfg(windows)]
+#[test]
+#[ignore = "reads this PC's monitors"]
+fn live_monitors_through_the_engine() {
+    let world = Shared::default();
+    let mut core = core_with(&world, None);
+    core.set_displays(Box::new(om_display::WinDisplays::new()));
+    let t = Instant::now();
+    core.rescan_displays();
+    let took = t.elapsed();
+    let s = core.take_snapshot().unwrap();
+    assert!(!s.devices.is_empty(), "no monitors found");
+    for d in &s.devices {
+        let x = d.display.as_ref().unwrap();
+        assert!(
+            x.modes.iter().any(|m| m.same_as(&x.current)),
+            "{}: current mode not listed",
+            d.name
+        );
+        let dto = crate::ipc::DeviceDto::from(d);
+        println!(
+            "{} {} | {} | {} modes | ramp offset {:?} | {}",
+            dto.key,
+            dto.name,
+            x.current,
+            x.modes.len(),
+            x.ramp_offset,
+            x.gpu
+        );
+    }
+    println!("rescan took {took:?}");
 }
