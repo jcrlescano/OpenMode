@@ -3625,6 +3625,7 @@ dependencies = [
  "ctrlc",
  "om-core",
  "om-devices",
+ "om-display",
  "om-engine",
  "om-hid",
  "om-protocols",
@@ -3641,6 +3642,15 @@ dependencies = [
  "om-core",
  "om-hid",
  "om-protocols",
+]
+
+[[package]]
+name = "om-display"
+version = "0.0.0-dev"
+dependencies = [
+ "om-core",
+ "om-protocols",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

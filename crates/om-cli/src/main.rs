@@ -12,6 +12,7 @@
 //! - `om buttons …` lists and remaps mouse buttons (docs/protocols/logitech-hidpp.md).
 
 mod buttons;
+mod displays;
 mod lighting;
 mod onboard;
 mod spy;
@@ -78,6 +79,7 @@ fn main() -> ExitCode {
         Some("spy") => spy::run(&args[1..]),
         Some("buttons") => buttons::run(&args[1..]),
         Some("lighting") => lighting::run(&args[1..]),
+        Some("displays") => displays::run(&args[1..]),
         Some("onboard") => onboard::run(&args[1..]),
         Some("desc") => match args.get(1) {
             Some(target) => desc(target),
@@ -85,8 +87,9 @@ fn main() -> ExitCode {
         },
         None | Some("help" | "-h" | "--help") => {
             print!(
-                "{USAGE}{}{}{}{}",
+                "{USAGE}{}{}{}{}{}",
                 buttons::USAGE,
+                displays::USAGE,
                 lighting::USAGE,
                 onboard::USAGE,
                 spy::USAGE
@@ -259,6 +262,7 @@ fn read() -> Result<(), String> {
                 DeviceKind::Keyboard => "keyboard",
                 DeviceKind::Headset => "headset",
                 DeviceKind::Receiver => "receiver",
+                DeviceKind::Monitor => "monitor",
                 _ => "other",
             };
             let support = match info.support {

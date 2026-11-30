@@ -2,13 +2,15 @@
 //!
 //! This crate has no dependencies and no I/O. It defines:
 //! - device identity and description ([`DeviceKey`], [`DeviceInfo`]),
-//! - the [`Device`] accessor trait and the typed capabilities ([`Battery`], [`Dpi`]),
+//! - the [`Device`] accessor trait and the typed capabilities ([`Battery`], [`Dpi`],
+//!   [`DisplayMode`]),
 //! - the generic setting schema ([`SettingDesc`], [`SettingKind`], [`Value`], [`Settings`]),
 //! - the shared [`Error`] type.
 
 mod battery;
 mod buttons;
 mod device;
+mod display;
 mod dpi;
 mod error;
 pub mod ids;
@@ -22,6 +24,7 @@ pub use buttons::{
     normal_mapping, normalize,
 };
 pub use device::Device;
+pub use display::{DisplayMode, Mode};
 pub use dpi::{Dpi, DpiCaps, DpiRange, DpiStage, DpiState};
 pub use error::{Error, Result};
 pub use info::{Connection, DeviceInfo, DeviceKey, DeviceKind, Support};
