@@ -2,7 +2,7 @@
 //! (0x8061), and the OnboardProfiles (0x8100) mode switch.
 //!
 //! Function ids and layouts are from public protocol notes and were confirmed
-//! read-only on the PRO X SUPERLIGHT 2 in spike S3 (docs/spikes/S3.md).
+//! read-only on the PRO X SUPERLIGHT 2 in spike S3 (docs/protocols/logitech-hidpp.md).
 
 use om_core::{DpiRange, Error, Result};
 

@@ -432,7 +432,7 @@ fn dpi_readback_mismatch_is_an_error() {
 #[test]
 fn button_spy_turns_forward_off_and_reports_presses() {
     // Discovery, then what the engine does to start DPI stages on button 5
-    // (index 0x0E and the reports as seen on the SUPERLIGHT 2, docs/spikes/S5.md).
+    // (index 0x0E and the reports as seen on the SUPERLIGHT 2, docs/protocols/logitech-hidpp.md).
     let long = superlight2_discovery(MockTransport::new(receiver(0xC54D, 2)))
         .exchange(&req(1, 0, 0, &[0x81, 0x10]), &reply(1, 0, 0, &[0x0E, 0, 0]))
         .exchange(&req(1, 0x0E, 0, &[]), &reply(1, 0x0E, 0, &[5]))
@@ -512,7 +512,7 @@ fn buttons_over_8110_swap_back_and_forward_and_divert() {
 
 /// A mouse with 0x1B04 at index 7: back (0x53) and forward (0x56) in group 1
 /// and remappable onto it, and a divertable DPI switch (0xFD). Documented
-/// layout (docs/M9-PLAN.md); no capture from real hardware.
+/// layout (docs/protocols/logitech-hidpp.md); no capture from real hardware.
 fn reprog_mouse(m: MockTransport) -> MockTransport {
     superlight2_discovery(m)
         .exchange(&req(1, 0, 0, &[0x1B, 0x04]), &reply(1, 0, 0, &[0x07, 0, 0]))
@@ -625,7 +625,7 @@ fn buttons_never_leave_the_mouse_without_a_left_click() {
 
 #[test]
 fn lighting_over_8070_sets_and_reads_back() {
-    // Documented layout (docs/M9-PLAN.md); one zone (primary) with off and static.
+    // Documented layout (docs/protocols/logitech-hidpp.md); one zone (primary) with off and static.
     let long = superlight2_discovery(MockTransport::new(receiver(0xC54D, 2)))
         .exchange(&req(1, 0, 0, &[0x80, 0x70]), &reply(1, 0, 0, &[0x10, 0, 0]))
         .exchange(&req(1, 0x10, 0, &[]), &reply(1, 0x10, 0, &[1]))
@@ -726,7 +726,7 @@ fn sealed(mut s: Vec<u8>) -> Vec<u8> {
 
 #[test]
 fn onboard_memory_is_read_and_checked() {
-    // Documented layout (docs/M9-PLAN.md), not a capture: the directory
+    // Documented layout (docs/protocols/logitech-hidpp.md), not a capture: the directory
     // lists profile sectors 1 and 2; sector 2 has a bad CRC.
     let mut dir = vec![0xFF; 255];
     dir[..8].copy_from_slice(&[0x00, 0x01, 0x01, 0x00, 0x00, 0x02, 0x01, 0x00]);

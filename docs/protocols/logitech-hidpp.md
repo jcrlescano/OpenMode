@@ -1,6 +1,6 @@
 # Logitech HID++ 2.0
 
-Status: **design notes.** Every item still needs checking against captures from our own hardware.
+Status: everything marked "confirmed" or "captured" was seen on the PRO X SUPERLIGHT 2. Items marked "not seen on our own hardware" come from public sources only.
 
 ## Transport
 - VID `0x046D`.
@@ -15,6 +15,7 @@ Status: **design notes.** Every item still needs checking against captures from 
   - HID++ 2.0: feature index `0xFF`, then `[feat_idx, fn|sw, code]`.
   - HID++ 1.0: sub-id `0x8F`.
   - Error code `0x09` / "unreachable" = the device is asleep or off. That is a connection state, not a failure.
+- **Shared access (confirmed):** hidapi opens the receiver's `FF00:0002` collection while G HUB holds it, and our replies come back on our own `sw_id`. Round trip over Lightspeed: ~3 ms for a ping, ~8 ms for getFeature.
 
 ## Receivers seen so far
 | PID | Kind | Slots |
@@ -48,25 +49,23 @@ Status: **design notes.** Every item still needs checking against captures from 
 
 ## First target: PRO X SUPERLIGHT 2
 
-**Status:** expected values from public sources. Confirm each one in spikes S1 and S3 with `om probe` and IFeatureSet.
+**Status:** confirmed on the user's mouse (2026-11-28 to 2026-11-30).
 
-| Item | Expected | Check |
-|---|---|---|
-| Receiver | Lightspeed, single slot, PID `C54D` | `om probe` |
-| Wired (USB-C) | direct, device index `0xFF`, PID `C09B` | `om probe` with the cable in |
-| Device index on receiver | `0x01` | IRoot ping |
-| Battery | 0x1004 UnifiedBattery | IFeatureSet |
-| DPI | 0x2202 ExtendedAdjustableDpi, 100–32 000 (newer firmware may go higher), 5 stages | read sensor DPI ranges |
-| Report rate | 0x8061 ExtendedReportRate: 125/250/500/1000/2000 Hz; 4000/8000 Hz with newer firmware | read the supported-rate list |
-| Onboard profiles | 0x8100, **onboard mode by default** | read mode |
-| Buttons | 0x1B04, 5 buttons | count + info |
-| Lighting | none | expect 0x8070/0x8071 to be missing |
-| Wheel | no SmartShift or hi-res wheel | expect 0x2110/0x2121 to be missing |
+| Item | Value |
+|---|---|
+| Receiver | Lightspeed, single slot, PID `C54D` |
+| Wired (USB-C) | direct, device index `0xFF`, PID `C09B` (a different device key; profiles match it by name) |
+| Device index on receiver | `0x01`, HID++ 4.2 |
+| Battery | 0x1004 UnifiedBattery |
+| DPI | 0x2202 ExtendedAdjustableDpi, 100–44 000 in 9 segments, separate X/Y and LOD |
+| Report rate | 0x8061 ExtendedReportRate, bitmap `0x007F`: 125 Hz–8 kHz |
+| Onboard profiles | 0x8100; **onboard mode at power-on** (G HUB switches it to host mode while it runs) |
+| Buttons | 5 (1 left, 2 right, 3 wheel, 4 back, 5 forward); **no 0x1B04**, so remapping uses 0x8110 |
+| Lighting | none (no 0x8070/0x8071) |
+| Wheel | no SmartShift or hi-res wheel |
 
-What this means for the plan:
-- **DPI and report rate go through 0x2202 and 0x8061**, not the legacy 0x2201 and 0x8060.
-- **Onboard mode is the main risk.** Host writes probably do nothing until we switch 0x8100 to host mode, so S3 decides how M5 works. If switching modes is unpleasant, the fallback is to write the active onboard profile (M9 work, brought forward).
-- **The mouse page drops the Lighting panel** because the capability is `None`. No UI code is needed for that.
+- **DPI and report rate go through 0x2202 and 0x8061**, not the legacy 0x2201 and 0x8060 (absent).
+- **The mouse page drops the Lighting panel** because the capability is `None`.
 - **Version-dependent values** (max DPI, 8 kHz) come from the device's own range queries at runtime. Nothing is hard-coded.
 
 ## Windows: two collections per receiver
@@ -88,11 +87,27 @@ Fixture: `tests/fixtures/logitech/superlight2-c54d-read.txt`. Capture it again w
 | 0x2202 / 0x8061 / 0x8100 | index `0x09` / `0x0C` / `0x0D` (S3) |
 
 Full feature table (`om features`, 2026-11-28): `0x0000` IRoot · `0x0001` IFeatureSet (v2) · `0x0003` DeviceInfo (v7) · `0x0005` DeviceNameType (v5) · `0x1D4B` WirelessDeviceStatus · `0x0020` ConfigChange · `0x1004` UnifiedBattery (v5) · `0x2250` AnalysisMode · `0x2251` · `0x2202` ExtendedAdjustableDpi · `0x8090` ModeStatus (v3) · `0x80E0` · `0x8061` ExtendedReportRate · `0x8100` OnboardProfiles · `0x8110` MouseButtonSpy · `0x1500`, plus hidden/engineering features `0x1801`–`0x18B1`, `0x1E00`, `0x1E02`, `0x1E22`, `0x1602`, `0x1EB0`.
-- There is **no 0x1B04 ReprogControlsV4** on this mouse, so M9 button remapping uses the **0x8110 mapping** instead: each physical button sends HID button 1–16, or 0 for off (docs/M9-PLAN.md).
-- **G HUB turns on `0x8110` MouseButtonSpy:** every click then arrives as a notification (`11 01 0E 00 00 02` = button 2 down, `… 00` = released). The engine ignores them. Functions and the plan to use it for DPI stages: [spikes/S5.md](../spikes/S5.md).
+- There is **no 0x1B04 ReprogControlsV4** on this mouse, so M9 button remapping uses the **0x8110 mapping** instead: each physical button sends HID button 1–16, or 0 for off ([0x8110 below](#0x8110-mousebuttonspy)).
+- **G HUB turns on `0x8110` MouseButtonSpy:** every click then arrives as a notification (`11 01 0E 00 00 02` = button 2 down, `… 00` = released). The engine ignores them unless it turned the spy on itself.
 
 ## Control features (M5)
-Codec: `om-protocols/src/hidpp/control.rs`. Driver: `om-devices/src/logitech/control.rs`. The function ids and layouts are in [spikes/S3.md](../spikes/S3.md#function-ids-used).
+Codec: `om-protocols/src/hidpp/control.rs`. Driver: `om-devices/src/logitech/control.rs`.
+
+| Feature | Function | Meaning |
+|---|---|---|
+| 0x8100 OnboardProfiles | fn 1 `setOnboardMode(mode)` / fn 2 `getOnboardMode` | 1 = onboard, 2 = host |
+| 0x2202 ExtendedAdjustableDpi | fn 1 `getSensorCapabilities(sensor)` | byte 2: bit 0 = Y axis, bit 1 = LOD |
+| | fn 2 `getSensorDpiRanges(sensor, dir, page)` | 3-byte header `[sensor, dir, page]`, then 16-bit BE entries; `0b111x` = step, then upper bound; `0000` ends |
+| | fn 5 `getSensorDpiParameters(sensor)` | `[s, x(2), defX(2), y(2), defY(2), lod]` |
+| | fn 6 `setSensorDpiParameters` | `[s, x(2), y(2), lod]` |
+| 0x8061 ExtendedReportRate | fn 1 list → 16-bit BE bitmap, fn 2 get → index, fn 3 set(index) | index 0..6 = 125, 250, 500, 1000, 2000, 4000, 8000 Hz |
+
+- **Host mode is required for writes.** In onboard mode the mouse uses its stored profile and ignores host DPI and rate writes, so `om set` and the app refuse them there and explain how to switch.
+  - Switching back to onboard brings the stored values back exactly; host-mode changes never touch onboard memory.
+  - **Host mode does not survive a power-off**, so the engine re-applies the profile every time the mouse connects. It does survive a receiver replug.
+  - G HUB keeps the mouse in host mode and re-applies its own values while it runs. Close it when changing settings here.
+- **0x8061 reads take the link as an argument:** `1` = Lightspeed, `0` = USB cable. Without it the mouse reports the cable rate even over Lightspeed (a fact from OpenMouse). A rate change also arrives as an event: fn 0, `[link, rate index]`.
+- **DPI steps are segmented:** 1-DPI steps from 100, rising to 200-DPI steps at the top (100 → 200 → 500 → 1000 → 2000 → 5000 → 10 000 → 20 000 → 32 000 → 44 000), so `om_core::DpiRange` is a list of `(from, to, step)` segments.
 - **DPI ranges come in pages of 13 entry bytes**, so a 16-bit entry, and the `00 00` terminator, can straddle two pages. Join the entries from every page before decoding, and stop once an aligned `00 00` appears (page 3 on the SUPERLIGHT 2).
 - `report_rate` choices are the device's own 0x8061 bitmap, and `host_mode` reads 0x8100.
 
@@ -117,11 +132,28 @@ Codec: `om-protocols/src/hidpp/reprog.rs`. Driver: `om-devices/src/logitech/butt
 - We only use the **temporary** divert. The persistent flag is the vendor app's and is never written.
 - CIDs: 0x50 left, 0x51 right, 0x52 middle, 0x53 back, 0x56 forward, 0x5B/0x5D tilt left/right, 0xC3 gesture, 0xC4 Smart Shift, 0xED DPI change, 0xFD DPI switch.
 
+## 0x8110 MouseButtonSpy
+Codec: `om-protocols/src/hidpp/spy.rs`. CLI: `om spy`. Facts from cvuchener/hidpp (GPL-3.0, facts only) and opengcontrol (MIT); confirmed on the SUPERLIGHT 2 (index `0x0E`).
+
+| Fn | Name | Params → reply |
+|---|---|---|
+| 0 | GetMouseButtonCount | → `[count]` |
+| 1 | StartMouseButtonSpy | starts the events |
+| 2 | StopMouseButtonSpy | stops them |
+| 3 | GetMouseButtonMapping | → one byte per physical button: the HID button it reports as (1–16), 0 = disabled |
+| 4 | SetMouseButtonMapping | same layout; 0 **disables** the button's normal HID report |
+
+- **Event 0** (sw_id 0): a big-endian u16, one bit per *physical* button, sent on every press and release (`11 01 0E 00 <mask>`). It doesn't depend on the mapping, so a disabled button is still reported. That is how DPI stages and diverted buttons work without any OS input hook.
+- **Host mode first:** the mapping is ignored in onboard mode.
+- **The mapping lives in the mouse's RAM.** A real power-off (on battery) resets it to `1 2 3 4 5`, but on the charging cable the power switch doesn't cut power and nothing resets. So OpenMode always puts the mapping back itself (stop, exit), and on start or connect repairs a mapping it left changed after a crash.
+- G HUB drives the same feature, so the two fight. Close G HUB.
+
 ## 0x8110 mapping as a remap (M9)
-`GetMouseButtonMapping`/`SetMouseButtonMapping` (S5) are used as a remap on mice without 0x1B04:
+`GetMouseButtonMapping`/`SetMouseButtonMapping` are used as a remap on mice without 0x1B04:
 - Each byte is the HID button that physical button sends (1–16), or 0 for off.
 - One mapping holds both the profile's remaps and the DPI-stage button (0, with the spy on). The stage button wins over a remap of the same button.
 - A set that leaves no button sending a left click is refused.
+- Confirmed on the SUPERLIGHT 2 (2026-11-30): remaps, off, and diverted buttons (keys, media, DPI actions).
 
 ## 0x8070 ColorLedEffects / 0x8071 RgbEffects (M9)
 Codec: `om-protocols/src/hidpp/lighting.rs`. Driver: `om-devices/src/logitech/lighting.rs`. CLI: `om lighting`. Facts from Solaar; **not seen on our own hardware** (the SUPERLIGHT 2 has no lighting).
@@ -150,7 +182,7 @@ Codec: `om-protocols/src/hidpp/lighting.rs`. Driver: `om-devices/src/logitech/li
   Check these first on a real device (`OP_TRACE=1 om lighting`).
 
 ## 0x8100 onboard memory, read-only (M9)
-Codec: `om-protocols/src/hidpp/onboard.rs`. Driver: `HidppDevice::read_onboard` (`om-devices/src/logitech/onboard.rs`). CLI: `om onboard [--save FILE]`. Facts from Solaar and libratbag; **no sector has been captured from our mouse yet**.
+Codec: `om-protocols/src/hidpp/onboard.rs`. Driver: `HidppDevice::read_onboard` (`om-devices/src/logitech/onboard.rs`). CLI: `om onboard [--save FILE]`. Facts from Solaar and libratbag. The read was checked against G HUB on the SUPERLIGHT 2 (2026-11-30), but **no capture is committed yet**.
 - fn 0 `getDescription` → `[memory model, profile format, macro format, profiles, profiles OOB, buttons, sectors, sector size (BE u16), mechanical layout]`. We decode memory model 1 with profile formats 1–5.
 - fn 4 `getCurrentProfile` → sector (BE u16). fn 5 `memoryRead(sector(2), offset(2))` → 16 bytes.
   - Reads may not run past the end of a sector, so the last chunk is read at `size-16` and only its tail is kept.
@@ -177,4 +209,4 @@ Codec: `om-protocols/src/hidpp/onboard.rs`. Driver: `HidppDevice::read_onboard` 
   - 0x9 function: byte 1 = 3 next DPI, 5 cycle DPI, 7 DPI shift, 8 next profile, …
   - `FF FF FF FF` = unused
 - CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF) over all but the last 2 bytes, stored big-endian. A profile whose CRC fails is reported, not used.
-- **Writes (fn 6 start, fn 7 data, fn 8 end) are not implemented.** They will be built as read → modify → CRC → write → read back and compare, once a capture from this mouse (`om onboard --save`) is in `tests/fixtures/logitech/` and has been checked against G HUB.
+- **Writes (fn 6 start, fn 7 data, fn 8 end) are not implemented.** They will be built as read → modify → CRC → write → read back and compare, once a capture from this mouse is in `tests/fixtures/logitech/`. To make one: close G HUB, then `om onboard "PRO X" --save tests\fixtures\logitech\superlight2-c54d-onboard.txt`; every directory CRC should read "ok", and the profile in use should match G HUB's onboard DPI stages, report rate and buttons.

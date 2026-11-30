@@ -47,7 +47,7 @@ pub struct DeviceState {
     pub setup: crate::bindings::DeviceSetup,
 }
 
-/// DPI stages cycled by a button (docs/spikes/S5.md).
+/// DPI stages cycled by a button (docs/protocols/logitech-hidpp.md).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StagesInfo {
     pub list: Vec<u32>,
@@ -84,7 +84,7 @@ impl Snapshot {
     }
 }
 
-/// A mouse's remappable buttons and what each does now (docs/M9-PLAN.md).
+/// A mouse's remappable buttons and what each does now (docs/protocols/logitech-hidpp.md).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ButtonsInfo {
     pub controls: Vec<ButtonControl>,

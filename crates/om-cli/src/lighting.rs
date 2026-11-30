@@ -1,5 +1,5 @@
 //! `om lighting`: zones and effects over HID++ 0x8070 / 0x8071
-//! (docs/M9-PLAN.md). Not checked on hardware yet.
+//! (docs/protocols/logitech-hidpp.md). Not checked on hardware yet.
 
 use om_core::{LightEffect, Rgb};
 

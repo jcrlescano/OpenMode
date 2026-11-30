@@ -195,13 +195,23 @@ enum Command {
 - **Onboard profiles** (Logitech 0x8100) are shown through `OnboardProfiles`, so the user can choose "host mode" (we apply the settings) or "onboard mode" (the mouse's own memory).
 - **App rules** switch profiles when a given app is in the foreground. This uses `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)`, which is push-based and costs nothing while idle. It's off by default.
 
+### Buttons and DPI stages
+
+- **Set on the device page; profiles only save them.** Each mouse's setup (button bindings and DPI stages) lives in the engine (`om-engine::bindings`), is kept in `cache.toml`, and is applied on every connect in host mode. "Save current settings" copies it into a profile, and "Use this profile" restores it.
+- **One `Binding` per button:**
+  - Default, another mouse button, or off: done by the mouse itself (0x8110 mapping, or 0x1B04 where the mouse has it).
+  - A key or shortcut, a media key, or a DPI action (stages, up, down, shift): the button is diverted, and OpenMode sends the action. Keys go out with `SendInput` (virtual key + scan code) and are held as long as the button is; DPI goes through 0x2202.
+- **No input hook.** Only a diverted button's own HID++ report reaches OpenMode, about 1–5 ms after the press. Every other button and all mouse movement go straight to Windows. A few anti-cheats ignore injected keys; the page says so.
+- **Undo:** only buttons OpenMode changed are touched. They are given back on exit, and on start or connect a mapping left changed after a crash is repaired (`buttons_changed` in `cache.toml`).
+- **File format:** `buttons = { "4" = { keys = "Ctrl+C" }, "5" = { dpi = "stages" }, "3" = "off" }`. A bare number means "acts as button N".
+
 ### Process model
 
 There are **two processes** (DECISIONS #8):
 - **The main process** is always running. It holds the engine, the tray icon and the native tray flyout, at ~10–12 MB.
 - **The window process** (`OpenMode.exe --window`, GPUI) runs only while the control window is open. It's started on demand and talks to the engine over a named pipe (`\\.\pipe\OpenMode`) using the `Command`/`Event` API, which is plain serde data. Closing the window ends the process, and all of its memory goes with it.
 
-GPUI can't keep running with zero windows on Windows, and it never gives its memory back (S2), so this split is what keeps the app light. The same pipe lets `om-cli` and other tools talk to the running app later instead of fighting it for the device.
+GPUI can't keep running with zero windows on Windows (gpui 0.2.2 posts `WM_QUIT` when its last window closes), it already holds ~58 MB with no window open, and it neither frees that memory nor starts cleanly a second time in the same process. So this split is what keeps the app light. The same pipe lets `om-cli` and other tools talk to the running app later instead of fighting it for the device.
 
 ---
 
@@ -211,9 +221,9 @@ GPUI can't keep running with zero windows on Windows, and it never gives its mem
 - **Tray flyout (main process, native):** a Win32 popup drawn with `tiny-skia` from the design tokens. It opens instantly and shows batteries plus quick switches. It's the everyday surface.
 - **Control window (GPUI, in its own process, opened on demand):**
   - A sidebar with the devices (battery and connection state).
-  - A main area with **one panel per capability.** Battery, DPI stages and buttons have hand-made panels. Generic settings are drawn from `SettingDesc` by group.
+  - A main area with **one panel per capability.** There is no per-device UI code: the driver says what the device can do (capability accessors and `SettingDesc` lists), the engine sends that as a `DeviceDto`, and the window adds a panel for each part present. Battery, DPI and buttons have hand-made panels; generic settings are drawn from `SettingDesc` by group. The full path, the panel order and how to extend it: [UI-DESIGN.md §4](UI-DESIGN.md#4-how-each-device-gets-its-page).
   - Profiles editor and app rules.
-  - App settings: poll interval, low-battery threshold, autostart, theme.
+  - App settings: theme, battery alert thresholds, taskbar indicator, autostart.
 
   Closing the window ends its process, so no GPU surface or GPUI memory stays alive while idle. If we want ready-made widgets, `gpui-component` provides them.
 - **Toasts:** low battery (once per discharge), device connected, profile switched (optional). They are shell balloon notifications from the tray icon.
@@ -231,8 +241,8 @@ GPUI can't keep running with zero windows on Windows, and it never gives its mem
 | Item | Target |
 |---|---|
 | Idle CPU | ~0%: everything is event-driven, plus one tiny poll per device per minute |
-| Idle RAM (window closed) | < 15 MB for the main process (S2 measured the tray alone at ~10–12 MB working set) |
-| Control window | ~60–75 MB in its own process while open, 0 after closing. Opens in < 1 s (S2: ~0.6 s) |
+| Idle RAM (window closed) | < 15 MB for the main process (measured: 2.3 MB private, 18 MB working set including shared system DLLs) |
+| Control window | ~60–80 MB in its own process while open, 0 after closing. Opens in < 1 s (measured ~0.66 s) |
 | Tray flyout | opens in < 100 ms (native, no GPU) |
 | A steady-state battery poll | 1 HID round trip (cached feature index) |
 | Setting a value | < 50 ms including the read-back |
@@ -252,7 +262,16 @@ Release profile: `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip =
 
 ---
 
-## 8. References (protocol facts only; no code copied)
+## 8. Testing
+
+- **Codecs:** pure functions in `om-protocols`, tested on captured frames in `tests/fixtures/<device>/`.
+- **Drivers:** `MockTransport` replays request → reply scripts. That covers discovery, sleeping devices, error replies and write verification.
+- **Engine:** `om-engine/src/core.rs` has no threads and an explicit clock, so it is tested with mock devices.
+- **End-to-end:** `om` (the developer CLI) and the app against real hardware. A device is `Untested` until someone with it confirms each feature; the hardware matrix in [ROADMAP.md](ROADMAP.md) records what has been.
+
+---
+
+## 9. References (protocol facts only; no code copied)
 
 | Project | Use | License |
 |---|---|---|

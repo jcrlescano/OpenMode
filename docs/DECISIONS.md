@@ -24,7 +24,7 @@ These are short architecture decision records. Add a new entry instead of editin
 
 ### #5 Re-implement protocol facts, copy no code — *accepted*
 - **Context:** The reference projects are GPL-3.0 (wireless-battery, HeadsetControl), GPL-2.0 (Solaar) and AGPL-3.0 (OpenMouse).
-- **Decision:** We read them for byte layouts and IDs only, write our own code, and credit them in `docs/ARCHITECTURE.md` §8.
+- **Decision:** We read them for byte layouts and IDs only, write our own code, and credit them in `docs/ARCHITECTURE.md` §9.
 
 ### #6 License — *accepted, 2026-11-29: GPL-3.0-or-later*
 - **Context:** OpenMode is open source, and most of its value will be device support that contributors add. The options were MIT OR Apache-2.0 (the most permissive, and the Rust convention) or GPL-3.0 (keeps forks open, and matches Solaar, OpenRGB and HeadsetControl).
@@ -40,7 +40,7 @@ These are short architecture decision records. Add a new entry instead of editin
 - **Consequences:** Design changes flow into the app by updating one file.
 
 ### #8 Native tray flyout, GPUI window in a short-lived child process — *accepted, 2026-11-28*
-- **Context:** Spike S2 ([spikes/S2.md](spikes/S2.md)) found three things about gpui 0.2.2 on Windows:
+- **Context:** Spike S2 (removed 2026-11-30; findings in ARCHITECTURE §4, "Process model") found three things about gpui 0.2.2 on Windows:
   - It quits when its last window closes.
   - With no window open it already holds ~58 MB working set.
   - It neither frees that memory nor starts cleanly a second time in the same process.
@@ -82,4 +82,4 @@ These are short architecture decision records. Add a new entry instead of editin
 - **Consequences:**
   - Windows names change: mutexes `Local\OpenMode.*`, pipes `\.\pipe\OpenMode-<user>-*`, window classes `openmode_*`. A running open-peripherals.exe and OpenMode.exe don't see each other, so close the old one first.
   - On first start, OpenMode moves `%APPDATA%\open-peripherals` (config, profiles, cache) to `%APPDATA%\OpenMode` if the new folder doesn't exist yet, and swaps the old "Start with Windows" entry for the new exe.
-  - The spikes keep their historical notes; their text was updated where it named the app.
+  - The spikes kept their historical notes; their text was updated where it named the app. (They were removed on 2026-11-30, and their findings moved into the protocol docs and ARCHITECTURE.)

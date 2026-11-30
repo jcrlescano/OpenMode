@@ -1,5 +1,5 @@
 //! Reading a mouse's onboard profile memory (0x8100), **read-only**
-//! (docs/M9-PLAN.md). Nothing here writes: memory writes wait for a
+//! (docs/protocols/logitech-hidpp.md). Nothing here writes: memory writes wait for a
 //! verified capture from a real mouse (ARCHITECTURE §7).
 
 use om_core::{Error, Result};

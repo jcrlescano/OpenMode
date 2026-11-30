@@ -30,7 +30,9 @@ For example, haptics or an equalizer.
 
 1. Add a trait in `om-core::capability` and a default-`None` accessor on `Device`.
 2. Add a `Command` variant in the engine if it isn't a plain setting.
-3. Design the panel in the design system first, then build it in `om-app/src/ui/`.
+3. Design the panel in the design system first, then build it in `om-app/src/window/`. [UI-DESIGN.md §4d](UI-DESIGN.md#4d-adding-to-the-ui) lists every place to touch (the `DeviceDto` field, the panel, its order on the page).
+
+A plain on/off, number or choice setting needs none of this: describe it with a `SettingDesc` in the driver and the window draws it (UI-DESIGN §4).
 
 ## Rules
 - Never implement firmware update or DFU.

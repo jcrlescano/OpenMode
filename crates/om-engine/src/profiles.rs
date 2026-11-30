@@ -62,7 +62,7 @@ pub struct DeviceProfile {
     /// Generic settings by id (`host_mode`, `report_rate`, `sidetone`, …).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub settings: BTreeMap<String, ProfileValue>,
-    /// DPI stages (set on the device page; docs/spikes/S5.md).
+    /// DPI stages (set on the device page; docs/protocols/logitech-hidpp.md).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dpi_stages: Vec<u32>,
     /// Round-1 form (M8): the button that steps through the stages. Read,

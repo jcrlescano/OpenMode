@@ -1,5 +1,5 @@
 //! Lighting on HID++ 2.0 devices: 0x8070 ColorLedEffects or 0x8071
-//! RgbEffects (docs/M9-PLAN.md). Looked up on first use. Not checked on
+//! RgbEffects (docs/protocols/logitech-hidpp.md). Looked up on first use. Not checked on
 //! hardware: the PRO X SUPERLIGHT 2 has neither.
 
 use om_core::{Error, LightEffect, LightZone, Lighting, Result};

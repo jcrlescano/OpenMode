@@ -8,8 +8,8 @@
 //! - `om set <device> <setting> <value>` changes DPI or a setting, then reads it back.
 //! - `om ipc [refresh]` talks to the running app through its pipes (test client).
 //! - `om watch` runs the engine and prints every change until Ctrl+C.
-//! - `om spy …` checks HID++ 0x8110 MouseButtonSpy (docs/spikes/S5.md).
-//! - `om buttons …` lists and remaps mouse buttons (docs/M9-PLAN.md).
+//! - `om spy …` checks HID++ 0x8110 MouseButtonSpy (docs/protocols/logitech-hidpp.md).
+//! - `om buttons …` lists and remaps mouse buttons (docs/protocols/logitech-hidpp.md).
 
 mod buttons;
 mod lighting;
