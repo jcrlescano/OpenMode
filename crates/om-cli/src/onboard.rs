@@ -1,5 +1,5 @@
 //! `om onboard`: read a Logitech mouse's onboard profile memory (HID++
-//! 0x8100), **read-only** (docs/M9-PLAN.md). `--save FILE` writes every
+//! 0x8100), **read-only** (docs/protocols/logitech-hidpp.md). `--save FILE` writes every
 //! sector as hex, the capture that onboard writes will be checked against.
 
 use std::fmt::Write as _;

@@ -2,7 +2,7 @@ use crate::Result;
 
 /// Physical button reports, and turning one button's normal click off, so a
 /// button can drive the app (DPI stages). HID++ 0x8110 MouseButtonSpy on
-/// Logitech mice (docs/spikes/S5.md). Both live in the device's RAM.
+/// Logitech mice (docs/protocols/logitech-hidpp.md). Both live in the device's RAM.
 ///
 /// Buttons are numbered from 1 in the device's own order (on the PRO X
 /// SUPERLIGHT 2: 1 left, 2 right, 3 wheel, 4 back, 5 forward).

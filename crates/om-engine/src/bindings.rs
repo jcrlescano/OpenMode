@@ -1,5 +1,5 @@
 //! What a mouse button does, as the user set it on the device page
-//! (docs/M9-PLAN.md, "Buttons, round 2").
+//! (docs/ARCHITECTURE.md, "Buttons and DPI stages").
 //!
 //! A [`Binding`] is either done by the mouse itself (its own function,
 //! another mouse button, or off: the 0x8110 / 0x1B04 mapping), or *diverted*

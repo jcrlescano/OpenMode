@@ -6,13 +6,13 @@ Each milestone ends with something you can run, plus a short list of **done when
 
 | # | Milestone | Size | Status |
 |---|---|---|---|
-| 0 | Spikes | 1 week | ◐ |
+| 0 | Spikes | 1 week | ☑ |
 | 1 | Foundations + `om probe` | 1 week | ☑ |
 | 2 | Monitoring: Logitech + HyperX | 2 weeks | ☑ |
 | 3 | Engine | 2 weeks | ☑ |
-| 4 | Tray app (**first usable build, v0.1**) | 2 weeks | ◐ |
+| 4 | Tray app (**first usable build, v0.1**) | 2 weeks | ☑ |
 | 5 | Control: Logitech DPI and polling rate | 2 weeks | ☑ |
-| 6 | Control: HyperX headset settings | 1–2 weeks | ☑ (writes unconfirmed) |
+| 6 | Control: HyperX headset settings | 1–2 weeks | ☑ |
 | 7 | GPUI control window, own process (**v0.2**) | 3 weeks | ☑ |
 | 8 | Profiles + app rules (**v0.3**) | 2 weeks | ◐ |
 | 9 | Buttons, lighting, onboard profiles | 4+ weeks | ◐ |
@@ -22,22 +22,13 @@ Each milestone ends with something you can run, plus a short list of **done when
 
 ## M0: Spikes (prove the risky parts first)
 
-Throwaway code goes in `spikes/`, which is not part of the workspace.
+Throwaway experiments that answered the risky questions before the real code was written. **Closed 2026-11-30:** the spike code and write-ups were removed from the repo (they stay in git history), and their findings live in the docs below.
 
-- [ ] **S1 HID access:** with `hidapi` (windows-native backend), open the Logitech receiver's `FF00:0002` interface and the HyperX `FF43:0202` interface. Try it both with G HUB/NGENUITY running and with them closed. Send IRoot `getFeature(0x1004)` and HyperX `21 BB 0B`, and print the replies.
-- [ ] **S2 GPUI + tray:** a GPUI app that starts with no window, plus a tray icon on its own thread. A click opens a window and closing it destroys the window. Measure working set (Task Manager → Details): idle with no window, with the window open, and after closing it.
-- [ ] **S3 Onboard mode:** on the SUPERLIGHT 2, read 0x8100 mode, switch to host mode, set DPI over 0x2202 and report rate over 0x8061, then switch back. Note whether the onboard values come back afterwards.
-- [ ] **S4 Hotplug:** `RegisterDeviceNotification` fires on unplug/replug of the receiver and the HyperX dongle.
-
-**Done when:**
-- Every spike has a short write-up in `docs/spikes/Sx.md`: works / doesn't, the numbers, and the bytes captured.
-- The RAM target in ARCHITECTURE §6 is confirmed or adjusted.
-
-**Status (2026-11-28):** all four spikes are written and build. The hardware and eyes checks are still open:
-- [S1](spikes/S1.md): the Logitech part works with G HUB and NGENUITY running. Still open: the run with them closed, and the HyperX queries.
-- [S2](spikes/S2.md): see the write-up for the measured RAM and the quit-on-last-window finding. Still open: clicking through the tray by hand.
-- [S3](spikes/S3.md): the read-only part is done. Still open: the `--write` test with G HUB closed.
-- [S4](spikes/S4.md): it registers. Still open: the unplug/replug run.
+- [x] **S1 HID access:** hidapi shares the receiver with G HUB and NGENUITY running. The headset turned out to be a Cloud III S Wireless (DECISIONS #9). Facts: [protocols/logitech-hidpp.md](protocols/logitech-hidpp.md), [protocols/hyperx.md](protocols/hyperx.md).
+- [x] **S2 GPUI + tray:** GPUI quits with its last window and holds ~58 MB idle, so the window runs in its own short-lived process (DECISIONS #8, ARCHITECTURE §4).
+- [x] **S3 Onboard mode:** host mode is needed for DPI and rate writes, and switching back restores the stored values ([protocols/logitech-hidpp.md](protocols/logitech-hidpp.md#control-features-m5)).
+- [x] **S4 Hotplug:** `RegisterDeviceNotification` fires once per HID collection, so the engine debounces (ARCHITECTURE §4). Replug confirmed in M3.
+- [x] **S5 DPI button:** 0x8110 MouseButtonSpy plus its mapping, with no OS input hook ([protocols/logitech-hidpp.md](protocols/logitech-hidpp.md#0x8110-mousebuttonspy)).
 
 ## M1: Foundations
 
@@ -51,7 +42,7 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 - `om probe` lists your receiver and the HyperX dongle with the right usage pages.
 - `cargo clippy --all-targets -- -D warnings` is clean.
 
-**Status (2026-11-28):** done. `om probe` shows the receiver `046D:C54D` with `FF00:0001` (7/7) and `FF00:0002` (20/20). The headset plugged in was a **Cloud III S Wireless `03F0:06BE`** (`FF13:0001`, 62/62), not the Cloud Alpha Wireless. See [spikes/S1.md](spikes/S1.md).
+**Status (2026-11-28):** done. `om probe` shows the receiver `046D:C54D` with `FF00:0001` (7/7) and `FF00:0002` (20/20). The headset plugged in was a **Cloud III S Wireless `03F0:06BE`** (`FF13:0001`, 62/62), not the Cloud Alpha Wireless.
 
 ## M2: Monitoring for your two devices
 
@@ -130,8 +121,7 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 - The tray icon has a fixed GUID, so a new instance removes the dead icon a killed one left behind.
 - The flyout and icons were checked as rendered images in both themes (`--features ui-snapshot`).
 - **Taskbar indicator:** placed left of the tray (126×48 px for two devices), headset 30% in warn amber, mouse 47%, transparent over the taskbar (checked with a screen capture). An unreliable `ABN_FULLSCREENAPP` notice had it hidden; full-screen is now judged from `SHQueryUserNotificationState` and from whether the foreground window covers its monitor.
-- **Still open (you):** the clicks and visuals on your own taskbar, the notification test, the kill test, and a full day of running.
-
+- **Confirmed by you (2026-11-30):** a full day of running, the low-battery notification, the kill test, no indicator over a full-screen game, and the light/dark switch.
 ## M5: Control for Logitech
 
 - [x] `Dpi` capability over 0x2202 (SUPERLIGHT 2): the sensor's segmented ranges are read at runtime (`om_core::DpiRange`, 100–44 000 in 9 segments), plus the current DPI. Writes keep the LOD and are read back. 0x2202 holds only the current DPI; the stages live in the onboard profile (M9).
@@ -151,8 +141,7 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 - **Writes confirmed on the mouse** (S3, and `om set`): DPI 1600 → 800 and polling rate 1000 → 500 Hz, both read back, then restored. The rate write is also confirmed by the mouse's own rate-change event.
 - **0x8061 reads take the link** (1 = Lightspeed, 0 = cable), a fact from OpenMouse. Without it the cable rate reads back.
 - **With G HUB running, G HUB keeps the mouse in host mode** and may re-apply its own values. Close G HUB when changing settings here.
-- Still open:
-  - receiver replug and G HUB display (optional, skipped).
+- Receiver replug and G HUB display (optional): both passed, confirmed by you on 2026-11-30.
 - **Checked with you (G HUB closed):**
   - The onboard-mode refusal works: `om set dpi 800` was refused and nothing changed.
   - `host_mode on` then `dpi 800` works (1600 → 800, read back).
@@ -170,7 +159,8 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 **Done when:** each setting changes the headset's behavior and is confirmed by ear or by NGENUITY.
 
-**Status (2026-11-28):** built. Reading all four is confirmed on the headset (sidetone off, mic not muted, voice prompts on, auto-off 20 min). **Writes are not confirmed on hardware yet.** At your request they move to [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md), to be run when the project is complete. At your request (2026-11-28) the SUPERLIGHT 2 (receiver C54D) and the Cloud III S are marked `Verified` anyway, so the app no longer labels them untested or asks before the first write.
+**Status (2026-11-28):** built. Reading all four is confirmed on the headset (sidetone off, mic not muted, voice prompts on, auto-off 20 min). **Writes confirmed on hardware (2026-11-30):** sidetone, mic mute, voice prompts and auto power-off all passed.
+- **Headset EQ (added 2026-11-30, PR #9):** ten write-only bands with an Equalizer page, confirmed on the Cloud III S. At your request (2026-11-28) the SUPERLIGHT 2 (receiver C54D) and the Cloud III S are marked `Verified` anyway, so the app no longer labels them untested or asks before the first write.
 
 ## M7: GPUI control window (v0.2, separate process)
 
@@ -203,11 +193,11 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 **Done when:** alt-tabbing into a game switches DPI within 100 ms, and back on exit.
 
-**Status (2026-11-29):** built, unit-tested, and checked on the SUPERLIGHT 2 (every M8 item in [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md) passed). Still open: the flyout quick switch.
+**Status (2026-11-29):** built, unit-tested, and checked on the SUPERLIGHT 2 (every profile, app-rule and DPI-stage check passed). Still open: the flyout quick switch.
 
 ## M9: Advanced control
 
-Plan: [M9-PLAN.md](M9-PLAN.md).
+Protocol facts: [protocols/logitech-hidpp.md](protocols/logitech-hidpp.md). Design: ARCHITECTURE §4, "Buttons and DPI stages".
 
 - [x] Button remapping (remap, divert, reset), with the remap editor UI. 0x1B04 ReprogControlsV4 where the mouse has it; otherwise the 0x8110 mapping (the PRO X SUPERLIGHT 2 has no 0x1B04).
   - **Set on the mouse page** (PRO X 2 → Edit buttons; designed first on the canvas, "Mouse: buttons"). Each button can be:
@@ -225,15 +215,14 @@ Plan: [M9-PLAN.md](M9-PLAN.md).
   - No window panel or profile data yet, until there's a device to check them on.
 - [ ] Onboard profile read/edit/write over 0x8100, using read → CRC → write → verify, and only for devices with a verified capture.
   - **Read: built.** `om onboard` reads the description, the directory and each profile (DPI stages, report rate, buttons, name), with a CRC check. `--save` records the raw sectors.
-  - **Edit/write: not built, on purpose.** No verified capture of this mouse's memory exists yet; the read-only step in [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md) M9 makes one.
+  - **Edit/write: not built, on purpose.** No verified capture of this mouse's memory is committed yet; [protocols/logitech-hidpp.md](protocols/logitech-hidpp.md#0x8100-onboard-memory-read-only-m9) says how to make one.
 
 **Status (2026-11-30):**
 - Built and unit-tested on documented frames: buttons, lighting, and the onboard read.
-- On your SUPERLIGHT 2: button mapping (one button acting as another, through 0x8110) confirmed by you on 2026-11-30. The rest of [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md) M9 is still to run (keys, media, DPI actions, kept after restart, crash repair, a game).
+- On your SUPERLIGHT 2, confirmed by you on 2026-11-30: every button check (mouse buttons, keys, media, DPI shift and stages, off, reset, kept after restart, profiles, crash repair, a game, and `om buttons`), plus the onboard read compared with G HUB.
 - Still open:
-  - onboard writes (waits for the capture)
-  - the lighting UI (waits for a device with lighting)
-  - checking the Buttons page and the injected keys in games on your mouse
+  - committing the onboard capture file, then onboard writes
+  - lighting and 0x1B04 (wait for a device that has them)
 
 ## M10: Packaging, CI and releases (starts with M4)
 
@@ -251,12 +240,13 @@ Plan: [M9-PLAN.md](M9-PLAN.md).
 - More vendors: Razer, SteelSeries, and the other HyperX models (one spec each).
 - A background service + named-pipe IPC so other tools can share devices.
 - Linux support (hidapi + hidraw, a tray via StatusNotifierItem).
+- Lighting (0x8070/0x8071) and 0x1B04 ReprogControlsV4 on real hardware: both are built and tested on documented frames only, and wait for someone with a device that has them (`OP_TRACE=1 om lighting`, compared with the vendor app and saved as a fixture).
 - (The taskbar-embedded indicator moved into M4, DECISIONS #10.)
 
 ## Test hardware matrix
 
 | Device | Transport | Owner | Verified features |
 |---|---|---|---|
-| Logitech PRO X SUPERLIGHT 2 | Lightspeed receiver `C54D` (confirmed), USB-C wired (`C09B` expected) | you | battery (0x1004) matches G HUB; asleep detected; DPI (0x2202) and polling rate (0x8061) read and written in host mode; host/onboard switch (0x8100); button mapping (0x8110, M9) |
+| Logitech PRO X SUPERLIGHT 2 | Lightspeed receiver `C54D` (confirmed), USB-C wired (`C09B` expected) | you | battery (0x1004) matches G HUB; asleep detected; DPI (0x2202) and polling rate (0x8061) read and written in host mode; host/onboard switch (0x8100); profiles and DPI stages (M8); buttons, keys, media and DPI actions (0x8110, M9); onboard read (0x8100) |
 | HyperX Cloud Alpha Wireless | USB dongle 03F0:098D | later sibling (DECISIONS #9) | none yet |
-| HyperX Cloud III S Wireless | USB dongle 03F0:06BE, control on `01C0:0001` (64 bytes) | you (first headset target) | battery, voltage, charging, link; battery matches NGENUITY |
+| HyperX Cloud III S Wireless | USB dongle 03F0:06BE, control on `01C0:0001` (64 bytes) | you (first headset target) | battery, voltage, charging, link; battery matches NGENUITY; sidetone, mic mute, voice prompts and auto-off written (M6); EQ |

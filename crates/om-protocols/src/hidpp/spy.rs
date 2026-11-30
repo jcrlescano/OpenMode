@@ -1,5 +1,5 @@
 //! 0x8110 MouseButtonSpy: raw physical button events, and a mapping that can
-//! turn a button's normal click off (docs/spikes/S5.md).
+//! turn a button's normal click off (docs/protocols/logitech-hidpp.md).
 //!
 //! | Fn | Name | Params → reply |
 //! |---|---|---|

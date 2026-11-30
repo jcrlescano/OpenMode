@@ -1,5 +1,5 @@
 //! `om buttons`: list and remap a mouse's buttons (HID++ 0x1B04, or the
-//! 0x8110 mapping on mice like the PRO X SUPERLIGHT 2; docs/M9-PLAN.md).
+//! 0x8110 mapping on mice like the PRO X SUPERLIGHT 2; docs/protocols/logitech-hidpp.md).
 //!
 //! Remaps live in the mouse's RAM: a power cycle (on battery) puts them back,
 //! and so does `om buttons DEVICE reset`.

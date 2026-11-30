@@ -1,5 +1,5 @@
 //! 0x8070 ColorLedEffects and 0x8071 RgbEffects: zones and their effects
-//! (docs/M9-PLAN.md). Facts from Solaar (GPL-2.0, facts only); **not seen
+//! (docs/protocols/logitech-hidpp.md). Facts from Solaar (GPL-2.0, facts only); **not seen
 //! on our own hardware** (the PRO X SUPERLIGHT 2 has no lighting).
 //!
 //! | | 0x8070 | 0x8071 |

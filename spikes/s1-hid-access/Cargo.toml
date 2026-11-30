@@ -1,9 +1,0 @@
-[package]
-name = "s1-hid-access"
-version.workspace = true
-edition.workspace = true
-publish.workspace = true
-
-[dependencies]
-om-hid.workspace = true
-spike-util.workspace = true

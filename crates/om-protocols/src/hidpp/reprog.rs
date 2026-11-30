@@ -1,5 +1,5 @@
 //! 0x1B04 ReprogControlsV4: list a mouse's controls, remap one onto another,
-//! divert one to the host, and put them back (docs/M9-PLAN.md).
+//! divert one to the host, and put them back (docs/protocols/logitech-hidpp.md).
 //!
 //! | Fn | Name | Params → reply |
 //! |---|---|---|

@@ -1,4 +1,4 @@
-//! 0x8100 OnboardProfiles memory, **read-only** (docs/M9-PLAN.md). The mode
+//! 0x8100 OnboardProfiles memory, **read-only** (docs/protocols/logitech-hidpp.md). The mode
 //! switch (fn 1/2) is in `control.rs`. Facts from Solaar (GPL-2.0) and
 //! libratbag (MIT), facts only.
 //!

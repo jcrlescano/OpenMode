@@ -1,0 +1,138 @@
+name: Device test report
+description: Report the result of testing an untested (or unlisted) device. See docs/TESTING-DEVICES.md.
+title: "Device test: <device name> (<VID:PID>)"
+labels: ["device-test"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing! Follow [docs/TESTING-DEVICES.md](https://github.com/jcrlescano/OpenMode/blob/main/docs/TESTING-DEVICES.md) first, then fill this in.
+        Partial results are welcome. **Remove serial numbers** from anything you paste or attach.
+
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      description: Full product name, as on the box or in the vendor app.
+      placeholder: Logitech G502 X Lightspeed
+    validations:
+      required: true
+
+  - type: input
+    id: vidpid
+    attributes:
+      label: VID:PID
+      description: From `om probe`. For a receiver or dongle, the receiver's VID:PID.
+      placeholder: 046D:C547
+    validations:
+      required: true
+
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection
+      options:
+        - Wireless receiver / dongle
+        - USB cable
+        - Bluetooth
+        - Other (say in notes)
+    validations:
+      required: true
+
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
+      description: If the vendor app shows it. Leave empty if you don't know.
+
+  - type: input
+    id: version
+    attributes:
+      label: OpenMode version
+      description: From the release you downloaded, or the commit you built.
+      placeholder: v0.3.0
+    validations:
+      required: true
+
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 24H2
+
+  - type: checkboxes
+    id: prep
+    attributes:
+      label: Before testing
+      options:
+        - label: The vendor app (G HUB, NGENUITY, …) was fully closed.
+          required: true
+        - label: I removed serial numbers from the outputs and the trace.
+          required: true
+
+  - type: textarea
+    id: probe
+    attributes:
+      label: "Step 1: `om probe` output"
+      description: Only the lines for your device (or `om probe --all` if it wasn't listed).
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: read
+    attributes:
+      label: "Step 2: `om read` output"
+      description: And how the battery % compared with the vendor app.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: get
+    attributes:
+      label: "Step 3: `om get` output"
+      description: Logitech mice, add `om features` too.
+      render: text
+
+  - type: textarea
+    id: results
+    attributes:
+      label: Results per feature
+      description: One line per feature, with pass, fail or n/a, and what you saw. Delete lines that don't apply; add any the device has.
+      value: |
+        - Detected by `om probe`:
+        - Battery % matches the vendor app:
+        - Charging state:
+        - Asleep / off shown correctly:
+        - DPI change (felt, and read back):
+        - Polling rate change:
+        - Host / onboard mode switch:
+        - Button remap (`om buttons`):
+        - Lighting:
+        - Sidetone:
+        - Mic mute:
+        - Voice prompts:
+        - Auto power-off:
+        - Shown correctly in the app window:
+    validations:
+      required: true
+
+  - type: textarea
+    id: trace
+    attributes:
+      label: "Step 6: trace"
+      description: Attach `trace.txt` (drag it here), with serial numbers replaced by zeros.
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Anything odd, error messages, or features we don't support yet.
+
+  - type: checkboxes
+    id: credit
+    attributes:
+      label: Credit
+      options:
+        - label: You may credit me by my GitHub name in the hardware matrix.

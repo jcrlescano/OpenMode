@@ -1,5 +1,5 @@
 //! `om spy`: the hands-on check for HID++ 0x8110 MouseButtonSpy on the
-//! PRO X SUPERLIGHT 2 (docs/spikes/S5.md).
+//! PRO X SUPERLIGHT 2 (docs/protocols/logitech-hidpp.md).
 //!
 //! - `om spy` reads only: host mode, button count, button mapping.
 //! - `om spy listen` turns the spy on and prints each button press.

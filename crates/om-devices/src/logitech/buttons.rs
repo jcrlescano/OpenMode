@@ -1,8 +1,8 @@
-//! Button remapping on HID++ 2.0 mice (docs/M9-PLAN.md):
+//! Button remapping on HID++ 2.0 mice (docs/protocols/logitech-hidpp.md):
 //! - **0x1B04 ReprogControlsV4** where the mouse has it: remap a control onto
 //!   another of its group, or divert it to the app.
 //! - Else the **0x8110 MouseButtonSpy mapping**: each physical button sends
-//!   HID button 1–16, or nothing (the PRO X SUPERLIGHT 2, docs/spikes/S5.md).
+//!   HID button 1–16, or nothing (the PRO X SUPERLIGHT 2, docs/protocols/logitech-hidpp.md).
 //!   "Divert" is a button sending nothing with the spy on.
 //!
 //! Both are looked up on first use, so discovery is unchanged.
