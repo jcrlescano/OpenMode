@@ -15,7 +15,7 @@ Each milestone ends with something you can run, plus a short list of **done when
 | 6 | Control: HyperX headset settings | 1–2 weeks | ☑ (writes unconfirmed) |
 | 7 | GPUI control window, own process (**v0.2**) | 3 weeks | ☑ |
 | 8 | Profiles + app rules (**v0.3**) | 2 weeks | ◐ |
-| 9 | Buttons, lighting, onboard profiles | 4+ weeks | ☐ |
+| 9 | Buttons, lighting, onboard profiles | 4+ weeks | ◐ |
 | 10 | Packaging, CI, releases (runs alongside from M4) | ongoing | ◐ |
 
 ---
@@ -207,9 +207,33 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 ## M9: Advanced control
 
-- [ ] Button remapping over 0x1B04 (remap, divert, reset), with the remap editor UI.
-- [ ] Lighting over 0x8070/0x8071 for devices that have it.
+Plan: [M9-PLAN.md](M9-PLAN.md).
+
+- [x] Button remapping (remap, divert, reset), with the remap editor UI. 0x1B04 ReprogControlsV4 where the mouse has it; otherwise the 0x8110 mapping (the PRO X SUPERLIGHT 2 has no 0x1B04).
+  - **Set on the mouse page** (PRO X 2 → Edit buttons; designed first on the canvas, "Mouse: buttons"). Each button can be:
+    - another mouse button, or off (done by the mouse itself)
+    - a key or shortcut (recorded, or common picks)
+    - a media key
+    - DPI stages, up, down, or shift (a lower DPI while held)
+  - Keys, media and DPI actions divert the button to OpenMode, which sends them with `SendInput` while it runs. Keys are held as long as the button is.
+  - The setup (bindings and DPI stages) is kept per mouse in `cache.toml`, applied on connect in host mode, given back on exit, and repaired after a crash. Only buttons OpenMode changed are touched.
+  - **Profiles save it** (Save current settings) and restore it (Use this profile). They no longer have editors; round-1 files (`buttons = { "4" = 5 }`, `dpi_button`) are still read.
+  - `om-core::Buttons`, `om-engine::bindings`, and `om buttons` in the CLI. A set that leaves no left click is refused.
+- [x] Lighting over 0x8070/0x8071 for devices that have it.
+  - Codec and driver (`om-core::Lighting`: zones, off / static / breathe / cycle), plus `om lighting`.
+  - Tested on documented frames only, since neither test device has lighting. Untested on hardware.
+  - No window panel or profile data yet, until there's a device to check them on.
 - [ ] Onboard profile read/edit/write over 0x8100, using read → CRC → write → verify, and only for devices with a verified capture.
+  - **Read: built.** `om onboard` reads the description, the directory and each profile (DPI stages, report rate, buttons, name), with a CRC check. `--save` records the raw sectors.
+  - **Edit/write: not built, on purpose.** No verified capture of this mouse's memory exists yet; the read-only step in [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md) M9 makes one.
+
+**Status (2026-11-30):**
+- Built and unit-tested on documented frames: buttons, lighting, and the onboard read.
+- On your SUPERLIGHT 2: button mapping (one button acting as another, through 0x8110) confirmed by you on 2026-11-30. The rest of [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md) M9 is still to run (keys, media, DPI actions, kept after restart, crash repair, a game).
+- Still open:
+  - onboard writes (waits for the capture)
+  - the lighting UI (waits for a device with lighting)
+  - checking the Buttons page and the injected keys in games on your mouse
 
 ## M10: Packaging, CI and releases (starts with M4)
 
@@ -233,6 +257,6 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 
 | Device | Transport | Owner | Verified features |
 |---|---|---|---|
-| Logitech PRO X SUPERLIGHT 2 | Lightspeed receiver `C54D` (confirmed), USB-C wired (`C09B` expected) | you | battery (0x1004) matches G HUB; asleep detected; DPI (0x2202) and polling rate (0x8061) read and written in host mode; host/onboard switch (0x8100) |
+| Logitech PRO X SUPERLIGHT 2 | Lightspeed receiver `C54D` (confirmed), USB-C wired (`C09B` expected) | you | battery (0x1004) matches G HUB; asleep detected; DPI (0x2202) and polling rate (0x8061) read and written in host mode; host/onboard switch (0x8100); button mapping (0x8110, M9) |
 | HyperX Cloud Alpha Wireless | USB dongle 03F0:098D | later sibling (DECISIONS #9) | none yet |
 | HyperX Cloud III S Wireless | USB dongle 03F0:06BE, control on `01C0:0001` (64 bytes) | you (first headset target) | battery, voltage, charging, link; battery matches NGENUITY |

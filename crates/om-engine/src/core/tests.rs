@@ -548,6 +548,8 @@ fn mouse_state(host: bool, rate: i32, dpi: u32) -> DeviceState {
             },
         ],
         stages: None,
+        buttons: None,
+        setup: Default::default(),
     }
 }
 
@@ -611,46 +613,151 @@ fn profile_entries_follow_the_mouse_onto_its_cable() {
     assert!(profile_entry(&twice, &wired, "M").is_none());
 }
 
-#[test]
-fn stage_button_steps_through_stages_on_press_only() {
-    let mut s = StageRun {
-        list: vec![400, 800, 1600],
-        index: 1,
-        button: 5,
-        held: 0,
-    };
-    // Other buttons do nothing; button 5 (bit 4) goes down -> next stage.
-    assert_eq!(s.press(0x0001), None);
-    assert_eq!(s.press(0x0000), None);
-    assert_eq!(s.press(0x0010), Some(1600));
-    // Still held (or held with another button): no repeat.
-    assert_eq!(s.press(0x0011), None);
-    assert_eq!(s.press(0x0000), None);
-    // Wraps around.
-    assert_eq!(s.press(0x0010), Some(400));
-    assert_eq!(s.index, 0);
-    // A bad button number never fires.
-    let mut bad = StageRun {
-        button: 0,
-        ..s.clone()
-    };
-    assert_eq!(bad.press(0xFFFF), None);
+fn run(bindings: Vec<(u16, Binding)>, stages: Vec<u32>, index: usize) -> ActionRun {
+    ActionRun {
+        bindings,
+        stages,
+        index,
+        held: Vec::new(),
+        shift_back: None,
+    }
 }
 
 #[test]
-fn stages_round_trip_in_profile_files() {
+fn stage_button_steps_through_stages_on_press_only() {
+    let mut s = run(
+        vec![(5, Binding::Dpi(DpiAction::Stages))],
+        vec![400, 800, 1600],
+        1,
+    );
+    assert_eq!(s.stage_button(), Some(5));
+    // Other buttons do nothing; button 5 goes down -> next stage.
+    assert_eq!(s.events(&[1], None), vec![]);
+    assert_eq!(s.events(&[], None), vec![]);
+    assert_eq!(s.events(&[5], None), vec![Effect::Dpi(1600)]);
+    // Still held (or held with another button): no repeat.
+    assert_eq!(s.events(&[1, 5], None), vec![]);
+    assert_eq!(s.events(&[], None), vec![]);
+    // Wraps around.
+    assert_eq!(s.events(&[5], None), vec![Effect::Dpi(400)]);
+    assert_eq!(s.index, 0);
+    // 0x1B04 control ids work the same way.
+    let mut dpi = run(
+        vec![(0xFD, Binding::Dpi(DpiAction::Stages))],
+        vec![400, 800],
+        0,
+    );
+    assert_eq!(dpi.events(&[0xFD], None), vec![Effect::Dpi(800)]);
+}
+
+#[test]
+fn keys_and_media_go_down_and_up_with_the_button() {
+    let mut r = run(
+        vec![
+            (4, Binding::Keys("Ctrl+C".into())),
+            (3, Binding::Media(crate::bindings::Media::Mute)),
+        ],
+        vec![],
+        0,
+    );
+    assert_eq!(
+        r.events(&[4], None),
+        vec![Effect::Keys(vec![0x11, 0x43], true)]
+    );
+    assert_eq!(
+        r.events(&[3, 4], None),
+        vec![Effect::Keys(vec![0xAD], true)]
+    );
+    // Both let go at once.
+    assert_eq!(
+        r.events(&[], None),
+        vec![
+            Effect::Keys(vec![0x11, 0x43], false),
+            Effect::Keys(vec![0xAD], false)
+        ]
+    );
+}
+
+#[test]
+fn dpi_shift_up_and_down() {
+    let mut r = run(
+        vec![
+            (5, Binding::Dpi(DpiAction::Shift(400))),
+            (4, Binding::Dpi(DpiAction::Up)),
+            (3, Binding::Dpi(DpiAction::Down)),
+        ],
+        vec![800, 1600, 3200],
+        1,
+    );
+    // Shift: 400 while held, then back to what it was.
+    assert_eq!(r.events(&[5], Some(1600)), vec![Effect::Dpi(400)]);
+    assert_eq!(r.events(&[], Some(400)), vec![Effect::Dpi(1600)]);
+    // Up and down stop at the ends.
+    assert_eq!(r.events(&[4], None), vec![Effect::Dpi(3200)]);
+    assert_eq!(r.events(&[], None), vec![]);
+    assert_eq!(r.events(&[4], None), vec![Effect::Dpi(3200)]);
+    assert_eq!(r.events(&[], None), vec![]);
+    for _ in 0..3 {
+        r.events(&[3], None);
+        r.events(&[], None);
+    }
+    assert_eq!(r.index, 0);
+    // Without stages: a step of about 25%.
+    let mut free = run(vec![(4, Binding::Dpi(DpiAction::Up))], vec![], 0);
+    assert_eq!(free.events(&[4], Some(800)), vec![Effect::DpiStep(true)]);
+}
+
+#[test]
+fn the_mouse_does_remaps_and_off_and_diverts_the_rest() {
+    use om_core::ButtonAction::{Divert, Off, Remap};
+    let s: DeviceSetup = toml::from_str(
+        "buttons = { \"4\" = { button = 5 }, \"5\" = { dpi = \"stages\" }, \"3\" = \"off\", \"2\" = { keys = \"F13\" }, \"1\" = \"default\" }",
+    )
+    .unwrap();
+    assert_eq!(
+        device_actions(&s),
+        vec![(2, Divert), (3, Off), (4, Remap(5)), (5, Divert)]
+    );
+    assert!(device_actions(&DeviceSetup::default()).is_empty());
+}
+
+#[test]
+fn round_1_profiles_become_bindings() {
     let p = Profile::parse(
         "g",
         "name = \"G\"\n[devices.\"046d:c54d/1\"]\ndpi = 800\ndpi_stages = [400, 800, 1600]\ndpi_button = 5\n",
     )
     .unwrap();
     let d = &p.devices["046d:c54d/1"];
-    assert!(d.has_stages());
     assert_eq!(d.dpi_stages, vec![400, 800, 1600]);
-    assert_eq!(d.dpi_button, Some(5));
-    let text = p.to_toml().unwrap();
-    assert!(text.contains("dpi_button = 5"), "{text}");
-    // Without a button, stages are kept but not run.
+    assert_eq!(d.bindings().unwrap()["5"], Binding::Dpi(DpiAction::Stages));
+    // Stages without a button: kept, but no button steps through them.
     let q = Profile::parse("h", "name = \"H\"\n[devices.k]\ndpi_stages = [400]\n").unwrap();
-    assert!(!q.devices["k"].has_stages());
+    assert_eq!(q.devices["k"].bindings(), None);
+}
+
+type KeyLog = Vec<(Vec<u16>, bool)>;
+
+#[derive(Default, Clone)]
+struct Keys(std::sync::Arc<std::sync::Mutex<KeyLog>>);
+
+impl InputSink for Keys {
+    fn keys(&mut self, vks: &[u16], down: bool) {
+        self.0.lock().unwrap().push((vks.to_vec(), down));
+    }
+}
+
+#[test]
+fn held_keys_are_let_go_when_the_run_stops() {
+    let world = Shared::default();
+    let mut core = core_with(&world, None);
+    let sink = Keys::default();
+    core.set_input(Box::new(sink.clone()));
+    let key = DeviceKey::new("m");
+    let mut r = run(vec![(4, Binding::Keys("Shift".into()))], vec![], 0);
+    r.events(&[4], None);
+    core.runs.insert(key.clone(), r);
+    core.stop_run(&key);
+    assert_eq!(*sink.0.lock().unwrap(), vec![(vec![0x10], false)]);
+    assert!(core.runs.is_empty());
 }

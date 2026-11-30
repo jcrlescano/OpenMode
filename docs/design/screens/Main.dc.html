@@ -70,23 +70,24 @@ a{color:inherit;text-decoration:none}a:hover{color:inherit}
               <button class="om-dpi__stage is-active" aria-pressed="true"><span class="om-label">ACTIVE</span><span class="om-mono">800</span></button>
               <button class="om-dpi__stage"><span class="om-label">STAGE 3</span><span class="om-mono">1600</span></button>
               <button class="om-dpi__stage"><span class="om-label">STAGE 4</span><span class="om-mono">3200</span></button>
+              <button class="om-dpi__stage om-dpi__add">Add stage</button>
             </div>
-            <p class="om-caption" style="margin: 0;">The forward button steps through these stages; its own click is off while this profile is in use.</p>
+            <p class="om-caption" style="margin: 0;">Forward steps through these stages (set in Buttons).</p>
             <div class="row">
               <button class="om-btn om-btn--secondary">400</button><button class="om-btn om-btn--secondary" style="border-color: var(--accent); background: var(--accent-soft); color: var(--accent);">800</button><button class="om-btn om-btn--secondary">1200</button><button class="om-btn om-btn--secondary">1600</button><button class="om-btn om-btn--secondary">3200</button><button class="om-btn om-btn--secondary">6400</button>
             </div>
             <p class="om-caption" style="margin: 0;">100–44000 DPI in the sensor's own steps · HID++ 0x2202 · Sent when you let go, then read back from the mouse. The slider runs on a log scale.</p>
           </section>
           <section class="om-panel">
-            <div class="om-panel__head"><h2 class="om-heading">Buttons</h2><span class="om-caption">Planned (M9)</span></div>
+            <div class="om-panel__head"><h2 class="om-heading">Buttons</h2><a href="Buttons.dc.html" class="om-btn om-btn--secondary" style="padding: 4px 12px; font-size: 13px;">Edit buttons</a></div>
             <div class="map">
               <span class="om-muted">Left</span><span class="om-muted" aria-hidden="true">→</span><span class="map__to">Left click</span>
               <span class="om-muted">Right</span><span class="om-muted" aria-hidden="true">→</span><span class="map__to">Right click</span>
               <span class="om-muted">Wheel</span><span class="om-muted" aria-hidden="true">→</span><span class="map__to">Middle click</span>
-              <span class="om-muted">Back</span><span class="om-muted" aria-hidden="true">→</span><span class="map__to">Back</span>
+              <span class="om-muted">Back</span><span class="om-muted" aria-hidden="true">→</span><span class="map__to om-mono" style="color: var(--accent);">Ctrl + C</span>
               <span class="om-muted">Forward</span><span class="om-muted" aria-hidden="true">→</span><span class="map__to" style="color: var(--accent);">DPI stages</span>
             </div>
-            <p class="om-caption" style="margin: 0;">This mouse has no 0x1B04, so remapping will go through onboard profiles. Today only the DPI stage button exists (0x8110, from a profile).</p>
+            <p class="om-caption" style="margin: 0;">Changes take effect at once. Save current settings on a profile to keep them.</p>
           </section>
         </div>
       </div>

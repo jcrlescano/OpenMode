@@ -24,8 +24,9 @@ pub enum DeviceEvent {
     /// The endpoint's device list changed (a device was discovered or
     /// replaced); callers should list `devices()` again.
     DevicesChanged,
-    /// Physical buttons held now (bit n = button n + 1), while the spy is on.
-    Buttons { key: DeviceKey, mask: u16 },
+    /// Buttons held now, by `ButtonControl::id`, while some are diverted
+    /// (0x8110 spy: physical button numbers; 0x1B04: control ids).
+    Buttons { key: DeviceKey, held: Vec<u16> },
 }
 
 /// Recognises and opens one kind of HID interface.

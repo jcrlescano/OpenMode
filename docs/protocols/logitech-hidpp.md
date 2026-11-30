@@ -88,7 +88,7 @@ Fixture: `tests/fixtures/logitech/superlight2-c54d-read.txt`. Capture it again w
 | 0x2202 / 0x8061 / 0x8100 | index `0x09` / `0x0C` / `0x0D` (S3) |
 
 Full feature table (`om features`, 2026-11-28): `0x0000` IRoot · `0x0001` IFeatureSet (v2) · `0x0003` DeviceInfo (v7) · `0x0005` DeviceNameType (v5) · `0x1D4B` WirelessDeviceStatus · `0x0020` ConfigChange · `0x1004` UnifiedBattery (v5) · `0x2250` AnalysisMode · `0x2251` · `0x2202` ExtendedAdjustableDpi · `0x8090` ModeStatus (v3) · `0x80E0` · `0x8061` ExtendedReportRate · `0x8100` OnboardProfiles · `0x8110` MouseButtonSpy · `0x1500`, plus hidden/engineering features `0x1801`–`0x18B1`, `0x1E00`, `0x1E02`, `0x1E22`, `0x1602`, `0x1EB0`.
-- There is **no 0x1B04 ReprogControlsV4** on this mouse, so M9 button remapping has to go another way (probably onboard profiles).
+- There is **no 0x1B04 ReprogControlsV4** on this mouse, so M9 button remapping uses the **0x8110 mapping** instead: each physical button sends HID button 1–16, or 0 for off (docs/M9-PLAN.md).
 - **G HUB turns on `0x8110` MouseButtonSpy:** every click then arrives as a notification (`11 01 0E 00 00 02` = button 2 down, `… 00` = released). The engine ignores them. Functions and the plan to use it for DPI stages: [spikes/S5.md](../spikes/S5.md).
 
 ## Control features (M5)
@@ -102,7 +102,79 @@ Codec: `om-protocols/src/hidpp/control.rs`. Driver: `om-devices/src/logitech/con
 - 0x1000, status byte: 0 = discharging, 1 = recharging, 2 = almost full, 3 = full, 4 = slow recharge. Anything above 4 is invalid.
 - Push: battery-change events come as unsolicited reports carrying the cached feature index, fn 0 and sw_id 0.
 
-## 0x1B04 flags (from OpenMouse notes)
-- Info flags: mouseButton 0x01, fkey 0x02, hotkey 0x04, fnToggle 0x08, reprogrammable 0x10, divertable 0x20, persistentlyDivertable 0x40, virtual 0x80.
-- Reporting flags: diverted 0x0001, persistentlyDiverted 0x0004, rawXY 0x0010.
-- Remap payload: `[cid_hi, cid_lo, flags, target_hi, target_lo]`.
+## 0x1B04 ReprogControlsV4 (M9)
+Codec: `om-protocols/src/hidpp/reprog.rs`. Driver: `om-devices/src/logitech/buttons.rs`. Facts from OpenMouse notes and Solaar; **not seen on our own hardware**.
+- Functions:
+  - fn 0 count
+  - fn 1 `getCidInfo(index)` → `[cid(2), tid(2), flags, pos, group, gmask, flags2]`
+  - fn 2 `getCidReporting(cid)` → `[cid(2), flags, remap(2), flags2?]`
+  - fn 3 `setCidReporting(cid(2), flags, remap(2))`
+- Info flags (`flags | flags2 << 8`): mouse 0x01, fn 0x02, nonstandard 0x04, fn-sensitive 0x08, reprogrammable 0x10, divertable 0x20, persistently divertable 0x40, virtual 0x80, raw XY 0x100.
+- Reporting flags: diverted 0x01, persistently diverted 0x04, raw XY 0x10. When writing, each flag has a valid bit one place above it (0x02, 0x08, 0x20). A flag whose valid bit is clear is left alone.
+- Remap: 0 keeps the current one. The control's own CID is the default. A read of 0 also means itself.
+- Targets: every control whose `group` (1–8) is set in this control's `gmask`.
+- Diverted presses: event 0 with up to four held CIDs (BE u16, 0-padded).
+- We only use the **temporary** divert. The persistent flag is the vendor app's and is never written.
+- CIDs: 0x50 left, 0x51 right, 0x52 middle, 0x53 back, 0x56 forward, 0x5B/0x5D tilt left/right, 0xC3 gesture, 0xC4 Smart Shift, 0xED DPI change, 0xFD DPI switch.
+
+## 0x8110 mapping as a remap (M9)
+`GetMouseButtonMapping`/`SetMouseButtonMapping` (S5) are used as a remap on mice without 0x1B04:
+- Each byte is the HID button that physical button sends (1–16), or 0 for off.
+- One mapping holds both the profile's remaps and the DPI-stage button (0, with the spy on). The stage button wins over a remap of the same button.
+- A set that leaves no button sending a left click is refused.
+
+## 0x8070 ColorLedEffects / 0x8071 RgbEffects (M9)
+Codec: `om-protocols/src/hidpp/lighting.rs`. Driver: `om-devices/src/logitech/lighting.rs`. CLI: `om lighting`. Facts from Solaar; **not seen on our own hardware** (the SUPERLIGHT 2 has no lighting).
+
+| | 0x8070 | 0x8071 |
+|---|---|---|
+| info (zone count) | fn 0 `[]` → byte 0 | fn 0 `[FF FF 00]` → byte 2 |
+| zone info | fn 1 `[zone FF 00]` → location (BE u16) @1, effect count @3 | fn 0, same params → location @2, count @4 |
+| effect info | fn 2 `[zone i 00]` → `[zone, i, id(2), caps(2), period(2)]` | fn 0, same |
+| set effect | fn 3 `[zone, i, params(10)]` | fn 1 `[zone, i, params(10), 01]` |
+| current effect | fn 14 `[zone]` → `[zone, i, params(10)]` | none (write-only) |
+
+- `i` is the effect's index in the zone's own list.
+- Effect ids: 0 off, 1 static, 2 pulse, 3 cycle, 0x0A breathe; other ids are listed by number.
+- Parameter offsets in the 10 bytes:
+  - static: color @0
+  - pulse: color @0, speed @3
+  - cycle: period @5 (BE u16), intensity @7
+  - breathe: color @0, period @3, form @5, intensity @6
+- Locations: 1 primary, 2 logo, 3 left side, 4 right side, 5 combined.
+- **Still unconfirmed:**
+  - 0x8071 using fn 0 for all three info calls
+  - whether its trailing `01` is a wire byte
+  - the 0x8070 fn 14 reply layout
+
+  Check these first on a real device (`OP_TRACE=1 om lighting`).
+
+## 0x8100 onboard memory, read-only (M9)
+Codec: `om-protocols/src/hidpp/onboard.rs`. Driver: `HidppDevice::read_onboard` (`om-devices/src/logitech/onboard.rs`). CLI: `om onboard [--save FILE]`. Facts from Solaar and libratbag; **no sector has been captured from our mouse yet**.
+- fn 0 `getDescription` → `[memory model, profile format, macro format, profiles, profiles OOB, buttons, sectors, sector size (BE u16), mechanical layout]`. We decode memory model 1 with profile formats 1–5.
+- fn 4 `getCurrentProfile` → sector (BE u16). fn 5 `memoryRead(sector(2), offset(2))` → 16 bytes.
+  - Reads may not run past the end of a sector, so the last chunk is read at `size-16` and only its tail is kept.
+- Sector 0 is the directory: entries `[sector(2), enabled, 00]`, ending with `FF FF`. Read-only (ROM) profiles start at sector 0x0100.
+- Profile sector layout:
+
+  | Offset | Field |
+  |---|---|
+  | 0 | report-rate byte (period in ms on most mice) |
+  | 1, 2 | default and shift DPI index |
+  | 3–12 | five DPI values (LE u16; 0/FFFF = unused) |
+  | 13–15 | DPI LED RGB |
+  | 16 | power mode |
+  | 17 | angle snap |
+  | 18 | write counter (LE u16) |
+  | 0x20 | 16 buttons × 4 bytes |
+  | 0x60 | G-shift buttons |
+  | 0xA0 | name: 24 UTF-16LE units |
+  | 0xD0 | lighting, 4 × 11 bytes |
+
+- Button encoding (high nibble of byte 0):
+  - 0x0 macro `(sector, address)`
+  - 0x8 send: byte 1 = 1 mouse-button mask, 2 key `(modifiers, code)`, 3 consumer code
+  - 0x9 function: byte 1 = 3 next DPI, 5 cycle DPI, 7 DPI shift, 8 next profile, …
+  - `FF FF FF FF` = unused
+- CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF) over all but the last 2 bytes, stored big-endian. A profile whose CRC fails is reported, not used.
+- **Writes (fn 6 start, fn 7 data, fn 8 end) are not implemented.** They will be built as read → modify → CRC → write → read back and compare, once a capture from this mouse (`om onboard --save`) is in `tests/fixtures/logitech/` and has been checked against G HUB.

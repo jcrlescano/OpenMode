@@ -13,12 +13,17 @@ mod dpi;
 mod error;
 pub mod ids;
 mod info;
+mod lighting;
 mod setting;
 
 pub use battery::{Battery, ChargeState, Reading};
-pub use buttons::{ButtonSpy, mapping_without, normal_mapping};
+pub use buttons::{
+    ButtonAction, ButtonControl, ButtonSpy, Buttons, LEFT_CLICK, check_left_click, mapping_without,
+    normal_mapping, normalize,
+};
 pub use device::Device;
 pub use dpi::{Dpi, DpiCaps, DpiRange, DpiStage, DpiState};
 pub use error::{Error, Result};
 pub use info::{Connection, DeviceInfo, DeviceKey, DeviceKind, Support};
+pub use lighting::{LightEffect, LightZone, Lighting, Rgb};
 pub use setting::{Group, SettingDesc, SettingId, SettingKind, Settings, Unit, Value};

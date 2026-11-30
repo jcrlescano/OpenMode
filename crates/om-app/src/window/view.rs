@@ -23,6 +23,8 @@ use super::{fonts, icons};
 use crate::theme::{Rgba, Theme};
 use crate::win;
 
+#[path = "buttons_page.rs"]
+mod buttons_page;
 #[path = "line_edit.rs"]
 mod line_edit;
 #[path = "profiles_page.rs"]
@@ -171,6 +173,8 @@ pub struct Root {
     focused: Option<String>,
     /// Profiles page (M8): see profiles_page.rs.
     prof: profiles_page::State,
+    /// The mouse's Buttons sub-page (M9): see buttons_page.rs.
+    btn: buttons_page::State,
 }
 
 impl Root {
@@ -254,6 +258,7 @@ impl Root {
             wide: false,
             focused: None,
             prof: profiles_page::State::default(),
+            btn: buttons_page::State::default(),
         };
         root.retheme(cx);
         root.load_profiles();
@@ -1148,6 +1153,7 @@ impl Root {
                 self.nav_item(&format!("dev-{}", d.key), selected, cx, move |this| {
                     this.selected = Some(key.clone());
                     this.page = Page::Device;
+                    this.btn.open = false;
                 })
                 .flex()
                 .items_center()
@@ -1348,33 +1354,9 @@ impl Root {
         } else {
             format!("{} × {}", dpi.x, dpi.y)
         };
-        // DPI stages from the profile in use, cycled by a side button.
-        let stages = d.stages.as_ref().map(|st| {
-            let list = st.list.clone();
-            let pick = Rc::clone(&set);
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .child(self.stage_tiles(
-                    &d.key,
-                    &st.list,
-                    Some(st.index),
-                    "ACTIVE",
-                    enabled,
-                    cx,
-                    Rc::new(move |this, i, _| pick(this, i64::from(list[i]))),
-                ))
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(c(t.ink_muted))
-                        .child(s(format!(
-                            "The {} button steps through these stages; its own click is off while this profile is in use.",
-                            button_name(st.button)
-                        ))),
-                )
-        });
+        // DPI stages (mice that can step through them with a button).
+        let stages = (d.buttons.is_some() || !d.setup.dpi_stages.is_empty())
+            .then(|| self.stages_editor(d, dpi, enabled, Rc::clone(&set), cx));
         self.panel("Sensitivity (DPI)")
             .child(
                 div()
@@ -1644,6 +1626,9 @@ impl Root {
         if let Some(dpi) = &d.dpi {
             panels.push(self.dpi_panel(d, dpi, onboard, cx));
         }
+        if d.buttons.as_ref().is_some_and(|b| !b.controls.is_empty()) {
+            panels.push(self.buttons_panel(d, onboard, cx));
+        }
 
         // Generic settings, grouped like the design (Performance, Audio, Power, …).
         for (group, title) in [
@@ -1872,7 +1857,11 @@ impl Render for Root {
         } else if !self.loaded {
             self.message("Connecting…", "Reading your devices.", cx, false)
         } else if let Some(d) = self.device().cloned() {
-            self.device_page(&d, cx)
+            if self.btn.open {
+                self.buttons_page(&d, cx)
+            } else {
+                self.device_page(&d, cx)
+            }
         } else {
             self.message(
                 "No devices found",
@@ -1900,14 +1889,24 @@ impl Render for Root {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &Cancel, _, cx| {
-                // Esc: drop a drag without writing, or close the confirmation.
-                if this.drag.take().is_none()
+                // Esc: stop recording a key, drop a drag without writing, or close
+                // the confirmation.
+                if this.btn.recording {
+                    this.btn.recording = false;
+                } else if this.drag.take().is_none()
                     && !this.close_profile_menu()
                     && !this.cancel_profile_edit()
                 {
                     this.pending = None;
                 }
                 cx.notify();
+            }))
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
+                // Recording a shortcut for a mouse button (Buttons page).
+                if this.record_key(ev) {
+                    cx.stop_propagation();
+                    cx.notify();
+                }
             }))
             .on_mouse_down(
                 MouseButton::Left,
@@ -1986,18 +1985,6 @@ fn host_mode_pending(device: &str, tag: &str) -> Pending {
         title: "Switch to host mode?".into(),
         body: "The mouse stops applying the DPI and polling rate stored in its memory and uses what you set here instead. Nothing in its memory changes; it goes back to its stored settings when it's switched off and on, or when you turn host mode off.".into(),
         action: "Switch".into(),
-    }
-}
-
-/// A physical button's name on the PRO X SUPERLIGHT 2 (docs/spikes/S5.md).
-pub(super) fn button_name(button: u8) -> String {
-    match button {
-        1 => "left".into(),
-        2 => "right".into(),
-        3 => "wheel".into(),
-        4 => "back".into(),
-        5 => "forward".into(),
-        n => format!("number {n}"),
     }
 }
 

@@ -1,4 +1,4 @@
-use om_core::{ChargeState, Connection, DeviceKind, Error};
+use om_core::{ButtonAction, ChargeState, Connection, DeviceKind, Error};
 use om_hid::{HidInfo, MockTransport};
 use om_protocols::hidpp::{SW_ID, encode};
 
@@ -449,10 +449,315 @@ fn button_spy_turns_forward_off_and_reports_presses() {
         spy.set_spy(true).unwrap();
     }
     match &ep.on_input(&pad(&[0x11, 0x01, 0x0E, 0x00, 0x00, 0x10]))[..] {
-        [DeviceEvent::Buttons { key, mask }] => {
+        [DeviceEvent::Buttons { key, held }] => {
             assert_eq!(key.as_str(), "046d:c54d/315236653432.1");
-            assert_eq!(*mask, 0x0010);
+            assert_eq!(held, &[5]);
         }
         other => panic!("{other:?}"),
     }
+}
+
+#[test]
+fn buttons_over_8110_swap_back_and_forward_and_divert() {
+    // No 0x1B04 on the SUPERLIGHT 2, so the 0x8110 mapping is used.
+    let long = superlight2_discovery(MockTransport::new(receiver(0xC54D, 2)))
+        .exchange(&req(1, 0, 0, &[0x1B, 0x04]), &reply(1, 0, 0, &[0, 0, 0]))
+        .exchange(&req(1, 0, 0, &[0x81, 0x10]), &reply(1, 0, 0, &[0x0E, 0, 0]))
+        .exchange(&req(1, 0x0E, 0, &[]), &reply(1, 0x0E, 0, &[5]))
+        // apply: read the mapping, write back/forward swapped and the wheel
+        // diverted, read it back, start the spy.
+        .exchange(&req(1, 0x0E, 0, &[]), &reply(1, 0x0E, 0, &[5]))
+        .exchange(&req(1, 0x0E, 3, &[]), &reply(1, 0x0E, 3, &[1, 2, 3, 4, 5]))
+        .exchange(&req(1, 0x0E, 4, &[1, 2, 0, 5, 4]), &reply(1, 0x0E, 4, &[]))
+        .exchange(&req(1, 0x0E, 0, &[]), &reply(1, 0x0E, 0, &[5]))
+        .exchange(&req(1, 0x0E, 3, &[]), &reply(1, 0x0E, 3, &[1, 2, 0, 5, 4]))
+        .exchange(&req(1, 0x0E, 1, &[]), &reply(1, 0x0E, 1, &[]))
+        // actions
+        .exchange(&req(1, 0x0E, 0, &[]), &reply(1, 0x0E, 0, &[5]))
+        .exchange(&req(1, 0x0E, 3, &[]), &reply(1, 0x0E, 3, &[1, 2, 0, 5, 4]))
+        // reset: normal mapping, spy off
+        .exchange(&req(1, 0x0E, 0, &[]), &reply(1, 0x0E, 0, &[5]))
+        .exchange(&req(1, 0x0E, 3, &[]), &reply(1, 0x0E, 3, &[1, 2, 0, 5, 4]))
+        .exchange(&req(1, 0x0E, 4, &[1, 2, 3, 4, 5]), &reply(1, 0x0E, 4, &[]))
+        .exchange(&req(1, 0x0E, 0, &[]), &reply(1, 0x0E, 0, &[5]))
+        .exchange(&req(1, 0x0E, 3, &[]), &reply(1, 0x0E, 3, &[1, 2, 3, 4, 5]))
+        .exchange(&req(1, 0x0E, 2, &[]), &reply(1, 0x0E, 2, &[]));
+    let mut ep = HidppEndpoint::open(Box::new(long), None).unwrap();
+    let mut devs = ep.devices();
+    let b = devs[0].buttons().expect("a HID++ 2.0 mouse");
+    let controls = b.controls().unwrap();
+    assert_eq!(controls.len(), 5);
+    assert_eq!(controls[3].name, "Back");
+    assert_eq!(controls[3].targets[0].0, 4, "own id first");
+    assert!(controls[3].can_off && controls[3].can_divert);
+    b.apply(&[
+        (4, ButtonAction::Remap(5)),
+        (5, ButtonAction::Remap(4)),
+        (3, ButtonAction::Divert),
+    ])
+    .unwrap();
+    assert_eq!(
+        b.actions().unwrap(),
+        vec![
+            (1, ButtonAction::Default),
+            (2, ButtonAction::Default),
+            (3, ButtonAction::Divert),
+            (4, ButtonAction::Remap(5)),
+            (5, ButtonAction::Remap(4)),
+        ]
+    );
+    assert!(b.apply(&[(9, ButtonAction::Off)]).is_err(), "no button 9");
+    b.apply(&[]).unwrap();
+}
+
+/// A mouse with 0x1B04 at index 7: back (0x53) and forward (0x56) in group 1
+/// and remappable onto it, and a divertable DPI switch (0xFD). Documented
+/// layout (docs/M9-PLAN.md); no capture from real hardware.
+fn reprog_mouse(m: MockTransport) -> MockTransport {
+    superlight2_discovery(m)
+        .exchange(&req(1, 0, 0, &[0x1B, 0x04]), &reply(1, 0, 0, &[0x07, 0, 0]))
+        .exchange(&req(1, 7, 0, &[]), &reply(1, 7, 0, &[3]))
+        .exchange(
+            &req(1, 7, 1, &[0]),
+            &reply(1, 7, 1, &hex("00 53 00 53 31 00 01 01 00")),
+        )
+        .exchange(
+            &req(1, 7, 1, &[1]),
+            &reply(1, 7, 1, &hex("00 56 00 56 31 00 01 01 00")),
+        )
+        .exchange(
+            &req(1, 7, 1, &[2]),
+            &reply(1, 7, 1, &hex("00 FD 00 FD 20 00 00 00 00")),
+        )
+}
+
+#[test]
+fn buttons_over_1b04_remap_divert_and_events() {
+    let long = reprog_mouse(MockTransport::new(receiver(0xC54D, 2)))
+        // apply: forward -> back, DPI switch diverted; back untouched.
+        .exchange(
+            &req(1, 7, 2, &[0x00, 0x53]),
+            &reply(1, 7, 2, &hex("00 53 00 00 00")),
+        )
+        .exchange(
+            &req(1, 7, 2, &[0x00, 0x56]),
+            &reply(1, 7, 2, &hex("00 56 00 00 00")),
+        )
+        .exchange(
+            &req(1, 7, 3, &hex("00 56 00 00 53")),
+            &reply(1, 7, 3, &hex("00 56 00 00 53")),
+        )
+        .exchange(
+            &req(1, 7, 2, &[0x00, 0x56]),
+            &reply(1, 7, 2, &hex("00 56 00 00 53")),
+        )
+        .exchange(
+            &req(1, 7, 2, &[0x00, 0xFD]),
+            &reply(1, 7, 2, &hex("00 FD 00 00 00")),
+        )
+        .exchange(
+            &req(1, 7, 3, &hex("00 FD 03 00 00")),
+            &reply(1, 7, 3, &hex("00 FD 03 00 00")),
+        )
+        .exchange(
+            &req(1, 7, 2, &[0x00, 0xFD]),
+            &reply(1, 7, 2, &hex("00 FD 01 00 00")),
+        )
+        // a refused write: the mouse keeps forward on itself
+        .exchange(
+            &req(1, 7, 2, &[0x00, 0x53]),
+            &reply(1, 7, 2, &hex("00 53 00 00 00")),
+        )
+        .exchange(
+            &req(1, 7, 3, &hex("00 53 00 00 56")),
+            &reply(1, 7, 3, &hex("00 53 00 00 56")),
+        )
+        .exchange(
+            &req(1, 7, 2, &[0x00, 0x53]),
+            &reply(1, 7, 2, &hex("00 53 00 00 00")),
+        );
+    let mut ep = HidppEndpoint::open(Box::new(long), None).unwrap();
+    {
+        let mut devs = ep.devices();
+        let b = devs[0].buttons().unwrap();
+        let controls = b.controls().unwrap();
+        assert_eq!(
+            controls.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+            ["Back", "Forward", "DPI switch"]
+        );
+        assert_eq!(
+            controls[1].targets.iter().map(|t| t.0).collect::<Vec<_>>(),
+            [0x56, 0x53]
+        );
+        assert!(!controls[0].can_off);
+        assert!(controls[2].can_divert && controls[2].targets.len() == 1);
+        assert!(
+            b.apply(&[(0xFD, ButtonAction::Remap(0x53))]).is_err(),
+            "not in its group"
+        );
+        b.apply(&[
+            (0x56, ButtonAction::Remap(0x53)),
+            (0xFD, ButtonAction::Divert),
+        ])
+        .unwrap();
+        let err = b.apply(&[(0x53, ButtonAction::Remap(0x56))]);
+        assert!(matches!(err, Err(Error::Protocol(_))), "{err:?}");
+    }
+    match &ep.on_input(&pad(&[0x11, 0x01, 0x07, 0x00, 0x00, 0xFD]))[..] {
+        [DeviceEvent::Buttons { held, .. }] => assert_eq!(held, &[0xFD]),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn buttons_never_leave_the_mouse_without_a_left_click() {
+    // Nothing is written: the check comes before any write.
+    let long = superlight2_discovery(MockTransport::new(receiver(0xC54D, 2)))
+        .exchange(&req(1, 0, 0, &[0x1B, 0x04]), &reply(1, 0, 0, &[0, 0, 0]))
+        .exchange(&req(1, 0, 0, &[0x81, 0x10]), &reply(1, 0, 0, &[0x0E, 0, 0]))
+        .exchange(&req(1, 0x0E, 0, &[]), &reply(1, 0x0E, 0, &[5]));
+    let mut ep = HidppEndpoint::open(Box::new(long), None).unwrap();
+    let mut devs = ep.devices();
+    let b = devs[0].buttons().unwrap();
+    let err = b.apply(&[(1, ButtonAction::Off)]);
+    assert!(matches!(err, Err(Error::InvalidValue(_))), "{err:?}");
+}
+
+#[test]
+fn lighting_over_8070_sets_and_reads_back() {
+    // Documented layout (docs/M9-PLAN.md); one zone (primary) with off and static.
+    let long = superlight2_discovery(MockTransport::new(receiver(0xC54D, 2)))
+        .exchange(&req(1, 0, 0, &[0x80, 0x70]), &reply(1, 0, 0, &[0x10, 0, 0]))
+        .exchange(&req(1, 0x10, 0, &[]), &reply(1, 0x10, 0, &[1]))
+        .exchange(
+            &req(1, 0x10, 1, &[0, 0xFF, 0]),
+            &reply(1, 0x10, 1, &[0, 0, 1, 2]),
+        )
+        .exchange(
+            &req(1, 0x10, 2, &[0, 0, 0]),
+            &reply(1, 0x10, 2, &hex("00 00 00 00 00 01 00 00")),
+        )
+        .exchange(
+            &req(1, 0x10, 2, &[0, 1, 0]),
+            &reply(1, 0x10, 2, &hex("00 01 00 01 00 01 00 00")),
+        )
+        .exchange(
+            &req(1, 0x10, 3, &hex("00 01 FF 80 00")),
+            &reply(1, 0x10, 3, &[]),
+        )
+        .exchange(
+            &req(1, 0x10, 14, &[0]),
+            &reply(1, 0x10, 14, &hex("00 01 FF 80 00")),
+        );
+    let mut ep = HidppEndpoint::open(Box::new(long), None).unwrap();
+    let mut devs = ep.devices();
+    let l = devs[0].lighting().expect("a HID++ 2.0 device");
+    let zones = l.zones().unwrap();
+    assert_eq!(zones.len(), 1);
+    assert_eq!(zones[0].location, "Primary");
+    assert_eq!(zones[0].effects, ["off", "static"]);
+    assert!(zones[0].readable);
+    let orange = om_core::LightEffect::Static(om_core::Rgb(0xFF, 0x80, 0));
+    assert!(
+        l.set(
+            0,
+            &om_core::LightEffect::Cycle {
+                period_ms: 1000,
+                intensity: 0
+            }
+        )
+        .is_err(),
+        "the zone has no cycle"
+    );
+    assert!(l.set(3, &orange).is_err(), "no zone 3");
+    l.set(0, &orange).unwrap();
+}
+
+#[test]
+fn lighting_over_8071_is_write_only() {
+    let long = superlight2_discovery(MockTransport::new(receiver(0xC54D, 2)))
+        .exchange(&req(1, 0, 0, &[0x80, 0x70]), &reply(1, 0, 0, &[0, 0, 0]))
+        .exchange(&req(1, 0, 0, &[0x80, 0x71]), &reply(1, 0, 0, &[0x11, 0, 0]))
+        .exchange(
+            &req(1, 0x11, 0, &[0xFF, 0xFF, 0]),
+            &reply(1, 0x11, 0, &[0xFF, 0xFF, 1]),
+        )
+        .exchange(
+            &req(1, 0x11, 0, &[0, 0xFF, 0]),
+            &reply(1, 0x11, 0, &[0, 0xFF, 0, 2, 1]),
+        )
+        .exchange(
+            &req(1, 0x11, 0, &[0, 0, 0]),
+            &reply(1, 0x11, 0, &hex("00 00 00 01 00 00 00 00")),
+        )
+        .exchange(
+            &req(1, 0x11, 1, &hex("00 00 00 FF 00 00 00 00 00 00 00 00 01")),
+            &reply(1, 0x11, 1, &[]),
+        );
+    let mut ep = HidppEndpoint::open(Box::new(long), None).unwrap();
+    let mut devs = ep.devices();
+    let l = devs[0].lighting().unwrap();
+    let zones = l.zones().unwrap();
+    assert_eq!((zones[0].location, zones[0].readable), ("Logo", false));
+    assert_eq!(l.get(0).unwrap(), None);
+    l.set(0, &om_core::LightEffect::Static(om_core::Rgb(0, 0xFF, 0)))
+        .unwrap();
+}
+
+/// Scripts the 16-byte reads of one 255-byte sector.
+fn script_sector(mut m: MockTransport, sector: u16, bytes: &[u8]) -> MockTransport {
+    use om_protocols::hidpp::onboard::{read_params, read_plan};
+    for (offset, _) in read_plan(255) {
+        let o = usize::from(offset);
+        m = m.exchange(
+            &req(1, 0x0D, 5, &read_params(sector, offset)),
+            &reply(1, 0x0D, 5, &bytes[o..o + 16]),
+        );
+    }
+    m
+}
+
+fn sealed(mut s: Vec<u8>) -> Vec<u8> {
+    let n = s.len() - 2;
+    let crc = om_protocols::hidpp::onboard::crc16(&s[..n]);
+    s[n..].copy_from_slice(&crc.to_be_bytes());
+    s
+}
+
+#[test]
+fn onboard_memory_is_read_and_checked() {
+    // Documented layout (docs/M9-PLAN.md), not a capture: the directory
+    // lists profile sectors 1 and 2; sector 2 has a bad CRC.
+    let mut dir = vec![0xFF; 255];
+    dir[..8].copy_from_slice(&[0x00, 0x01, 0x01, 0x00, 0x00, 0x02, 0x01, 0x00]);
+    let dir = sealed(dir);
+    let mut p1 = vec![0xFF; 255];
+    p1[..5].copy_from_slice(&[1, 0, 0, 0xD0, 0x07]); // 1000 Hz, one stage: 2000 DPI
+    p1[5..13].fill(0);
+    p1[0xA0..0xD0].fill(0);
+    let p1 = sealed(p1);
+    let mut p2 = p1.clone();
+    p2[3] = 0x20;
+    let long = superlight2_discovery(MockTransport::new(receiver(0xC54D, 2)))
+        .exchange(
+            &req(1, 0x0D, 0, &[]),
+            &reply(1, 0x0D, 0, &[1, 3, 1, 2, 0, 5, 16, 0x00, 0xFF, 0x00]),
+        )
+        .exchange(&req(1, 0x0D, 4, &[]), &reply(1, 0x0D, 4, &[0x00, 0x01]));
+    let long = script_sector(long, 0, &dir);
+    let long = script_sector(long, 1, &p1);
+    let long = script_sector(long, 2, &p2);
+    let mut ep = HidppEndpoint::open(Box::new(long), None).unwrap();
+    let dump = ep.hidpp_devices_mut()[0].read_onboard().unwrap();
+    assert_eq!(dump.description.profile_count, 2);
+    assert_eq!(dump.current, Some(1));
+    assert!(dump.directory_crc_ok);
+    assert_eq!(dump.directory.len(), 2);
+    assert_eq!(dump.sectors.len(), 3);
+    let first = dump.profiles[0].1.as_ref().unwrap();
+    assert!(first.crc_ok);
+    assert_eq!(first.dpi, vec![2000]);
+    assert_eq!(first.report_rate_hz(), Some(1000));
+    assert_eq!(first.buttons.len(), 5);
+    assert!(!dump.profiles[1].1.as_ref().unwrap().crc_ok);
 }

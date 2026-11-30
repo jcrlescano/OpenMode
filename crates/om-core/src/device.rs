@@ -1,13 +1,10 @@
-use crate::{Battery, ButtonSpy, Connection, DeviceInfo, Dpi, Settings};
+use crate::{Battery, ButtonSpy, Buttons, Connection, DeviceInfo, Dpi, Lighting, Settings};
 
 /// One logical device: a set of capabilities found at runtime.
 ///
 /// Every accessor returns `None` by default; a driver overrides only what the
 /// device supports. To add a new kind of control, add a trait and one more
 /// default-`None` accessor here. No existing driver changes.
-///
-/// Buttons, lighting and onboard profiles get their accessors when their
-/// traits land (milestone 9).
 pub trait Device {
     fn info(&self) -> &DeviceInfo;
 
@@ -31,6 +28,16 @@ pub trait Device {
 
     /// Button reports and per-button click off (DPI stages).
     fn button_spy(&mut self) -> Option<&mut dyn ButtonSpy> {
+        None
+    }
+
+    /// Button remapping (host-side, volatile).
+    fn buttons(&mut self) -> Option<&mut dyn Buttons> {
+        None
+    }
+
+    /// Lighting zones and effects.
+    fn lighting(&mut self) -> Option<&mut dyn Lighting> {
         None
     }
 }

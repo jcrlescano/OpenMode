@@ -50,3 +50,50 @@ G HUB closed. Done 2026-11-29: all passed. Uses the app (tray + window), not `om
 - [x] Stop using (or pick a profile without stages): forward goes forward again (`om spy` shows mapping `1 2 3 4 5`).
 - [x] Exit the tray app with stages running: forward works again afterwards.
 - [x] Crash repair: with stages running, end `OpenMode.exe` in Task Manager (forward stays dead). Start the app again: forward works again once the mouse is read (stages start again if the profile is still picked; otherwise the button is repaired).
+
+## M9: buttons (PRO X 2 page → Buttons, and `om buttons`)
+The PRO X SUPERLIGHT 2 has no 0x1B04. So "another mouse button" and "off" go through its 0x8110 mapping, done by the mouse itself. Keys, media and DPI actions divert the button to OpenMode, which sends them while it runs.
+
+Buttons and DPI stages are now set on the mouse page and kept in `%APPDATA%\OpenMode\cache.toml`. A profile only saves them (Save current settings) and restores them (Use this profile).
+
+**Before you start:** close G HUB (it drives the same mapping) and switch the mouse to host mode on its page.
+
+**Re-run the M8 DPI-stage checks above** the new way:
+- Add stages with "Add stage" on the PRO X 2 page.
+- Buttons → Forward → DPI → DPI stages.
+- Stop using a profile no longer resets them; Back to default does.
+
+In the app (PRO X 2 → Edit buttons):
+- [x] Mouse: Back → Mouse → Forward. In a browser, back goes forward. The mouse page's Buttons panel shows "Back → Forward". **Confirmed by you, 2026-11-30: button mapping works.**
+- [ ] Keys: Back → Keys → Record, press Ctrl+C. The field shows `Ctrl + C`. Select text and press back, then paste: it was copied. Hold back in a text editor with Shift recorded: Shift stays held while the button is.
+- [ ] Common keys: Back → Alt + Tab switches windows.
+- [ ] Media: Forward → Media → Volume up; each press raises the volume. Then Play / pause, with a video playing.
+- [ ] DPI shift: Forward → DPI → DPI shift, 400 DPI. Holding forward makes the cursor slow; letting go brings the DPI back.
+- [ ] DPI up / down: with stages 400 / 800 / 1600, the DPI steps through them and stops at the ends.
+- [ ] Off: Wheel click → Off; middle click does nothing. Left click offers no Off.
+- [ ] Back to default and Reset all buttons put the buttons back (`om buttons "PRO X"` shows every button "(default)").
+- [ ] Kept: set Back → Ctrl+C, quit the tray app (back goes back again while it's closed), and start it again: Back → Ctrl+C is back once the mouse is read. Same after switching the mouse off and on, once host mode is on again.
+- [ ] Profiles: with Back → Ctrl+C, Save current settings on a profile. The profile lists "Back: Ctrl + C". Change Back to Default, then Use this profile: Back → Ctrl + C again.
+- [ ] Crash repair: with a remap in use, end `OpenMode.exe` in Task Manager. The remap stays. Start the app again and it's applied again. `cache.toml` lists the mouse under `buttons_changed` only while something is changed.
+- [ ] A game: bind a game action to a key (e.g. F13) set on a side button. It works in game, or the game ignores injected keys (some anti-cheats do). Note which game and which result.
+
+With `om buttons` (quit the tray app first: its engine puts the buttons back to the saved setup):
+- [ ] `om buttons "PRO X"` lists 5 buttons (1 Left click … 5 Forward), targets `1 2 3 4 5` and "off".
+- [ ] `om buttons "PRO X" set 4 5` makes back go forward. `om buttons "PRO X" reset` puts it back.
+- [ ] `om buttons "PRO X" set 1 off` is refused ("no button would do a left click"), and nothing is written.
+
+0x1B04 (remap onto another control of its group, divert): no mouse here has it. Mark it checked once someone runs this on such a mouse (an MX or G-series mouse with ReprogControlsV4).
+
+## M9: lighting (`om lighting`), for a device that has it
+Neither of your devices has HID++ lighting, so these wait for someone with a Logitech mouse or keyboard that lists 0x8070 or 0x8071 in `om features`. The device shows as `Untested`.
+- [ ] `OP_TRACE=1 om lighting`: the zones and effects match the vendor app. Save the trace as `tests/fixtures/logitech/<device>-lighting.txt`.
+- [ ] `om lighting DEVICE 0 static FF0000`: the zone turns red and reads back (0x8070), or "can't report it back" (0x8071).
+- [ ] `om lighting DEVICE 0 off`, then back to what it was.
+
+## M9: onboard memory (`om onboard`), read-only
+Reads only; nothing is written. This capture is what onboard writes will be checked against later.
+- [ ] Close G HUB, then `om onboard "PRO X" --save tests\fixtures\logitech\superlight2-c54d-onboard.txt`.
+  - Expect format, profile count and sector size, and every directory CRC "ok".
+  - Expect the profile "in use" to have the DPI stages and report rate that G HUB shows for its onboard memory. Earlier runs showed 2000 DPI and 1000 Hz after a power-on.
+- [ ] Compare the buttons it lists with G HUB's onboard assignment for that profile.
+- [ ] Commit the saved file. A test that replays it, and the onboard write path, come after it has been checked.

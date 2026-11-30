@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use om_core::{Error, Result, Value};
 use serde::{Deserialize, Serialize};
 
+use crate::bindings::{Binding, DeviceSetup, DpiAction};
 use crate::state::Snapshot;
 
 /// A setting value in a profile file: `true`/`false` or a number.
@@ -61,24 +62,47 @@ pub struct DeviceProfile {
     /// Generic settings by id (`host_mode`, `report_rate`, `sidetone`, …).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub settings: BTreeMap<String, ProfileValue>,
-    /// DPI stages, cycled by `dpi_button` (host mode only; docs/spikes/S5.md).
+    /// DPI stages (set on the device page; docs/spikes/S5.md).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dpi_stages: Vec<u32>,
-    /// The physical button (1-based) that cycles the stages; its normal
-    /// click is off while the profile is in use. On the PRO X SUPERLIGHT 2:
-    /// 4 = back, 5 = forward.
+    /// Round-1 form (M8): the button that steps through the stages. Read,
+    /// never written: it becomes a `{ dpi = "stages" }` binding.
+    #[serde(default, skip_serializing)]
+    pub dpi_button: Option<u16>,
+    /// What each button does (bindings::Binding), by button id. `None`: the
+    /// profile doesn't touch the buttons; `Some(empty)`: every button back
+    /// to its default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dpi_button: Option<u8>,
+    pub buttons: Option<BTreeMap<String, Binding>>,
 }
 
 impl DeviceProfile {
     pub fn is_empty(&self) -> bool {
-        self.dpi.is_none() && self.settings.is_empty() && self.dpi_stages.is_empty()
+        self.dpi.is_none()
+            && self.settings.is_empty()
+            && self.dpi_stages.is_empty()
+            && self.buttons.is_none()
+            && self.dpi_button.is_none()
     }
 
-    /// Stages and a button to cycle them, both set.
-    pub fn has_stages(&self) -> bool {
-        !self.dpi_stages.is_empty() && self.dpi_button.is_some()
+    /// The button bindings this profile sets, with the round-1 `dpi_button`
+    /// folded in; `None` if it sets none.
+    pub fn bindings(&self) -> Option<BTreeMap<String, Binding>> {
+        if self.buttons.is_none() && self.dpi_button.is_none() {
+            return None;
+        }
+        let mut b = self.buttons.clone().unwrap_or_default();
+        if let Some(id) = self.dpi_button {
+            b.entry(id.to_string())
+                .or_insert(Binding::Dpi(DpiAction::Stages));
+        }
+        Some(b)
+    }
+
+    /// Takes the buttons and stages of a device's live setup.
+    fn take_setup(&mut self, setup: &DeviceSetup) {
+        self.buttons = Some(setup.buttons.clone());
+        self.dpi_stages.clone_from(&setup.dpi_stages);
     }
 }
 
@@ -94,8 +118,8 @@ pub struct Profile {
 }
 
 impl Profile {
-    /// A profile holding what every connected device has now: its DPI and
-    /// every readable, writable setting.
+    /// A profile holding what every connected device has now: its DPI,
+    /// every readable, writable setting, and (mice) its buttons and stages.
     pub fn from_snapshot(name: &str, snap: &Snapshot) -> Self {
         let mut devices = BTreeMap::new();
         for d in &snap.devices {
@@ -109,14 +133,11 @@ impl Profile {
                     .as_ref()
                     .filter(|i| i.current.x == i.current.y)
                     .map(|i| i.current.x),
-                settings: BTreeMap::new(),
-                dpi_stages: d
-                    .stages
-                    .as_ref()
-                    .map(|s| s.list.clone())
-                    .unwrap_or_default(),
-                dpi_button: d.stages.as_ref().map(|s| s.button),
+                ..DeviceProfile::default()
             };
+            if d.buttons.is_some() {
+                dp.take_setup(&d.setup);
+            }
             for s in &d.settings {
                 if let (Some(v), false) = (s.value, s.desc.write_only) {
                     dp.settings.insert(s.desc.id.as_str().to_owned(), v.into());
@@ -141,14 +162,11 @@ impl Profile {
             let mut dp = DeviceProfile {
                 name: Some(d.name.clone()),
                 dpi: d.dpi.as_ref().filter(|i| i.x == i.y).map(|i| i.x),
-                settings: BTreeMap::new(),
-                dpi_stages: d
-                    .stages
-                    .as_ref()
-                    .map(|s| s.list.clone())
-                    .unwrap_or_default(),
-                dpi_button: d.stages.as_ref().map(|s| s.button),
+                ..DeviceProfile::default()
             };
+            if d.buttons.is_some() {
+                dp.take_setup(&d.setup);
+            }
             for s in d.settings.iter().filter(|s| !s.write_only) {
                 if let Some(v) = s.value {
                     dp.settings.insert(s.id.clone(), Value::from(v).into());
@@ -165,18 +183,10 @@ impl Profile {
         }
     }
 
-    /// "Save current settings": takes each device's values from `now`, but
-    /// keeps the DPI stages and their button where `now` has none (stages
-    /// only show in the current state while they run). Devices that are away
-    /// keep what the profile had for them.
+    /// "Save current settings": each connected device's values come from
+    /// `now`; devices that are away keep what the profile had for them.
     pub fn merge_current(&mut self, now: Profile) {
-        for (key, mut new) in now.devices {
-            if let Some(old) = self.devices.get(&key)
-                && new.dpi_stages.is_empty()
-            {
-                new.dpi_stages.clone_from(&old.dpi_stages);
-                new.dpi_button = old.dpi_button;
-            }
+        for (key, new) in now.devices {
             self.devices.insert(key, new);
         }
     }
@@ -364,6 +374,8 @@ mod tests {
             }),
             settings: vec![toggle("host_mode", false), toggle("reset", true)],
             stages: None,
+            buttons: None,
+            setup: Default::default(),
         }
     }
 
@@ -404,14 +416,13 @@ mod tests {
     }
 
     #[test]
-    fn saving_current_settings_keeps_the_stages() {
+    fn saving_current_settings_replaces_connected_devices_only() {
         let mut p = Profile::parse(
             "g",
             "name = \"G\"
 [devices.m]
 dpi = 800
 dpi_stages = [400, 800, 1600]
-dpi_button = 5
 [devices.away]
 dpi = 400
 ",
@@ -423,14 +434,15 @@ dpi = 400
 [devices.m]
 dpi = 1600
 settings = { host_mode = true }
+buttons = {}
 ",
         )
         .unwrap();
         p.merge_current(now);
         let m = &p.devices["m"];
         assert_eq!(m.dpi, Some(1600));
-        assert_eq!(m.dpi_stages, vec![400, 800, 1600]);
-        assert_eq!(m.dpi_button, Some(5));
+        assert!(m.dpi_stages.is_empty(), "the mouse has no stages now");
+        assert_eq!(m.buttons, Some(BTreeMap::new()));
         assert_eq!(m.settings["host_mode"], ProfileValue::Bool(true));
         assert_eq!(p.devices["away"].dpi, Some(400));
     }
@@ -481,5 +493,31 @@ settings = { host_mode = true }
         assert_eq!(new_id(&dir, "???"), "profile");
         assert!(load(&dir, "../config").is_err());
         assert!(delete(&dir, "a/b").is_err());
+    }
+}
+
+#[cfg(test)]
+mod button_tests {
+    use super::*;
+
+    #[test]
+    fn bindings_and_the_round_1_forms() {
+        let p = Profile::parse(
+            "b",
+            "name = \"B\"\n[devices.m]\ndpi_stages = [400, 800]\ndpi_button = 5\nbuttons = { \"4\" = 5, \"3\" = 0, \"2\" = { keys = \"Ctrl+C\" } }\n[devices.n]\ndpi = 800\n",
+        )
+        .unwrap();
+        let b = p.devices["m"].bindings().unwrap();
+        assert_eq!(b["4"], Binding::Button(5));
+        assert_eq!(b["3"], Binding::Off);
+        assert_eq!(b["2"], Binding::Keys("Ctrl+C".into()));
+        assert_eq!(b["5"], Binding::Dpi(DpiAction::Stages), "from dpi_button");
+        assert_eq!(p.devices["n"].bindings(), None, "doesn't touch the buttons");
+
+        // Written back in the new form only.
+        let text = p.to_toml().unwrap();
+        assert!(!text.contains("dpi_button"), "{text}");
+        let again = Profile::parse("b", &text).unwrap();
+        assert_eq!(again.devices["m"].buttons.as_ref().unwrap()["2"], b["2"]);
     }
 }
