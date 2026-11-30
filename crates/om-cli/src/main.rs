@@ -321,7 +321,7 @@ fn open_endpoints() -> Result<Vec<Box<dyn om_devices::Endpoint>>, String> {
 }
 
 fn get(filter: Option<&str>) -> Result<(), String> {
-    use om_core::{SettingKind, Value};
+    use om_core::SettingKind;
     let wanted = |name: &str, key: &str| {
         filter.is_none_or(|f| {
             let f = f.to_lowercase();
@@ -379,14 +379,7 @@ fn get(filter: Option<&str>) -> Result<(), String> {
                 for desc in descs {
                     let value = match s.get(desc.id) {
                         Err(_) if desc.write_only => "(write-only)".to_owned(),
-                        Ok(Value::Bool(b)) => if b { "on" } else { "off" }.to_owned(),
-                        Ok(Value::Int(v)) => match desc.kind {
-                            SettingKind::Choice(c) => c
-                                .iter()
-                                .find(|(k, _)| *k == v)
-                                .map_or(v.to_string(), |(_, l)| (*l).to_owned()),
-                            _ => v.to_string(),
-                        },
+                        Ok(v) => show_setting(&desc, v),
                         Err(e) => format!("error: {e}"),
                     };
                     let choices = match desc.kind {
@@ -432,6 +425,36 @@ fn parse_bool(v: &str) -> Result<bool, String> {
         "on" | "true" | "1" | "yes" => Ok(true),
         "off" | "false" | "0" | "no" => Ok(false),
         _ => Err(format!("`{v}` is not on/off")),
+    }
+}
+
+/// A setting value for people: on/off, a choice's label, a colour as
+/// `#RRGGBB` (`*.color` ids), or the number.
+fn show_setting(desc: &om_core::SettingDesc, v: om_core::Value) -> String {
+    match (v, desc.kind) {
+        (om_core::Value::Bool(b), _) => if b { "on" } else { "off" }.to_owned(),
+        (om_core::Value::Int(i), om_core::SettingKind::Choice(c)) => {
+            match c.iter().find(|(k, _)| *k == i) {
+                Some((_, l)) => (*l).to_owned(),
+                None if desc.id.as_str().ends_with("color") => format!("#{i:06X}"),
+                None => i.to_string(),
+            }
+        }
+        (om_core::Value::Int(i), _) => i.to_string(),
+    }
+}
+
+/// A value for `desc` from the command line: on/off for a toggle, a
+/// choice's label (any case) or number, or a number.
+fn parse_setting(desc: &om_core::SettingDesc, v: &str) -> Result<om_core::Value, String> {
+    match desc.kind {
+        om_core::SettingKind::Toggle => Ok(om_core::Value::Bool(parse_bool(v)?)),
+        om_core::SettingKind::Choice(c) => c
+            .iter()
+            .find(|(_, l)| l.eq_ignore_ascii_case(v.trim()))
+            .map(|(k, _)| Ok(om_core::Value::Int(*k)))
+            .unwrap_or_else(|| parse_int(v).map(om_core::Value::Int)),
+        _ => Ok(om_core::Value::Int(parse_int(v)?)),
     }
 }
 
@@ -502,7 +525,7 @@ fn find_one(
 }
 
 fn set(device: &str, id: &str, value: &str) -> Result<(), String> {
-    use om_core::{DpiStage, DpiState, SettingKind, Value};
+    use om_core::{DpiStage, DpiState, Value};
 
     let mut eps = open_endpoints()?;
     let (ei, di) = find_one(&mut eps, device)?;
@@ -568,10 +591,7 @@ fn set(device: &str, id: &str, value: &str) -> Result<(), String> {
                         ids.join(", ")
                     )
                 })?;
-            let v = match desc.kind {
-                SettingKind::Toggle => Value::Bool(parse_bool(value)?),
-                _ => Value::Int(parse_int(value)?),
-            };
+            let v = parse_setting(&desc, value)?;
             if desc.id == om_core::ids::REPORT_RATE
                 && matches!(s.get(om_core::ids::HOST_MODE), Ok(Value::Bool(false)))
             {
@@ -597,24 +617,16 @@ fn set(device: &str, id: &str, value: &str) -> Result<(), String> {
                 std::thread::sleep(Duration::from_millis(500));
                 after = s.get(desc.id).map_err(|e| e.to_string())?;
             }
-            let show = |x: Option<Value>| match (x, desc.kind) {
-                (Some(Value::Bool(b)), _) => if b { "on" } else { "off" }.to_owned(),
-                (Some(Value::Int(i)), SettingKind::Choice(c)) => c
-                    .iter()
-                    .find(|(k, _)| *k == i)
-                    .map_or(i.to_string(), |(_, l)| (*l).to_owned()),
-                (Some(Value::Int(i)), _) => i.to_string(),
-                (None, _) => "?".into(),
-            };
+            let show = |x: Option<Value>| x.map_or("?".into(), |v| show_setting(&desc, v));
             println!(
-                "{name}: {} {} -> {} (read back from the mouse)",
+                "{name}: {} {} -> {} (read back from the device)",
                 desc.label,
                 show(before),
                 show(Some(after))
             );
             if after != v {
                 return Err(format!(
-                    "the mouse reports {} instead of {}",
+                    "the device reports {} instead of {}",
                     show(Some(after)),
                     show(Some(v))
                 ));
@@ -1026,5 +1038,38 @@ mod tests {
     fn truncate_long_names() {
         assert_eq!(truncate("short", 10), "short");
         assert_eq!(truncate("abcdefghijk", 5), "abcd…");
+    }
+}
+
+#[cfg(test)]
+mod setting_text_tests {
+    use super::*;
+    use om_core::{Group, SettingDesc, SettingId, SettingKind, Value};
+
+    const COLOR: SettingDesc = SettingDesc {
+        id: SettingId("lighting.color"),
+        label: "Lighting colour",
+        group: Group::Lighting,
+        kind: SettingKind::Choice(&[(0xFF0000, "Red"), (0x0000FF, "Blue")]),
+        write_only: false,
+        untested: false,
+    };
+
+    #[test]
+    fn choices_take_labels_or_numbers() {
+        assert_eq!(parse_setting(&COLOR, "red"), Ok(Value::Int(0xFF0000)));
+        assert_eq!(parse_setting(&COLOR, "255"), Ok(Value::Int(0x0000FF)));
+        assert!(parse_setting(&COLOR, "mauve").is_err());
+    }
+
+    #[test]
+    fn colours_outside_the_list_show_as_hex() {
+        assert_eq!(show_setting(&COLOR, Value::Int(0x0000FF)), "Blue");
+        assert_eq!(show_setting(&COLOR, Value::Int(0x123456)), "#123456");
+        let toggle = SettingDesc {
+            kind: SettingKind::Toggle,
+            ..COLOR
+        };
+        assert_eq!(show_setting(&toggle, Value::Bool(true)), "on");
     }
 }

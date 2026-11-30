@@ -144,6 +144,33 @@ impl Transport for MockTransport {
             _ => unreachable!(),
         }
     }
+
+    /// Checked against the script like [`Transport::write`].
+    fn send_feature(&mut self, report: &[u8]) -> Result<()> {
+        self.write(report).map(|_| ())
+    }
+
+    /// Takes the next `Reply`. Unlike a read, nothing scripted is an error
+    /// (a real device always answers GET_REPORT), and `Silence` is a timeout.
+    fn get_feature(&mut self, buf: &mut [u8]) -> Result<usize> {
+        match self.script.pop_front() {
+            Some(Step::Reply(bytes)) => {
+                let n = bytes.len().min(buf.len());
+                buf[..n].copy_from_slice(&bytes[..n]);
+                Ok(n)
+            }
+            Some(Step::Silence) => Err(Error::Timeout),
+            Some(Step::Fail(e)) => Err(e),
+            other => {
+                if let Some(s) = other {
+                    self.script.push_front(s);
+                }
+                Err(Error::Protocol(
+                    "mock: feature report read, but no reply is scripted".into(),
+                ))
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -253,6 +280,22 @@ mod tests {
     #[should_panic(expected = "mock script not finished")]
     fn assert_done_panics_on_leftovers() {
         MockTransport::new(info()).silence().assert_done();
+    }
+
+    #[test]
+    fn feature_reports() {
+        let mut m = MockTransport::new(info())
+            .exchange(&[0, 0, 0x1F], &[0, 2, 0x1F, 0, 0, 0, 0, 0x81])
+            .silence();
+        let mut t: Box<dyn Transport> = Box::new(m.clone());
+        t.send_feature(&[0, 0, 0x1F, 0, 0]).unwrap();
+        let mut buf = [0u8; 8];
+        assert_eq!(t.get_feature(&mut buf).unwrap(), 8);
+        assert_eq!(buf[1], 2);
+        assert_eq!(t.get_feature(&mut buf), Err(Error::Timeout));
+        // A read with nothing scripted fails rather than hanging.
+        assert!(matches!(m.get_feature(&mut buf), Err(Error::Protocol(_))));
+        assert_eq!(m.remaining(), 3, "a refused read consumes nothing");
     }
 
     #[test]

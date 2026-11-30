@@ -126,6 +126,14 @@ impl Transport for HidTransport {
         let ms = i32::try_from(timeout.as_millis()).unwrap_or(i32::MAX);
         self.dev.read_timeout(buf, ms).map_err(io)
     }
+
+    fn send_feature(&mut self, report: &[u8]) -> Result<()> {
+        self.dev.send_feature_report(report).map_err(io)
+    }
+
+    fn get_feature(&mut self, buf: &mut [u8]) -> Result<usize> {
+        self.dev.get_feature_report(buf).map_err(io)
+    }
 }
 
 impl HidTransport {

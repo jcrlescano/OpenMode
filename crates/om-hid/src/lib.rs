@@ -13,7 +13,7 @@ mod mock;
 
 use std::time::Duration;
 
-use om_core::Result;
+use om_core::{Error, Result};
 
 pub use backend::{HidBackend, HidTransport};
 pub use mock::{MockTransport, Step};
@@ -65,6 +65,21 @@ pub trait Transport {
     /// (report id first). Returns the number of bytes, or `Ok(0)` when nothing
     /// arrived in time.
     fn read_timeout(&mut self, buf: &mut [u8], timeout: Duration) -> Result<usize>;
+
+    /// Sends one feature report (SET_REPORT). `report[0]` is the report id.
+    /// Protocols that talk through output and input reports never call it.
+    fn send_feature(&mut self, report: &[u8]) -> Result<()> {
+        let _ = report;
+        Err(Error::Unsupported)
+    }
+
+    /// Reads one feature report (GET_REPORT) into `buf`. `buf[0]` holds the
+    /// report id to ask for and stays first in the answer. Returns the
+    /// number of bytes.
+    fn get_feature(&mut self, buf: &mut [u8]) -> Result<usize> {
+        let _ = buf;
+        Err(Error::Unsupported)
+    }
 }
 
 impl<T: Transport + ?Sized> Transport for Box<T> {
@@ -76,6 +91,12 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
     }
     fn read_timeout(&mut self, buf: &mut [u8], timeout: Duration) -> Result<usize> {
         (**self).read_timeout(buf, timeout)
+    }
+    fn send_feature(&mut self, report: &[u8]) -> Result<()> {
+        (**self).send_feature(report)
+    }
+    fn get_feature(&mut self, buf: &mut [u8]) -> Result<usize> {
+        (**self).get_feature(buf)
     }
 }
 

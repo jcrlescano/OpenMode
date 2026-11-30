@@ -10,6 +10,7 @@
 
 pub mod hyperx;
 pub mod logitech;
+pub mod razer;
 
 use om_core::{ChargeState, Connection, Device, DeviceKey, Reading, Result};
 use om_hid::{HidInfo, Transport};
@@ -103,7 +104,7 @@ pub fn trace_engine() -> bool {
 }
 
 /// Every driver, in match order. Add new vendors here.
-pub static DRIVERS: &[&dyn Driver] = &[&logitech::HIDPP, &hyperx::HYPERX];
+pub static DRIVERS: &[&dyn Driver] = &[&logitech::HIDPP, &hyperx::HYPERX, &razer::RAZER];
 
 /// The first driver that handles `info`.
 pub fn driver_for(info: &HidInfo) -> Option<&'static dyn Driver> {
@@ -162,6 +163,19 @@ mod tests {
         };
         assert_eq!(driver_for(&logi).map(|d| d.name()), Some("logitech-hidpp"));
         assert_eq!(driver_for(&c3s).map(|d| d.name()), Some("hyperx"));
+        let ornata = HidInfo {
+            vid: 0x1532,
+            pid: 0x02A3,
+            usage_page: 1,
+            usage: 2,
+            ..Default::default()
+        };
+        let ornata_keys = HidInfo {
+            usage: 6,
+            ..ornata.clone()
+        };
+        assert_eq!(driver_for(&ornata).map(|d| d.name()), Some("razer"));
+        assert!(driver_for(&ornata_keys).is_none());
         assert!(driver_for(&short).is_none());
         assert!(driver_for(&mouse).is_none());
     }
