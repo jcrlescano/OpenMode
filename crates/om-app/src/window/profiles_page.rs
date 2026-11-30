@@ -1010,6 +1010,9 @@ fn value_text(dev: Option<&DeviceDto>, id: &str, v: ProfileValue) -> (String, St
             .iter()
             .find(|(k, _)| *k == i)
             .map_or_else(|| i.to_string(), |(_, l)| l.clone()),
+        (ProfileValue::Int(i), Some(KindDto::Range { unit, .. })) if unit == "dB/10" => {
+            format!("{} dB", super::eq_page::db_text(i))
+        }
         (ProfileValue::Int(i), Some(KindDto::Range { unit, .. })) => format!("{i} {unit}"),
         (ProfileValue::Int(i), _) => i.to_string(),
     };
@@ -1054,6 +1057,7 @@ mod tests {
                 },
                 value: None,
                 write_only: false,
+                untested: false,
             }],
             stages: None,
             buttons: None,

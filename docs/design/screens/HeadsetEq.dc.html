@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Headset equalizer</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="ds/openmode/components/bundle.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+</style>
+</helmet>
+<div class="win" data-theme="{{theme}}">
+  <header class="win__bar">
+    <span class="win__brand">OpenMode</span>
+    <span class="win__ctl">
+      <button aria-label="Minimize"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1 6h10" stroke="currentColor" stroke-width="1.2"></path></svg></button>
+      <button aria-label="Maximize"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.2"></rect></svg></button>
+      <button aria-label="Close"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.2"></path></svg></button>
+    </span>
+  </header>
+  <div class="win__body">
+    <dc-import name="Sidebar" selected="headset" theme="{{theme}}" hint-size="264px,680px"></dc-import>
+    <main class="win__main">
+      <div class="dev-head">
+        <span class="dev-head__glyph"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 15v-3a8 8 0 0 1 16 0v3"></path><rect x="3" y="14" width="5" height="7" rx="2"></rect><rect x="16" y="14" width="5" height="7" rx="2"></rect></svg></span>
+        <div class="dev-head__text">
+          <div class="row" style="gap: 8px;"><a href="Headset.dc.html" class="om-title" style="color: var(--ink-muted);">Cloud III S Wireless</a><span class="om-title" style="color: var(--ink-muted);" aria-hidden="true">›</span><h1 class="om-title">Equalizer</h1></div>
+          <div class="row"><span class="om-pill om-pill--connected">Connected</span><span class="om-pill om-pill--warn">Untested</span><span class="om-caption">10 bands · −12 to +12 dB</span></div>
+        </div>
+        <button class="om-btn om-btn--secondary" onClick="{{resetFlat}}">Reset to flat</button>
+      </div>
+
+      <div class="om-banner">
+        <span class="om-banner__icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3 2 20h20L12 3z"></path><path d="M12 10v4M12 17h.01"></path></svg></span>
+        <div style="flex: 1;"><strong>The equalizer isn't confirmed on this headset yet.</strong><div class="om-caption" style="color: var(--ink);">OpenMode asks once before the first change. Keep the volume low while you try it.</div></div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: minmax(0, 1fr) 232px; gap: 24px; align-items: start;">
+        <section class="om-panel" aria-label="Equalizer bands">
+          <div class="om-panel__head"><h2 class="om-heading">{{presetName}}</h2><span class="om-caption">Drag a band, or use the arrow keys</span></div>
+
+          <div style="display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 8px;">
+            <div style="display: flex; flex-direction: column; justify-content: space-between; height: 220px; margin-top: 24px; padding-block: 2px; box-sizing: border-box; text-align: right;" aria-hidden="true">
+              <span class="om-caption om-mono">+12</span><span class="om-caption om-mono">+6</span><span class="om-caption om-mono">0</span><span class="om-caption om-mono">−6</span><span class="om-caption om-mono">−12</span>
+            </div>
+            <div style="position: relative;">
+              <svg viewBox="0 0 1000 220" preserveAspectRatio="none" style="position: absolute; left: 0; right: 0; top: 24px; width: 100%; height: 220px; pointer-events: none;" aria-hidden="true">
+                <path d="M0 8H1000M0 59H1000M0 161H1000M0 212H1000" stroke="var(--line)" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke" fill="none"></path>
+                <path d="M0 110H1000" stroke="var(--line-strong)" stroke-width="1" vector-effect="non-scaling-stroke" fill="none"></path>
+                <path d="{{curveFill}}" fill="var(--accent-soft)" stroke="none"></path>
+                <path d="{{curve}}" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke" fill="none" stroke-linejoin="round"></path>
+              </svg>
+              <div style="position: relative; display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 0;">
+                <sc-for list="{{bands}}" as="b" hint-placeholder-count="10">
+                  <div style="display: flex; flex-direction: column; align-items: center; gap: 0;">
+                    <span class="om-mono" style="height: 24px; font-size: 13px; font-weight: 500; color: {{b.valueColor}};">{{b.label}}</span>
+                    <input type="range" min="-24" max="24" step="1" value="{{b.value}}" onChange="{{b.set}}" aria-label="{{b.aria}}" aria-valuetext="{{b.label}} dB" style="writing-mode: vertical-lr; direction: rtl; width: 28px; height: 220px; margin: 0; accent-color: var(--accent); cursor: pointer;">
+                    <span class="om-caption om-mono" style="margin-top: 8px;">{{b.freq}}</span>
+                  </div>
+                </sc-for>
+              </div>
+            </div>
+          </div>
+
+          <div style="border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 4px;">
+            <span class="om-caption" style="color: var(--ink);">{{sent}}</span>
+            <span class="om-caption">The headset can't report its EQ, so this shows what OpenMode last sent. OpenMode sends it again each time the headset connects.</span>
+          </div>
+        </section>
+
+        <section class="om-panel" style="padding: 8px; gap: 2px;" aria-label="Presets">
+          <div class="om-label" style="padding: 8px 12px 4px;">Presets</div>
+          <sc-for list="{{presets}}" as="p" hint-placeholder-count="4">
+            <button onClick="{{p.pick}}" aria-pressed="{{p.selected}}" style="{{p.rowStyle}}">
+              <span style="font-weight: 500;">{{p.name}}</span>
+              <span class="om-caption">{{p.desc}}</span>
+            </button>
+          </sc-for>
+          <sc-if value="{{isCustom}}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; min-height: 44px; box-sizing: border-box; border-radius: var(--radius-md); background: var(--accent-soft);">
+              <span style="font-weight: 500;">Custom</span>
+              <span class="om-caption">Not saved as a preset</span>
+            </div>
+          </sc-if>
+          <div style="border-top: 1px solid var(--line); margin-top: 6px; padding: 10px 4px 4px; display: flex; flex-direction: column; gap: 8px;">
+            <button class="om-btn om-btn--ghost" style="justify-content: flex-start;">Save as preset…</button>
+            <span class="om-caption" style="padding: 0 10px 4px;">Presets live in OpenMode. A profile keeps the EQ with the headset's other settings.</span>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1120,"height":720}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { gains: [6, 5, 4, 2, 0, 0, 0, 0, 0, 0], preset: 'bass', sent: 'All 10 bands sent 2 min ago, when the headset connected.' };
+  }
+  renderVals() {
+    const s = this.state;
+    const FREQS = ['32', '64', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
+    const PRESETS = [
+      { id: 'flat', name: 'Flat', desc: 'No change', g: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+      { id: 'bass', name: 'Bass boost', desc: 'More low end', g: [6, 5, 4, 2, 0, 0, 0, 0, 0, 0] },
+      { id: 'vocal', name: 'Voices', desc: 'Clearer speech and footsteps', g: [-2, -1, 0, 1, 3, 4, 3, 1, 0, -1] },
+      { id: 'treble', name: 'Bright', desc: 'More detail up top', g: [0, 0, 0, 0, 0, 1, 2, 4, 5, 5] },
+    ];
+    const fmt = (g) => (g === 0 ? '0.0' : (g > 0 ? '+' : '−') + Math.abs(g).toFixed(1));
+    const y = (g) => 8 + ((12 - g) / 24) * 204;
+    const x = (i) => (i + 0.5) * 100;
+    const pts = s.gains.map((g, i) => x(i).toFixed(1) + ' ' + y(g).toFixed(1));
+    const curve = 'M0 ' + y(s.gains[0]).toFixed(1) + ' L' + pts.join(' L') + ' L1000 ' + y(s.gains[9]).toFixed(1);
+    const curveFill = curve + ' L1000 110 L0 110 Z';
+    const match = (g) => PRESETS.find((p) => p.g.every((v, i) => v === g[i]));
+    const rowBase = 'display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; padding: 8px 12px; min-height: 44px; border: 0; border-radius: var(--radius-md); font: inherit; cursor: pointer; color: var(--ink); ';
+    const cur = PRESETS.find((p) => p.id === s.preset);
+    return {
+      theme: this.props.theme ?? 'light',
+      curve,
+      curveFill,
+      sent: s.sent,
+      isCustom: s.preset === 'custom',
+      presetName: cur ? cur.name : 'Custom',
+      bands: s.gains.map((g, i) => ({
+        freq: FREQS[i],
+        label: fmt(g),
+        value: g * 2,
+        aria: FREQS[i] + ' Hz',
+        valueColor: g === 0 ? 'var(--ink-muted)' : 'var(--ink)',
+        set: (e) => {
+          const v = Number(e.target.value) / 2;
+          const gains = s.gains.slice();
+          gains[i] = v;
+          const m = match(gains);
+          this.setState({ gains, preset: m ? m.id : 'custom', sent: FREQS[i] + ' Hz set to ' + fmt(v) + ' dB. Sent just now.' });
+        },
+      })),
+      presets: PRESETS.map((p) => ({
+        name: p.name,
+        desc: p.desc,
+        selected: p.id === s.preset,
+        rowStyle: rowBase + (p.id === s.preset ? 'background: var(--accent-soft);' : 'background: transparent;'),
+        pick: () => this.setState({ gains: p.g.slice(), preset: p.id, sent: p.name + ': all 10 bands sent just now.' }),
+      })),
+      resetFlat: () => this.setState({ gains: PRESETS[0].g.slice(), preset: 'flat', sent: 'Flat: all 10 bands sent just now.' }),
+    };
+  }
+}
+</script>
+</body>
+</html>

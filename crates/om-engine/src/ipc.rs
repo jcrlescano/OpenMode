@@ -111,12 +111,16 @@ impl From<ValueDto> for Value {
 pub struct SettingDto {
     pub id: String,
     pub label: String,
-    /// performance | audio | power | lighting | other
+    /// performance | audio | power | lighting | equalizer | other
     pub group: String,
     #[serde(flatten)]
     pub kind: KindDto,
+    /// For a write-only setting: the value OpenMode last sent, if any.
     pub value: Option<ValueDto>,
     pub write_only: bool,
+    /// Not confirmed on this model yet: ask before the first write.
+    #[serde(default)]
+    pub untested: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -249,6 +253,7 @@ fn group_str(g: Group) -> &'static str {
         Group::Audio => "audio",
         Group::Power => "power",
         Group::Lighting => "lighting",
+        Group::Equalizer => "equalizer",
         _ => "other",
     }
 }
@@ -260,6 +265,7 @@ fn unit_str(u: Unit) -> &'static str {
         Unit::Milliseconds => "ms",
         Unit::Hertz => "Hz",
         Unit::Millimeters => "mm",
+        Unit::DecibelTenths => "dB/10",
         _ => "",
     }
 }
@@ -331,6 +337,7 @@ impl From<&DeviceState> for DeviceDto {
                     },
                     value: s.value.map(Into::into),
                     write_only: s.desc.write_only,
+                    untested: s.desc.untested,
                 })
                 .collect(),
             stages: d.stages.as_ref().map(|s| StagesDto {
@@ -575,6 +582,7 @@ mod tests {
                     group: Group::Performance,
                     kind: SettingKind::Choice(&[(500, "500 Hz"), (1000, "1000 Hz")]),
                     write_only: false,
+                    untested: false,
                 },
                 value: Some(Value::Int(1000)),
             }],

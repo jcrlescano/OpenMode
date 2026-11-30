@@ -79,7 +79,10 @@ Main window
 | `SettingKind::Range` | Slider in a SettingRow |
 | `SettingKind::Choice` (≤ 6) | SegmentedControl in a SettingRow |
 | `SettingKind::Choice` (> 6) | Dropdown in a SettingRow (to design) |
+| `Group::Equalizer` (Range bands) | "Equalizer" row in Audio → its own page: one upright slider per band, presets (canvas: Headset: equalizer) |
+| `write_only` setting | Shows what OpenMode last sent; the engine sends it again when the device connects |
 | `support: Untested` | "Untested" warn pill + a one-time confirm before the first write |
+| `SettingDesc.untested` | The same pill and confirm, for one feature of a verified device (the EQ) |
 
 ## 5. States to cover
 

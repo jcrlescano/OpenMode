@@ -139,7 +139,8 @@ impl Profile {
                 dp.take_setup(&d.setup);
             }
             for s in &d.settings {
-                if let (Some(v), false) = (s.value, s.desc.write_only) {
+                // Write-only ones (EQ) count once OpenMode has sent them.
+                if let Some(v) = s.value {
                     dp.settings.insert(s.desc.id.as_str().to_owned(), v.into());
                 }
             }
@@ -167,7 +168,7 @@ impl Profile {
             if d.buttons.is_some() {
                 dp.take_setup(&d.setup);
             }
-            for s in d.settings.iter().filter(|s| !s.write_only) {
+            for s in &d.settings {
                 if let Some(v) = s.value {
                     dp.settings.insert(s.id.clone(), Value::from(v).into());
                 }
@@ -347,8 +348,10 @@ mod tests {
                 group: Group::Performance,
                 kind: SettingKind::Toggle,
                 write_only,
+                untested: false,
             },
-            value: Some(Value::Bool(true)),
+            // A write-only value is only known once OpenMode has sent it.
+            value: (!write_only).then_some(Value::Bool(true)),
         };
         DeviceState {
             key: DeviceKey::new("046d:c54d/1"),
@@ -390,7 +393,11 @@ mod tests {
         assert_eq!(p.name, "Valorant");
         let d = &p.devices["046d:c54d/1"];
         assert_eq!(d.dpi, Some(1600));
-        assert_eq!(d.settings.len(), 1, "write-only settings are left out");
+        assert_eq!(
+            d.settings.len(),
+            1,
+            "a write-only value never sent is left out"
+        );
         assert_eq!(d.settings["host_mode"], ProfileValue::Bool(true));
 
         let asleep = Snapshot {

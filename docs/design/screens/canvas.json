@@ -157,6 +157,24 @@
       "title": "Mouse: buttons (dark)",
       "page": "dark",
       "is_interactive": true
+    },
+    "HeadsetEq.dc.html": {
+      "x": 1200,
+      "y": 2520,
+      "w": 1120,
+      "h": 720,
+      "title": "Headset: equalizer",
+      "page": "light",
+      "is_interactive": true
+    },
+    "HeadsetEqDark.dc.html": {
+      "x": 1200,
+      "y": 2520,
+      "w": 1120,
+      "h": 720,
+      "title": "Headset: equalizer (dark)",
+      "page": "dark",
+      "is_interactive": true
     }
   },
   "order": [
@@ -176,7 +194,9 @@
     "TrayFlyoutDark.dc.html",
     "SidebarProfileDark.dc.html",
     "Buttons.dc.html",
-    "ButtonsDark.dc.html"
+    "ButtonsDark.dc.html",
+    "HeadsetEq.dc.html",
+    "HeadsetEqDark.dc.html"
   ],
   "notes": {
     "lightTitle": {

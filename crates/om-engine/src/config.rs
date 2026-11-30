@@ -128,6 +128,11 @@ pub struct Cache {
     /// key). Applied again whenever it connects.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub setups: BTreeMap<String, crate::bindings::DeviceSetup>,
+    /// Write-only settings (EQ bands), by device key then setting id: the
+    /// value OpenMode last sent. Shown as the device's value, and sent again
+    /// each time the device connects.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sent: BTreeMap<String, BTreeMap<String, crate::profiles::ProfileValue>>,
 }
 
 impl Cache {

@@ -16,7 +16,7 @@ use om_hid::{HidInfo, Transport};
 
 use crate::bindings::{Binding, DeviceSetup, DpiAction, InputSink, parse_keys};
 use crate::config::{Cache, CachedDevice, Config, kind_from_str, kind_to_str};
-use crate::profiles::{DeviceProfile, Profile};
+use crate::profiles::{DeviceProfile, Profile, ProfileValue};
 use crate::state::{
     ActiveProfile, ButtonsInfo, DeviceState, DpiInfo, SettingState, Snapshot, StagesInfo,
 };
@@ -64,8 +64,16 @@ struct Tracked {
     apply_on_read: bool,
 }
 
-/// Reads DPI, every setting value and the buttons. A value that fails to read stays `None`.
-fn read_controls(d: &mut dyn Device) -> (Option<DpiInfo>, Vec<SettingState>, Option<ButtonsInfo>) {
+/// What OpenMode last sent to a device's write-only settings, by setting id.
+type Sent = BTreeMap<String, ProfileValue>;
+
+/// Reads DPI, every setting value and the buttons. A value that fails to read
+/// stays `None`. Write-only settings aren't asked for: they take what `sent`
+/// remembers.
+fn read_controls(
+    d: &mut dyn Device,
+    sent: Option<&Sent>,
+) -> (Option<DpiInfo>, Vec<SettingState>, Option<ButtonsInfo>) {
     let dpi = d.dpi().and_then(|dpi| {
         let caps = dpi.caps();
         let current = dpi.get().ok()?.current()?;
@@ -78,7 +86,13 @@ fn read_controls(d: &mut dyn Device) -> (Option<DpiInfo>, Vec<SettingState>, Opt
                 .into_iter()
                 .map(|desc| SettingState {
                     desc,
-                    value: s.get(desc.id).ok(),
+                    value: if desc.write_only {
+                        sent.and_then(|m| m.get(desc.id.as_str()))
+                            .map(|v| Value::from(*v))
+                            .filter(|v| desc.validate(*v).is_ok())
+                    } else {
+                        s.get(desc.id).ok()
+                    },
                 })
                 .collect()
         }
@@ -338,7 +352,8 @@ impl Core {
                 ..t.state.clone()
             };
             if connection == Connection::Connected {
-                (new.dpi, new.settings, new.buttons) = read_controls(d);
+                (new.dpi, new.settings, new.buttons) =
+                    read_controls(d, self.cache.sent.get(info.key.as_str()));
                 t.controls_stale = false;
                 if std::mem::take(&mut t.apply_on_read) {
                     self.to_apply.push(info.key.clone());
@@ -387,7 +402,8 @@ impl Core {
                         t.asleep_polls = 0;
                         t.next_poll = now + interval;
                         if t.controls_stale {
-                            (new.dpi, new.settings, new.buttons) = read_controls(d);
+                            (new.dpi, new.settings, new.buttons) =
+                                read_controls(d, self.cache.sent.get(key.as_str()));
                             t.controls_stale = false;
                             if std::mem::take(&mut t.apply_on_read) {
                                 self.to_apply.push(key.clone());
@@ -501,6 +517,8 @@ impl Core {
         desc.validate(value)?;
         s.set(id, value)?;
         if desc.write_only {
+            // Nothing to read back: remember what was sent instead.
+            self.remember_sent(key, id, value);
             return Ok(value);
         }
         let back = s.get(id)?;
@@ -628,6 +646,10 @@ impl Core {
             return;
         }
         let keys = std::mem::take(&mut self.to_apply);
+        // First what OpenMode last sent (the EQ), then the profile on top.
+        for k in &keys {
+            self.resend(k);
+        }
         let p = self.active().cloned();
         for k in keys {
             // Failures show up as the device's state; nothing to report to.
@@ -978,12 +1000,50 @@ impl Core {
         }
     }
 
+    /// Records a write-only value: in the device's state now, and in the
+    /// cache for the next run and the next time the device connects.
+    fn remember_sent(&mut self, key: &DeviceKey, id: SettingId, value: Value) {
+        let m = self.cache.sent.entry(key.as_str().to_owned()).or_default();
+        if m.insert(id.as_str().to_owned(), value.into()) != Some(value.into())
+            && let Some(p) = &self.cache_path
+        {
+            let _ = self.cache.save(p);
+        }
+        if let Some(t) = self.devices.get_mut(key)
+            && let Some(s) = t.state.settings.iter_mut().find(|s| s.desc.id == id)
+            && s.value != Some(value)
+        {
+            s.value = Some(value);
+            self.dirty = true;
+        }
+    }
+
+    /// Sends a device's remembered write-only values again (it just
+    /// connected, and may have lost them). Failures are dropped: the page
+    /// still shows the remembered values, and the next connect tries again.
+    fn resend(&mut self, key: &DeviceKey) {
+        let Some(sent) = self.cache.sent.get(key.as_str()).cloned() else {
+            return;
+        };
+        let Ok(d) = self.device_mut(key) else { return };
+        let Some(s) = d.settings() else { return };
+        let descs = s.describe().to_vec();
+        for desc in descs.iter().filter(|d| d.write_only) {
+            if let Some(v) = sent.get(desc.id.as_str()).map(|v| Value::from(*v))
+                && desc.validate(v).is_ok()
+            {
+                let _ = s.set(desc.id, v);
+            }
+        }
+    }
+
     /// Re-reads one device's DPI and settings into the state store.
     fn reload_controls(&mut self, key: &DeviceKey) {
+        let sent = self.cache.sent.get(key.as_str()).cloned();
         let Ok(d) = self.device_mut(key) else { return };
         // Buttons are re-read only after button writes (reload_buttons): this
         // runs after every DPI step, which should stay quick.
-        let (dpi, settings, _) = read_controls(d);
+        let (dpi, settings, _) = read_controls(d, sent.as_ref());
         if let Some(t) = self.devices.get_mut(key)
             && (t.state.dpi != dpi || t.state.settings != settings)
         {

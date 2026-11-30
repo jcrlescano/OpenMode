@@ -21,3 +21,17 @@ pub const VOICE_PROMPTS: SettingId = SettingId("voice_prompts");
 pub const MIC_MONITOR: SettingId = SettingId("mic_monitor");
 /// Microphone mute on/off.
 pub const MIC_MUTE: SettingId = SettingId("mic.mute");
+/// Equalizer band gains in tenths of a dB, lowest band first:
+/// 32, 64, 125, 250 and 500 Hz, then 1, 2, 4, 8 and 16 kHz.
+pub const EQ_BANDS: [SettingId; 10] = [
+    SettingId("eq.32"),
+    SettingId("eq.64"),
+    SettingId("eq.125"),
+    SettingId("eq.250"),
+    SettingId("eq.500"),
+    SettingId("eq.1k"),
+    SettingId("eq.2k"),
+    SettingId("eq.4k"),
+    SettingId("eq.8k"),
+    SettingId("eq.16k"),
+];

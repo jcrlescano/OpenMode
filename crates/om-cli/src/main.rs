@@ -378,6 +378,7 @@ fn get(filter: Option<&str>) -> Result<(), String> {
                 let descs = s.describe().to_vec();
                 for desc in descs {
                     let value = match s.get(desc.id) {
+                        Err(_) if desc.write_only => "(write-only)".to_owned(),
                         Ok(Value::Bool(b)) => if b { "on" } else { "off" }.to_owned(),
                         Ok(Value::Int(v)) => match desc.kind {
                             SettingKind::Choice(c) => c
@@ -583,6 +584,13 @@ fn set(device: &str, id: &str, value: &str) -> Result<(), String> {
             desc.validate(v).map_err(|e| e.to_string())?;
             s.set(desc.id, v)
                 .map_err(|e| format!("write failed: {e}"))?;
+            if desc.write_only {
+                println!(
+                    "{name}: {} set to {v:?} (sent; the device can't report it back)",
+                    desc.label
+                );
+                return Ok(());
+            }
             // Read back; a wireless rate change can take a moment to apply.
             let mut after = s.get(desc.id).map_err(|e| e.to_string())?;
             if after != v {
