@@ -8,11 +8,12 @@ use std::ptr::{null, null_mut};
 use om_core::{Error, Mode, Result};
 use om_protocols::color::{self, Ramp};
 use windows_sys::Win32::Devices::Display::{
-    DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
-    DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE,
-    DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME,
-    DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS,
-    QueryDisplayConfig,
+    DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO, DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+    DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, DISPLAYCONFIG_DEVICE_INFO_HEADER,
+    DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO, DISPLAYCONFIG_MODE_INFO,
+    DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE, DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
+    DISPLAYCONFIG_TARGET_DEVICE_NAME, DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes,
+    QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
 };
 use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -100,6 +101,26 @@ fn target_name(p: &DISPLAYCONFIG_PATH_INFO) -> Result<DISPLAYCONFIG_TARGET_DEVIC
         return Err(win_err("DisplayConfigGetDeviceInfo(target)", rc as u32));
     }
     Ok(t)
+}
+
+/// HDR on? Bit 1 of the advanced-colour flags is "enabled"; `None` if the
+/// query fails (older Windows, some virtual displays).
+fn hdr(p: &DISPLAYCONFIG_PATH_INFO) -> Option<bool> {
+    // SAFETY: a plain C struct; all-zero is valid.
+    let mut a: DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO = unsafe { zeroed() };
+    a.header = DISPLAYCONFIG_DEVICE_INFO_HEADER {
+        r#type: DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO,
+        size: size_of::<DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO>() as u32,
+        adapterId: p.targetInfo.adapterId,
+        id: p.targetInfo.id,
+    };
+    // SAFETY: the header's size matches the struct it heads.
+    if unsafe { DisplayConfigGetDeviceInfo(&mut a.header) } != 0 {
+        return None;
+    }
+    // SAFETY: the union is a plain u32 of flags.
+    let flags = unsafe { a.Anonymous.value };
+    Some(flags & 0b10 != 0)
 }
 
 fn source_name(p: &DISPLAYCONFIG_PATH_INFO) -> Result<String> {
@@ -232,6 +253,7 @@ impl DisplayBackend for WinDisplays {
             };
             out.push(MonitorInfo {
                 edid: edid(&pnp_id, &instance),
+                hdr: hdr(p),
                 friendly_name: from_wide(&t.monitorFriendlyDeviceName),
                 gpu: gpu_name(&gdi_name),
                 current: Mode::new(width, height, refresh_mhz),

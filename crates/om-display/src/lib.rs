@@ -37,6 +37,9 @@ pub struct MonitorInfo {
     pub modes: Vec<Mode>,
     /// The raw EDID base block, if the registry has it.
     pub edid: Option<Vec<u8>>,
+    /// HDR (Windows "advanced colour") is on; `None` if Windows didn't say.
+    /// Colour enhancement is SDR only (MONITORS-PLAN §2).
+    pub hdr: Option<bool>,
 }
 
 impl MonitorInfo {

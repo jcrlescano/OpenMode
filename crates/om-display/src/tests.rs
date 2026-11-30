@@ -11,6 +11,7 @@ fn info(pnp: &str, instance: &str, edid: Option<Vec<u8>>) -> MonitorInfo {
         current: Mode::new(1920, 1080, 179_960),
         modes: vec![Mode::new(1920, 1080, 180_000), Mode::new(1280, 720, 60_000)],
         edid,
+        hdr: Some(false),
     }
 }
 

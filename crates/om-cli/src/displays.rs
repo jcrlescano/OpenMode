@@ -111,6 +111,15 @@ fn show(backend: &mut dyn DisplayBackend, mut m: Monitor, all_modes: bool, raw_e
             println!("      {w} × {h}: {} Hz", rates(&modes, *w, *h));
         }
     }
+    println!(
+        "  {:<12} {}",
+        "HDR",
+        match i.hdr {
+            Some(true) => "on (colour enhancement is SDR only)",
+            Some(false) => "off",
+            None => "?",
+        }
+    );
     match backend.gamma_ramp(&i.gdi_name) {
         Ok(r) if color::is_identity(&r) => println!("  {:<12} neutral (identity)", "Gamma ramp"),
         Ok(r) => println!(
@@ -157,6 +166,12 @@ fn show_nvidia(gdi_name: &str) {
         ),
         Err(e) => println!("  {:<12} error: {e}", "Vibrance"),
     }
+    if let Ok(v) = nv.vibrance_v1(d) {
+        println!(
+            "  {:<12} v1 scale: level {} (range {}..={})",
+            "", v.current, v.min, v.max
+        );
+    }
     match nv.hue(d) {
         Ok(h) => println!("  {:<12} {}° (default {}°)", "Hue", h.current, h.default),
         Err(e) => println!("  {:<12} error: {e}", "Hue"),
@@ -201,6 +216,14 @@ fn set_color(monitor: &str, what: &str, value: &str) -> Result<(), String> {
                     after.current
                 ));
             }
+        }
+        "vibrance-v1" => {
+            let before = nv.vibrance_v1(d).map_err(|e| e.to_string())?;
+            let after = nv.set_vibrance_v1(d, v).map_err(|e| e.to_string())?;
+            println!(
+                "{name}: vibrance (v1 scale) {} -> {} (read back from the driver)",
+                before.current, after.current
+            );
         }
         "hue" => {
             let deg = u32::try_from(v).map_err(|_| format!("hue {v} is negative"))?;

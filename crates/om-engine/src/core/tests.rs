@@ -856,6 +856,7 @@ fn screen(pnp: &str, inst: &str, gdi: &str, w: u32, h: u32, mhz: u32) -> om_disp
         current: om_core::Mode::new(w, h, mhz),
         modes: vec![om_core::Mode::new(w, h, mhz.div_ceil(1000) * 1000)],
         edid: None,
+        hdr: Some(false),
     }
 }
 

@@ -166,6 +166,24 @@ impl Nvapi {
         Ok(NvDisplay(h))
     }
 
+    /// The display's vibrance on the old (v1, unsigned) scale only.
+    pub fn vibrance_v1(&self, d: NvDisplay) -> Result<Vibrance> {
+        let f: GetInfo<DvcInfo> = self.func(id::GET_DVC_INFO)?;
+        let mut i = DvcInfo {
+            version: version::<DvcInfo>(1),
+            ..Default::default()
+        };
+        // SAFETY: `i` is the versioned v1 struct this getter fills.
+        status("GetDVCInfo", unsafe { f(d.0, 0, &mut i) })?;
+        Ok(Vibrance {
+            current: i.current as i32,
+            min: i.min as i32,
+            max: i.max as i32,
+            default: None,
+            extended: false,
+        })
+    }
+
     /// The display's vibrance (the `Ex` getter first, then the old one).
     pub fn vibrance(&self, d: NvDisplay) -> Result<Vibrance> {
         if let Ok(f) = self.func::<GetInfo<DvcInfoEx>>(id::GET_DVC_INFO_EX) {
@@ -244,6 +262,22 @@ impl Nvapi {
             status("SetDVCLevel", unsafe { f(d.0, 0, level) })?;
         }
         self.vibrance(d)
+    }
+
+    /// Sets vibrance with the old setter, on the v1 scale (0 = neutral), and
+    /// reads it back on that scale.
+    pub fn set_vibrance_v1(&self, d: NvDisplay, level: i32) -> Result<Vibrance> {
+        let now = self.vibrance_v1(d)?;
+        if level < now.min || level > now.max {
+            return Err(Error::InvalidValue(format!(
+                "v1 vibrance {level} is outside {}..={}",
+                now.min, now.max
+            )));
+        }
+        let f: SetValue = self.func(id::SET_DVC_LEVEL)?;
+        // SAFETY: (handle, output, level), as documented for this id.
+        status("SetDVCLevel", unsafe { f(d.0, 0, level) })?;
+        self.vibrance_v1(d)
     }
 
     /// Sets the hue angle (0–359°) and reads it back.
