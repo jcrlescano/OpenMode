@@ -17,8 +17,13 @@ Each milestone ends with something you can run, plus a short list of **done when
 | 8 | Profiles + app rules (**v0.3**) | 2 weeks | ◐ |
 | 9 | Buttons, lighting, onboard profiles | 4+ weeks | ◐ |
 | 10 | Packaging, CI, releases (runs alongside from M4) | ongoing | ◐ |
+<<<<<<< HEAD
 | 11 | Monitors in profiles (on hold, branch `m11-monitors`) | 9–11 weeks | ◐ |
 | 12 | Razer keyboard (**v0.5**) | 2–3 weeks | ☑ |
+=======
+| 11 | Monitors in profiles: resolution, refresh, colour enhancement ([plan](MONITORS-PLAN.md)) | 9–11 weeks | ☐ |
+| 12 | Keyboard: Razer Ornata V3 TKL (lighting, game mode; [plan §9](MONITORS-PLAN.md#9-the-keyboard)) | 2–3 weeks | ☐ |
+>>>>>>> 7d55689 (Plan: monitors in profiles (M11) and the Razer keyboard (M12))
 
 ---
 
