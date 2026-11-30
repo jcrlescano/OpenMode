@@ -31,9 +31,7 @@ use om_core::{DeviceKey, DpiStage, Error, Result, SettingId, Value};
 pub use config::{AppRule, Cache, Config, ThemePref};
 pub use core::{Backend, Core, MAX_STAGES, Readers};
 pub use profiles::Profile;
-pub use state::{
-    ActiveProfile, DeviceState, DisplayInfo, DpiInfo, SettingState, Snapshot, StagesInfo,
-};
+pub use state::{ActiveProfile, DeviceState, DpiInfo, SettingState, Snapshot, StagesInfo};
 
 /// Requests to the worker. Every request that needs an answer carries a reply channel.
 #[derive(Debug)]

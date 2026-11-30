@@ -649,7 +649,6 @@ mod tests {
             stages: None,
             buttons: None,
             setup: Default::default(),
-            display: None,
         }
     }
 

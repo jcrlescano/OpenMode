@@ -31,8 +31,6 @@ pub(crate) enum Msg {
     ReaderGone,
     /// Some HID interface arrived or left.
     Hotplug,
-    /// A monitor arrived or left, or the display mode changed.
-    Displays,
 }
 
 /// Quiet time after a hotplug burst before re-enumerating.
@@ -142,13 +140,9 @@ pub(crate) fn run(config: Config, cache_path: Option<std::path::PathBuf>, cmds: 
     };
     let mut core = Core::new(Box::new(backend), Box::new(readers), config, cache_path);
     core.set_input(crate::bindings::platform_input());
-    #[cfg(windows)]
-    core.set_displays(Box::new(om_display::WinDisplays::new()));
-    core.rescan_displays();
     let _ = core.rescan(Instant::now());
     let mut retries = 0u32;
     let mut rescan_at: Option<Instant> = core.wants_retry().then(|| Instant::now() + OPEN_RETRY);
-    let mut displays_at: Option<Instant> = None;
 
     let mut subs: Vec<Sender<Arc<Snapshot>>> = Vec::new();
     let mut last: Arc<Snapshot> = Arc::new(Snapshot::default());
@@ -163,9 +157,6 @@ pub(crate) fn run(config: Config, cache_path: Option<std::path::PathBuf>, cmds: 
 
         let now = Instant::now();
         let mut deadline = core.next_deadline(now).min(now + IDLE);
-        if let Some(r) = displays_at {
-            deadline = deadline.min(r);
-        }
         if let Some(r) = rescan_at {
             deadline = deadline.min(r);
         }
@@ -214,19 +205,11 @@ pub(crate) fn run(config: Config, cache_path: Option<std::path::PathBuf>, cmds: 
                     rescan_at = Some(Instant::now() + RESCAN_DEBOUNCE);
                     retries = 0;
                 }
-                Ok(Msg::Displays) => {
-                    // Windows sends several in a burst (one per monitor and mode change).
-                    displays_at = Some(Instant::now() + RESCAN_DEBOUNCE);
-                }
                 Err(_) => break,
             },
             default(timeout) => {}
         }
 
-        if displays_at.is_some_and(|r| r <= Instant::now()) {
-            displays_at = None;
-            core.rescan_displays();
-        }
         if rescan_at.is_some_and(|r| r <= Instant::now()) {
             rescan_at = None;
             let _ = core.rescan(Instant::now());

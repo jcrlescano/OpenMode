@@ -17,7 +17,6 @@ om-hid.workspace = true
 om-devices.workspace = true
 om-protocols.workspace = true
 om-engine.workspace = true
-om-display.workspace = true
 ctrlc.workspace = true
 
 [lints]

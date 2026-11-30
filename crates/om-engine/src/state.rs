@@ -1,8 +1,8 @@
 //! What the engine knows about each device, published as immutable snapshots.
 
 use om_core::{
-    ButtonAction, ButtonControl, Connection, DeviceKey, DeviceKind, DpiCaps, DpiStage, Mode,
-    Reading, SettingDesc, Support, Value,
+    ButtonAction, ButtonControl, Connection, DeviceKey, DeviceKind, DpiCaps, DpiStage, Reading,
+    SettingDesc, Support, Value,
 };
 
 /// Current DPI and what the sensor supports.
@@ -45,24 +45,6 @@ pub struct DeviceState {
     pub buttons: Option<ButtonsInfo>,
     /// What the user set for its buttons and DPI stages (kept in cache.toml).
     pub setup: crate::bindings::DeviceSetup,
-    /// Resolution, refresh rate and colour state (monitors).
-    pub display: Option<DisplayInfo>,
-}
-
-/// A monitor's display state (MONITORS-PLAN.md, phase A: read-only).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DisplayInfo {
-    /// The mode in use, with its exact refresh rate.
-    pub current: Mode,
-    /// Every mode the driver lists, largest first.
-    pub modes: Vec<Mode>,
-    /// The GPU driving it.
-    pub gpu: String,
-    /// Windows' name for its output, e.g. `\\.\DISPLAY1`.
-    pub output: String,
-    /// How far the gamma ramp is from neutral, in 16-bit levels (0 =
-    /// neutral); `None` if it couldn't be read.
-    pub ramp_offset: Option<u16>,
 }
 
 /// DPI stages cycled by a button (docs/protocols/logitech-hidpp.md).
@@ -99,20 +81,6 @@ pub struct ActiveProfile {
 impl Snapshot {
     pub fn device(&self, key: &DeviceKey) -> Option<&DeviceState> {
         self.devices.iter().find(|d| &d.key == key)
-    }
-
-    /// The same snapshot without monitors. The tray and the window use this
-    /// until they have a monitor page (MONITORS-PLAN phase D).
-    pub fn without_monitors(&self) -> Snapshot {
-        Snapshot {
-            devices: self
-                .devices
-                .iter()
-                .filter(|d| d.kind != DeviceKind::Monitor)
-                .cloned()
-                .collect(),
-            ..self.clone()
-        }
     }
 }
 

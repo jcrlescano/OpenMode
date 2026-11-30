@@ -14,7 +14,6 @@ om-core = { path = "crates/om-core" }
 om-hid = { path = "crates/om-hid" }
 om-protocols = { path = "crates/om-protocols" }
 om-devices = { path = "crates/om-devices" }
-om-display = { path = "crates/om-display" }
 om-engine = { path = "crates/om-engine" }
 hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
 windows-sys = "0.61"

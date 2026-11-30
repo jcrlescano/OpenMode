@@ -60,13 +60,11 @@ fn spawn_reader(tx: UnboundedSender<Msg>) {
             loop {
                 match ev.read_event() {
                     Ok(Some(Event::Snapshot {
-                        mut devices,
+                        devices,
                         profile,
                         base_profile,
                         ..
                     })) => {
-                        // No monitor page yet (MONITORS-PLAN phase D).
-                        devices.retain(|d| d.kind != "monitor");
                         let msg = Msg::Snapshot {
                             devices,
                             profile,

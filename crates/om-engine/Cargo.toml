@@ -11,8 +11,6 @@ publish.workspace = true
 om-core.workspace = true
 om-hid.workspace = true
 om-devices.workspace = true
-om-display.workspace = true
-om-protocols.workspace = true
 crossbeam-channel.workspace = true
 serde.workspace = true
 toml.workspace = true
@@ -26,7 +24,6 @@ windows-sys = { workspace = true, features = [
     "Win32_Storage_FileSystem",
     "Win32_System_Pipes",
     "Win32_Devices_HumanInterfaceDevice",
-    "Win32_Devices_Display",
     "Win32_System_LibraryLoader",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",

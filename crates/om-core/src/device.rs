@@ -1,6 +1,4 @@
-use crate::{
-    Battery, ButtonSpy, Buttons, Connection, DeviceInfo, DisplayMode, Dpi, Lighting, Settings,
-};
+use crate::{Battery, ButtonSpy, Buttons, Connection, DeviceInfo, Dpi, Lighting, Settings};
 
 /// One logical device: a set of capabilities found at runtime.
 ///
@@ -40,11 +38,6 @@ pub trait Device {
 
     /// Lighting zones and effects.
     fn lighting(&mut self) -> Option<&mut dyn Lighting> {
-        None
-    }
-
-    /// Resolution and refresh rate (monitors).
-    fn display_mode(&mut self) -> Option<&mut dyn DisplayMode> {
         None
     }
 }

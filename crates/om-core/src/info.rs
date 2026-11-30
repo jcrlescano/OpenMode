@@ -39,8 +39,6 @@ pub enum DeviceKind {
     Keyboard,
     Headset,
     Receiver,
-    /// A display (not HID: fed to the engine by its own backend).
-    Monitor,
     Other,
 }
 

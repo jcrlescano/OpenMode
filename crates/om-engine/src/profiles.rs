@@ -363,7 +363,6 @@ mod tests {
             battery: None,
             error: None,
             has_battery: true,
-            display: None,
             dpi: Some(DpiInfo {
                 current: DpiStage { x: 1600, y: 1600 },
                 caps: DpiCaps {

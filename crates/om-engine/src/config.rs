@@ -155,7 +155,6 @@ pub fn kind_to_str(kind: DeviceKind) -> &'static str {
         DeviceKind::Keyboard => "keyboard",
         DeviceKind::Headset => "headset",
         DeviceKind::Receiver => "receiver",
-        DeviceKind::Monitor => "monitor",
         _ => "other",
     }
 }
@@ -166,7 +165,6 @@ pub fn kind_from_str(s: &str) -> DeviceKind {
         "keyboard" => DeviceKind::Keyboard,
         "headset" => DeviceKind::Headset,
         "receiver" => DeviceKind::Receiver,
-        "monitor" => DeviceKind::Monitor,
         _ => DeviceKind::Other,
     }
 }
