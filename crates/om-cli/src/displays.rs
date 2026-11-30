@@ -1,5 +1,7 @@
 //! `om displays`: every active monitor with its key, GPU, current mode, the
-//! modes the driver lists and whether its gamma ramp is neutral. Read-only.
+//! modes the driver lists, whether its gamma ramp is neutral and (NVIDIA)
+//! its vibrance and hue. `om displays MONITOR vibrance|hue N` is the spike-S6
+//! write: it shows the value before, writes, and reads it back.
 
 use om_core::{Device, Mode};
 use om_display::{DisplayBackend, Monitor};
@@ -10,9 +12,15 @@ om displays [--modes] [--edid]
                               List the monitors (read-only): key, GPU, current
                               mode, gamma ramp. --modes lists every mode the
                               driver offers; --edid prints the raw EDID.
+    om displays MONITOR vibrance LEVEL | hue DEGREES
+                              NVIDIA only: set digital vibrance (0-100, 50 =
+                              neutral) or hue (0-359) and read it back.
 ";
 
 pub fn run(args: &[String]) -> Result<(), String> {
+    if let [monitor, what, value] = args {
+        return set_color(monitor, what, value);
+    }
     let all_modes = args.iter().any(|a| a == "--modes");
     let raw_edid = args.iter().any(|a| a == "--edid");
     #[cfg(windows)]
@@ -112,6 +120,10 @@ fn show(backend: &mut dyn DisplayBackend, mut m: Monitor, all_modes: bool, raw_e
         ),
         Err(e) => println!("  {:<12} error: {e}", "Gamma ramp"),
     }
+    #[cfg(windows)]
+    if i.gpu.contains("NVIDIA") {
+        show_nvidia(&i.gdi_name);
+    }
     if raw_edid && let Some(b) = &i.edid {
         println!("  EDID ({} bytes):", b.len());
         for row in b.chunks(16) {
@@ -119,4 +131,98 @@ fn show(backend: &mut dyn DisplayBackend, mut m: Monitor, all_modes: bool, raw_e
         }
     }
     println!();
+}
+
+/// Vibrance and hue from NVAPI (spike S6, read-only).
+#[cfg(windows)]
+fn show_nvidia(gdi_name: &str) {
+    use om_display::nvapi::Nvapi;
+    let nv = match Nvapi::load() {
+        Ok(n) => n,
+        Err(e) => return println!("  {:<12} NVAPI not available: {e}", "Vibrance"),
+    };
+    let d = match nv.display(gdi_name) {
+        Ok(d) => d,
+        Err(e) => return println!("  {:<12} no NVIDIA display handle: {e}", "Vibrance"),
+    };
+    match nv.vibrance(d) {
+        Ok(v) => println!(
+            "  {:<12} level {} (range {}..={}, default {}, {} getter)",
+            "Vibrance",
+            v.current,
+            v.min,
+            v.max,
+            v.default.map_or("?".into(), |x| x.to_string()),
+            if v.extended { "Ex" } else { "v1" }
+        ),
+        Err(e) => println!("  {:<12} error: {e}", "Vibrance"),
+    }
+    match nv.hue(d) {
+        Ok(h) => println!("  {:<12} {}° (default {}°)", "Hue", h.current, h.default),
+        Err(e) => println!("  {:<12} error: {e}", "Hue"),
+    }
+}
+
+/// `om displays MONITOR vibrance|hue VALUE` (NVIDIA): before, write, read back.
+#[cfg(windows)]
+fn set_color(monitor: &str, what: &str, value: &str) -> Result<(), String> {
+    use om_display::nvapi::Nvapi;
+    let mut backend = om_display::WinDisplays::new();
+    let want = monitor.to_lowercase();
+    let m = om_display::monitors(&mut backend)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find(|m| {
+            m.info().name.to_lowercase().contains(&want)
+                || m.info().key.as_str().to_lowercase().contains(&want)
+        })
+        .ok_or_else(|| format!("no active monitor matches `{monitor}` (see `om displays`)"))?;
+    if !m.monitor.gpu.contains("NVIDIA") {
+        return Err(format!("{} isn't on an NVIDIA GPU", m.info().name));
+    }
+    let v: i32 = value
+        .trim_end_matches(['%', '°'])
+        .parse()
+        .map_err(|_| format!("`{value}` is not a number"))?;
+    let nv = Nvapi::load().map_err(|e| format!("NVAPI: {e}"))?;
+    let d = nv.display(&m.monitor.gdi_name).map_err(|e| e.to_string())?;
+    let name = &m.info().name;
+    match what {
+        "vibrance" => {
+            let before = nv.vibrance(d).map_err(|e| e.to_string())?;
+            let after = nv.set_vibrance(d, v).map_err(|e| e.to_string())?;
+            println!(
+                "{name}: vibrance {} -> {} (read back from the driver)",
+                before.current, after.current
+            );
+            if after.current != v {
+                return Err(format!(
+                    "the driver reports {} instead of {v}",
+                    after.current
+                ));
+            }
+        }
+        "hue" => {
+            let deg = u32::try_from(v).map_err(|_| format!("hue {v} is negative"))?;
+            let before = nv.hue(d).map_err(|e| e.to_string())?;
+            let after = nv.set_hue(d, deg).map_err(|e| e.to_string())?;
+            println!(
+                "{name}: hue {}° -> {}° (read back from the driver)",
+                before.current, after.current
+            );
+            if after.current != deg {
+                return Err(format!(
+                    "the driver reports {}° instead of {deg}°",
+                    after.current
+                ));
+            }
+        }
+        other => return Err(format!("`{other}`: use vibrance or hue")),
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn set_color(_: &str, _: &str, _: &str) -> Result<(), String> {
+    Err("vibrance and hue need Windows and an NVIDIA GPU".into())
 }

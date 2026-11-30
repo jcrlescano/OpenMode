@@ -15,6 +15,8 @@ use om_protocols::edid::Edid;
 mod win;
 #[cfg(windows)]
 pub use win::WinDisplays;
+#[cfg(windows)]
+pub mod nvapi;
 
 /// One active monitor, as the backend found it.
 #[derive(Debug, Clone, PartialEq, Eq)]

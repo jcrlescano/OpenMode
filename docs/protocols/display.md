@@ -51,3 +51,32 @@ Fixtures: `tests/fixtures/display/*.edid.hex`.
 - Keys stay the same across a reboot and a replug (Phase A's "done when"). Device Manager also lists older entries for the MSI (`UID0`, probably from when it was plugged into the Intel graphics). The key comes from the EDID serial, not the port, so it should stay the same across ports.
 - The mode list matches Windows Settings (the counts above include resolutions Windows Settings hides, such as 720 × 480).
 - Display events in the running app: plugging a monitor in or out, or changing the resolution in Windows Settings, should update the snapshot within about 300 ms. This is covered by unit tests, not yet watched live.
+
+## Spike S6: NVIDIA vibrance and hue (NVAPI)
+
+`om-display::nvapi` loads `nvapi64.dll` (shipped with the driver) from System32 only, calls `NvAPI_Initialize`, and looks every function up by id through `nvapi_QueryInterface`. Nothing is linked and no SDK code is copied.
+
+| Function | Id | Source |
+|---|---|---|
+| `NvAPI_Initialize` / `NvAPI_Unload` | `0x0150E828` / `0xD22BDD7E` | NVIDIA's public `nvapi_interface.h` (MIT) |
+| `NvAPI_GetAssociatedNvidiaDisplayHandle` | `0x35C29134` | public header; takes the GDI name (`\.\DISPLAY1`) |
+| `NvAPI_GetDVCInfo` / `NvAPI_GetDVCInfoEx` | `0x4085DE45` / `0x0E45002D` | **private**: not in NVIDIA's public table; from NvAPIWrapper's id table (MIT), and vibranceGUI uses the same ids |
+| `NvAPI_SetDVCLevel` / `NvAPI_SetDVCLevelEx` | `0x172409B4` / `0x4A82C2B1` | private, same sources |
+| `NvAPI_GetHUEInfo` / `NvAPI_SetHUEAngle` | `0x95B64341` / `0xF5A0F22C` | private, same sources |
+
+Structs: version word = size | (1 << 16).
+- `DVC_INFO`: `{version, current, min, max}` as u32 (16 bytes).
+- `DVC_INFO_EX`: `{version, current, min, max, default}` as i32 (20 bytes).
+- `HUE_INFO`: `{version, current, default}` as u32 (12 bytes).
+
+The setters take `(handle, output 0, value)`, and `SetDVCLevelEx` takes the `EX` struct.
+
+**Read on the LG ULTRAGEAR (RTX 4070 Ti, 2026-12-01):**
+- vibrance level **50**, range **0..=100**, default **50** (the `Ex` getter answers)
+- hue **0°** (default 0°)
+
+So the driver's own scale **is the NVIDIA Control Panel's percent** (50 % = neutral), and no mapping is needed. Not compared with the panel by eye yet.
+
+**Writes:** `om displays MONITOR vibrance N` / `hue N` reads first, writes, and reads back. **Not run yet**: it needs the user's OK at a time they aren't gaming.
+
+The MSI wasn't an active display during this read.
