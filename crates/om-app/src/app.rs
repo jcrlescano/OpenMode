@@ -275,7 +275,8 @@ impl App {
         let Some(s) = self.latest.lock().ok().and_then(|mut l| l.take()) else {
             return;
         };
-        self.snap = s;
+        // Monitors stay out of the tray until they have a page (MONITORS-PLAN phase D).
+        self.snap = Arc::new(s.without_monitors());
         self.persist_profile();
         self.checked = win::local_hm();
         self.update_tray(false);

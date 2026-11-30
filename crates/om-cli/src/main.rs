@@ -825,7 +825,18 @@ fn watch() -> Result<(), String> {
                     .unwrap_or_default()
             ),
             None if d.has_battery => "battery ?".into(),
-            None => "no battery info".into(),
+            None => match &d.display {
+                Some(x) => format!(
+                    "{}, gamma {}",
+                    x.current,
+                    match x.ramp_offset {
+                        Some(0..=256) => "neutral",
+                        Some(_) => "changed",
+                        None => "?",
+                    }
+                ),
+                None => "no battery info".into(),
+            },
         };
         let err = d
             .error
