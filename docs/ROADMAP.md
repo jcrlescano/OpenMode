@@ -210,12 +210,15 @@ Throwaway code goes in `spikes/`, which is not part of the workspace.
 Plan: [M9-PLAN.md](M9-PLAN.md).
 
 - [x] Button remapping (remap, divert, reset), with the remap editor UI. 0x1B04 ReprogControlsV4 where the mouse has it; otherwise the 0x8110 mapping (the PRO X SUPERLIGHT 2 has no 0x1B04).
-  - `om-core::Buttons`, with `om buttons` in the CLI.
-  - Profiles hold `buttons = { "4" = 5 }`, applied on connect in host mode.
-  - They share the mapping with the DPI-stage button, which wins.
-  - Given back on Stop using, on exit, and after a crash (only buttons OpenMode changed, recorded in `cache.toml`).
-  - A Buttons panel on the mouse page and a remap editor per mouse in Profiles.
-  - A set that leaves no left click is refused.
+  - **Set on the mouse page** (PRO X 2 → Edit buttons; designed first on the canvas, "Mouse: buttons"). Each button can be:
+    - another mouse button, or off (done by the mouse itself)
+    - a key or shortcut (recorded, or common picks)
+    - a media key
+    - DPI stages, up, down, or shift (a lower DPI while held)
+  - Keys, media and DPI actions divert the button to OpenMode, which sends them with `SendInput` while it runs. Keys are held as long as the button is.
+  - The setup (bindings and DPI stages) is kept per mouse in `cache.toml`, applied on connect in host mode, given back on exit, and repaired after a crash. Only buttons OpenMode changed are touched.
+  - **Profiles save it** (Save current settings) and restore it (Use this profile). They no longer have editors; round-1 files (`buttons = { "4" = 5 }`, `dpi_button`) are still read.
+  - `om-core::Buttons`, `om-engine::bindings`, and `om buttons` in the CLI. A set that leaves no left click is refused.
 - [x] Lighting over 0x8070/0x8071 for devices that have it.
   - Codec and driver (`om-core::Lighting`: zones, off / static / breathe / cycle), plus `om lighting`.
   - Tested on documented frames only, since neither test device has lighting. Untested on hardware.
@@ -230,7 +233,7 @@ Plan: [M9-PLAN.md](M9-PLAN.md).
 - Still open:
   - onboard writes (waits for the capture)
   - the lighting UI (waits for a device with lighting)
-  - the Buttons panel and remap editor in the design canvas (built from existing components)
+  - checking the Buttons page and the injected keys in games on your mouse
 
 ## M10: Packaging, CI and releases (starts with M4)
 

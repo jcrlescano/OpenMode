@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mouse buttons</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="ds/openmode/components/bundle.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+</style>
+</helmet>
+<div class="win" data-theme="{{theme}}">
+  <header class="win__bar">
+    <span class="win__brand">OpenMode</span>
+    <span class="win__ctl">
+      <button aria-label="Minimize"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1 6h10" stroke="currentColor" stroke-width="1.2"></path></svg></button>
+      <button aria-label="Maximize"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.2"></rect></svg></button>
+      <button aria-label="Close"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.2"></path></svg></button>
+    </span>
+  </header>
+  <div class="win__body">
+    <dc-import name="Sidebar" selected="mouse" theme="{{theme}}" hint-size="264px,680px"></dc-import>
+    <main class="win__main">
+      <div class="dev-head">
+        <span class="dev-head__glyph"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="6"></rect><path d="M12 7v4"></path></svg></span>
+        <div class="dev-head__text">
+          <div class="row" style="gap: 8px;"><a href="Main.dc.html" class="om-title" style="color: var(--ink-muted);">PRO X 2</a><span class="om-title" style="color: var(--ink-muted);" aria-hidden="true">›</span><h1 class="om-title">Buttons</h1></div>
+          <div class="row"><span class="om-pill om-pill--connected">Connected</span><span class="om-caption">Logitech · Host mode</span></div>
+        </div>
+        <button class="om-btn om-btn--secondary">Reset all buttons</button>
+      </div>
+      <div style="display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 24px; align-items: start;">
+        <section class="om-panel" style="padding: 8px; gap: 2px;" aria-label="Buttons">
+          <sc-for list="{{buttons}}" as="b" hint-placeholder-count="5">
+            <button onClick="{{b.pick}}" aria-pressed="{{b.selected}}" style="{{b.rowStyle}}">
+              <span style="display: flex; justify-content: space-between; align-items: center; gap: 8px;"><span style="font-weight: 500;">{{b.name}}</span><span class="om-caption">{{b.kind}}</span></span>
+              <span class="om-mono" style="font-size: 13px; color: {{b.actionColor}};">{{b.action}}</span>
+            </button>
+          </sc-for>
+        </section>
+        <section class="om-panel">
+          <div class="om-panel__head"><h2 class="om-heading">{{selName}} does</h2><button class="om-btn om-btn--ghost" style="padding: 4px 10px; font-size: 13px;" onClick="{{resetOne}}">Back to default</button></div>
+          <div class="om-seg" role="group" aria-label="Kind of action" style="align-self: flex-start;">
+            <sc-for list="{{tabs}}" as="t" hint-placeholder-count="5">
+              <button aria-pressed="{{t.selected}}" onClick="{{t.pick}}" style="font-family: var(--font-sans);">{{t.label}}</button>
+            </sc-for>
+          </div>
+
+          <sc-if value="{{onMouse}}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 8px;">
+              <div class="om-setting__label">Acts as another mouse button</div>
+              <div class="row">
+                <sc-for list="{{mouseChoices}}" as="c" hint-placeholder-count="5"><button class="om-btn om-btn--secondary" style="{{c.style}}" aria-pressed="{{c.selected}}" onClick="{{c.pick}}">{{c.label}}</button></sc-for>
+              </div>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{onKeys}}" hint-placeholder-val="{{ true }}">
+            <div style="display: flex; flex-direction: column; gap: 12px;">
+              <div class="om-setting__label">Key or shortcut</div>
+              <div class="row" style="gap: 12px; flex-wrap: nowrap;">
+                <div style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 8px 12px; min-height: 44px; box-sizing: border-box; border-radius: var(--radius-md); border: 1px solid var(--accent); background: var(--surface-1);">
+                  <sc-for list="{{keyCaps}}" as="k" hint-placeholder-count="2"><span class="om-mono" style="font-size: 13px; font-weight: 500; padding: 2px 8px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: var(--surface-2);">{{k}}</span></sc-for>
+                  <span class="om-caption" style="margin-left: auto;">{{keyHint}}</span>
+                </div>
+                <button class="om-btn om-btn--primary" onClick="{{toggleRecord}}">{{recordLabel}}</button>
+              </div>
+              <div class="om-setting__label" style="margin-top: 4px;">Common</div>
+              <div class="row">
+                <sc-for list="{{keyChoices}}" as="c" hint-placeholder-count="6"><button class="om-btn om-btn--secondary" style="{{c.style}}" aria-pressed="{{c.selected}}" onClick="{{c.pick}}">{{c.label}}</button></sc-for>
+              </div>
+              <p class="om-caption" style="margin: 0;">Any key works, F13–F24 too: games can bind those without clashing with the keyboard. The keys are pressed while the button is held and let go with it.</p>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{onMedia}}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 8px;">
+              <div class="om-setting__label">Media and volume</div>
+              <div class="row">
+                <sc-for list="{{mediaChoices}}" as="c" hint-placeholder-count="6"><button class="om-btn om-btn--secondary" style="{{c.style}}" aria-pressed="{{c.selected}}" onClick="{{c.pick}}">{{c.label}}</button></sc-for>
+              </div>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{onDpi}}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 8px;">
+              <div class="om-setting__label">Sensitivity</div>
+              <div class="row">
+                <sc-for list="{{dpiChoices}}" as="c" hint-placeholder-count="4"><button class="om-btn om-btn--secondary" style="{{c.style}}" aria-pressed="{{c.selected}}" onClick="{{c.pick}}">{{c.label}}</button></sc-for>
+              </div>
+              <sc-if value="{{isShift}}" hint-placeholder-val="{{ false }}">
+                <div class="om-setting" style="border-top: 0; padding-top: 8px;"><div><div class="om-setting__label">While held</div><div class="om-setting__desc">Back to the stage you were on when you let go.</div></div>
+                  <div class="om-slider" style="width: 220px;"><input type="range" id="shift" min="0" max="100" value="25" aria-label="DPI while held"><span class="om-slider__value">400 DPI</span></div></div>
+              </sc-if>
+              <sc-if value="{{isStages}}" hint-placeholder-val="{{ false }}">
+                <p class="om-caption" style="margin: 0;">Steps through the DPI stages on the PRO X 2 page (400 · 800 · 1600 · 3200).</p>
+              </sc-if>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{onOff}}" hint-placeholder-val="{{ false }}">
+            <p style="margin: 0;">The button does nothing. Handy for a button you keep pressing by accident.</p>
+          </sc-if>
+
+          <sc-if value="{{lockedLeft}}" hint-placeholder-val="{{ false }}">
+            <div class="om-banner"><span class="om-banner__icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v5M12 16v.5"></path></svg></span><span>One button always keeps the left click, so the mouse can't be locked out.</span></div>
+          </sc-if>
+
+          <div style="border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 4px;">
+            <span class="om-caption">{{whereNote}}</span>
+            <span class="om-caption">Changes take effect at once. To keep them, use Save current settings on a profile.</span>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1120,"height":720}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      sel: 'back',
+      tab: 'keys',
+      recording: false,
+      actions: {
+        left: { kind: 'mouse', label: 'Left click' },
+        right: { kind: 'mouse', label: 'Right click' },
+        wheel: { kind: 'mouse', label: 'Middle click' },
+        back: { kind: 'keys', label: 'Ctrl + C' },
+        fwd: { kind: 'dpi', label: 'DPI stages' },
+      },
+    };
+  }
+  renderVals() {
+    const s = this.state;
+    const names = { left: 'Left', right: 'Right', wheel: 'Wheel click', back: 'Back', fwd: 'Forward' };
+    const defaults = { left: 'Left click', right: 'Right click', wheel: 'Middle click', back: 'Back', fwd: 'Forward' };
+    const kindName = { mouse: 'Mouse', keys: 'Key', media: 'Media', dpi: 'DPI', off: 'Off' };
+    const tabOf = (k) => k;
+    const set = (kind, label) => this.setState({ actions: { ...s.actions, [s.sel]: { kind, label } } });
+    const cur = s.actions[s.sel];
+    const chip = (kind, label) => {
+      const selected = cur.kind === kind && cur.label === label;
+      return {
+        label,
+        selected,
+        style: selected ? 'border-color: var(--accent); background: var(--accent-soft); color: var(--accent);' : '',
+        pick: () => set(kind, label),
+      };
+    };
+    const rowBase = 'display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; padding: 8px 12px; min-height: 44px; border: 0; border-radius: var(--radius-md); font: inherit; cursor: pointer; ';
+    const buttons = Object.keys(names).map((id) => {
+      const a = s.actions[id];
+      const selected = id === s.sel;
+      const isDefault = a.kind === 'mouse' && a.label === defaults[id];
+      return {
+        name: names[id],
+        action: a.label,
+        kind: isDefault ? 'Default' : kindName[a.kind],
+        selected,
+        actionColor: isDefault ? 'var(--ink-muted)' : 'var(--accent)',
+        rowStyle: rowBase + (selected ? 'background: var(--accent-soft); color: var(--ink);' : 'background: transparent; color: var(--ink);'),
+        pick: () => this.setState({ sel: id, tab: tabOf(s.actions[id].kind), recording: false }),
+      };
+    });
+    const tabList = [['mouse', 'Mouse'], ['keys', 'Keys'], ['media', 'Media'], ['dpi', 'DPI'], ['off', 'Off']];
+    const lockedLeft = s.sel === 'left';
+    const tabs = tabList
+      .filter(([id]) => !(lockedLeft && id === 'off'))
+      .map(([id, label]) => ({
+        label,
+        selected: s.tab === id,
+        pick: () => {
+          if (id === 'off') set('off', 'Off');
+          this.setState({ tab: id, recording: false });
+        },
+      }));
+    const keyCaps = cur.kind === 'keys' ? cur.label.split(' + ') : [];
+    const host = s.tab === 'keys' || s.tab === 'media' || (s.tab === 'dpi');
+    return {
+      theme: this.props.theme ?? 'light',
+      buttons,
+      tabs,
+      selName: names[s.sel],
+      onMouse: s.tab === 'mouse',
+      onKeys: s.tab === 'keys',
+      onMedia: s.tab === 'media',
+      onDpi: s.tab === 'dpi',
+      onOff: s.tab === 'off',
+      lockedLeft,
+      mouseChoices: ['Left click', 'Right click', 'Middle click', 'Back', 'Forward'].map((l) => chip('mouse', l)),
+      keyChoices: ['Ctrl + C', 'Ctrl + V', 'Ctrl + Z', 'Alt + Tab', 'Win + D', 'F13'].map((l) => chip('keys', l)),
+      mediaChoices: ['Play / pause', 'Next track', 'Previous track', 'Volume up', 'Volume down', 'Mute'].map((l) => chip('media', l)),
+      dpiChoices: ['DPI stages', 'DPI up', 'DPI down', 'DPI shift'].map((l) => chip('dpi', l)),
+      isShift: cur.kind === 'dpi' && cur.label === 'DPI shift',
+      isStages: cur.kind === 'dpi' && cur.label === 'DPI stages',
+      keyCaps,
+      keyHint: s.recording ? 'Press the keys now…' : (keyCaps.length ? '' : 'No key set'),
+      recordLabel: s.recording ? 'Done' : 'Record',
+      toggleRecord: () => this.setState({ recording: !s.recording }),
+      resetOne: () => this.setState({ actions: { ...s.actions, [s.sel]: { kind: 'mouse', label: defaults[s.sel] } }, tab: 'mouse' }),
+      whereNote: host
+        ? 'Sent by OpenMode while it runs, about 1–5 ms after the press. A few anti-cheat systems ignore keys sent by apps; bind a mouse button there instead.'
+        : 'Done by the mouse itself: no delay, and it works in every game.',
+    };
+  }
+}
+</script>
+</body>
+</html>

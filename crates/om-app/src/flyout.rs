@@ -648,6 +648,7 @@ mod tests {
             settings: Vec::new(),
             stages: None,
             buttons: None,
+            setup: Default::default(),
         }
     }
 

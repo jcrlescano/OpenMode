@@ -16,10 +16,10 @@ use gpui::{
 };
 use om_engine::AppRule;
 use om_engine::ipc::{DeviceDto, KindDto, ProfileDto, Request};
-use om_engine::profiles::{self, DeviceProfile, Profile, ProfileValue};
+use om_engine::profiles::{self, Profile, ProfileValue};
 
 use super::line_edit::LineEdit;
-use super::{Page, Root, SliderSpec, button_name, c, fonts, s};
+use super::{Page, Root, c, fonts, s};
 use crate::rules;
 
 /// The Profiles page's own state, kept in [`Root`].
@@ -41,8 +41,6 @@ pub(super) struct State {
     apps: Option<Vec<String>>,
     /// A short "Saved." style note under the header.
     note: Option<String>,
-    /// The stage being edited: (device key in the profile, index).
-    stage_sel: Option<(String, usize)>,
     /// The sidebar switcher's list is open.
     menu_open: bool,
 }
@@ -555,6 +553,23 @@ impl Root {
             for (id, v) in &dp.settings {
                 pairs.push(value_text(dev, id, *v));
             }
+            if !dp.dpi_stages.is_empty() {
+                let list: Vec<String> = dp.dpi_stages.iter().map(u32::to_string).collect();
+                pairs.push(("DPI stages".into(), list.join(" · ")));
+            }
+            if let Some(bs) = dp.bindings() {
+                let controls = dev.and_then(|d| d.buttons.as_ref()).map(|b| &b.controls);
+                for (id, b) in &bs {
+                    let num: Option<u16> = id.parse().ok();
+                    let ctl =
+                        num.and_then(|n| controls.and_then(|cs| cs.iter().find(|c| c.id == n)));
+                    let label = ctl.map_or_else(|| format!("Button {id}"), |c| c.name.clone());
+                    pairs.push((label, super::buttons_page::binding_label(b, ctl)));
+                }
+                if bs.is_empty() {
+                    pairs.push(("Buttons".into(), "All default".into()));
+                }
+            }
             panel = panel
                 .child(
                     div()
@@ -564,13 +579,14 @@ impl Root {
                         .child(s(name.to_uppercase())),
                 )
                 .child(self.kv_owned(&pairs));
-            if dp.dpi.is_some() || !dp.dpi_stages.is_empty() || dev.is_some_and(|d| d.dpi.is_some())
-            {
-                panel = panel.child(self.stages_editor(key, dp, dev, cx));
-            }
-            if !dp.buttons.is_empty() || dev.is_some_and(|d| d.buttons.is_some()) {
-                panel = panel.child(self.buttons_editor(key, dp, dev, cx));
-            }
+        }
+        if !p.devices.is_empty() {
+            panel = panel.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(c(t.ink_muted))
+                    .child("A profile keeps what you set on each device's page. Change things there, then Save current settings here."),
+            );
         }
         panel.into_any_element()
     }
@@ -839,307 +855,6 @@ impl Root {
         self.reload_profiles();
     }
 
-    /// Changes one device's entry in the selected profile, saves it, and
-    /// applies it again if it is the profile in use.
-    fn edit_entry(&mut self, key: &str, f: impl FnOnce(&mut DeviceProfile)) {
-        let (Some(d), Some(mut p)) = (dir(), self.selected_profile().cloned()) else {
-            return;
-        };
-        let Some(e) = p.devices.get_mut(key) else {
-            return;
-        };
-        f(e);
-        if let Err(e) = profiles::save(&d, &p) {
-            return self.fail(e);
-        }
-        self.reload_profiles();
-        if self.prof.base.as_deref() == Some(p.id.as_str()) {
-            self.send("profile".into(), Request::ApplyProfile { id: Some(p.id) });
-        }
-    }
-
-    /// DPI stages for one mouse in the profile: tiles, the slider for the one
-    /// being edited, add/remove, and which side button cycles them.
-    fn stages_editor(
-        &self,
-        key: &str,
-        dp: &DeviceProfile,
-        dev: Option<&DeviceDto>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let t = self.t;
-        let sel = self
-            .prof
-            .stage_sel
-            .as_ref()
-            .filter(|(k, i)| k == key && *i < dp.dpi_stages.len())
-            .map(|(_, i)| *i);
-        // The sensor's range and steps if the mouse is here; otherwise 50s.
-        let caps = dev.and_then(|d| d.dpi.clone());
-        let (min, max) = caps.as_ref().map_or((100, 32000), |c| (c.min, c.max));
-        let snap = move |v: u32| -> u32 {
-            match &caps {
-                Some(c) => c.nearest(v),
-                None => (v.clamp(min, max) + 25) / 50 * 50,
-            }
-        };
-
-        let k = key.to_owned();
-        let tiles = self.stage_tiles(
-            &format!("p-{key}"),
-            &dp.dpi_stages,
-            sel,
-            "EDITING",
-            true,
-            cx,
-            Rc::new(move |this, i, _| {
-                this.prof.stage_sel = Some((k.clone(), i));
-            }),
-        );
-        let can_add = dp.dpi_stages.len() < 5;
-        let (k, next) = (key.to_owned(), {
-            let last = dp.dpi_stages.last().copied().or(dp.dpi).unwrap_or(400);
-            snap(if dp.dpi_stages.is_empty() {
-                last
-            } else {
-                (last * 2).min(max)
-            })
-        });
-        let add = self.button(
-            s(format!("stage-add-{key}")),
-            "Add stage",
-            false,
-            can_add,
-            cx,
-            move |this, _| {
-                let k2 = k.clone();
-                let mut index = 0;
-                this.edit_entry(&k, |e| {
-                    e.dpi_stages.push(next);
-                    index = e.dpi_stages.len() - 1;
-                });
-                this.prof.stage_sel = Some((k2, index));
-            },
-        );
-        let mut col = div()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .child("DPI stages"),
-            )
-            .child(tiles.child(add));
-
-        if let Some(i) = sel {
-            let k = key.to_owned();
-            let spec = SliderSpec {
-                id: format!("stage-{key}-{i}"),
-                min: i64::from(min),
-                max: i64::from(max),
-                log: true,
-                key_step: 50,
-                snap: Rc::new(move |v| i64::from(snap(u32::try_from(v.max(0)).unwrap_or(0)))),
-                format: Rc::new(|v| format!("{v} DPI")),
-                commit: Rc::new(move |this, v| {
-                    let v = u32::try_from(v).unwrap_or(0);
-                    this.edit_entry(&k, |e| {
-                        if let Some(s) = e.dpi_stages.get_mut(i) {
-                            *s = v;
-                        }
-                    });
-                }),
-            };
-            let value = i64::from(dp.dpi_stages[i]);
-            let k = key.to_owned();
-            let remove = self.button(
-                s(format!("stage-rm-{key}")),
-                "Remove stage",
-                false,
-                true,
-                cx,
-                move |this, _| {
-                    this.edit_entry(&k, |e| {
-                        if i < e.dpi_stages.len() {
-                            e.dpi_stages.remove(i);
-                        }
-                    });
-                    this.prof.stage_sel = None;
-                },
-            );
-            col = col.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .child(self.slider(spec, value, true, cx)),
-                    )
-                    .child(remove),
-            );
-        }
-
-        // Which button cycles them: none, back (4) or forward (5) on a 0x8110
-        // mouse; on a 0x1B04 mouse (control ids above 16) any divertable
-        // control but the clicks.
-        let mut choices: Vec<(Option<u16>, String)> = vec![
-            (None, "None".into()),
-            (Some(4), "Back".into()),
-            (Some(5), "Forward".into()),
-        ];
-        if let Some(b) = dev.and_then(|d| d.buttons.as_ref())
-            && b.controls.iter().any(|c| c.id > 16)
-        {
-            choices.truncate(1);
-            choices.extend(
-                b.controls
-                    .iter()
-                    .filter(|c| c.can_divert && !c.name.ends_with(" click"))
-                    .map(|c| (Some(c.id), c.name.clone())),
-            );
-        }
-        let options: Vec<(String, bool)> = choices
-            .iter()
-            .map(|(b, l)| (l.clone(), dp.dpi_button == *b))
-            .collect();
-        let k = key.to_owned();
-        let button = self.segmented(
-            &format!("dpibtn-{key}"),
-            &options,
-            !dp.dpi_stages.is_empty(),
-            cx,
-            Rc::new(move |this, i, _| {
-                let b = choices[i].0;
-                this.edit_entry(&k, |e| e.dpi_button = b);
-            }),
-        );
-        let hint = match dp.dpi_button {
-            Some(b) if !dp.dpi_stages.is_empty() => format!(
-                "While this profile is in use, the {} button steps through the stages and doesn't do its usual click. The mouse needs host mode.",
-                button_name(b)
-            ),
-            _ if dp.dpi_stages.is_empty() => {
-                "Add stages, then pick a button to step through them.".to_owned()
-            }
-            _ => "Pick a side button to step through the stages.".to_owned(),
-        };
-        col.child(self.row("Button", Some(&hint), button))
-            .child(div().h(px(1.)).bg(c(t.line)))
-            .into_any_element()
-    }
-
-    /// Button remaps for one mouse in the profile (docs/M9-PLAN.md): one row
-    /// per button with what it sends. Needs the mouse here to list its
-    /// buttons; while it's away the saved remaps are shown as text.
-    fn buttons_editor(
-        &self,
-        key: &str,
-        dp: &DeviceProfile,
-        dev: Option<&DeviceDto>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let t = self.t;
-        let mut col = div().flex().flex_col().gap(px(8.)).child(
-            div()
-                .flex()
-                .justify_between()
-                .items_center()
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .child("Buttons"),
-                )
-                .child({
-                    let k = key.to_owned();
-                    self.button(
-                        s(format!("btn-reset-{key}")),
-                        "Reset all",
-                        false,
-                        !dp.buttons.is_empty(),
-                        cx,
-                        move |this, _| this.edit_entry(&k, |e| e.buttons.clear()),
-                    )
-                }),
-        );
-        let Some(controls) = dev.and_then(|d| d.buttons.as_ref()).map(|b| &b.controls) else {
-            let pairs: Vec<(String, String)> = dp
-                .buttons
-                .iter()
-                .map(|(id, to)| {
-                    let to = if *to == 0 {
-                        "Off".to_owned()
-                    } else {
-                        format!("acts as button {to}")
-                    };
-                    (format!("Button {id}"), to)
-                })
-                .collect();
-            return col
-                .child(self.kv_owned(&pairs))
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(c(t.ink_muted))
-                        .child("Connect the mouse to change these."),
-                )
-                .into_any_element();
-        };
-        let stage_button = dp.dpi_button.filter(|_| !dp.dpi_stages.is_empty());
-        let mut rows = Vec::new();
-        for ctl in controls {
-            let saved = dp.buttons.get(&ctl.id.to_string()).copied();
-            // What it sends in this profile: a target id, or 0 for off.
-            let now = saved.unwrap_or(ctl.id);
-            let is_left = ctl.name == om_core::LEFT_CLICK;
-            let mut choices: Vec<(u16, String)> = ctl
-                .targets
-                .iter()
-                .map(|(id, n)| (*id, short_name(n)))
-                .collect();
-            if ctl.can_off && !is_left {
-                choices.push((0, "Off".into()));
-            }
-            let options: Vec<(String, bool)> = choices
-                .iter()
-                .map(|(id, l)| (l.clone(), *id == now))
-                .collect();
-            let (k, id) = (key.to_owned(), ctl.id);
-            let picks: Vec<u16> = choices.iter().map(|(i, _)| *i).collect();
-            let stage = stage_button == Some(ctl.id);
-            let control = self.segmented(
-                &format!("btn-{key}-{}", ctl.id),
-                &options,
-                !stage,
-                cx,
-                Rc::new(move |this, i, _| {
-                    let to = picks[i];
-                    this.edit_entry(&k, |e| e.set_button(id, Some(to)));
-                }),
-            );
-            let hint = if stage {
-                Some("Steps through the DPI stages while this profile is in use.")
-            } else if is_left {
-                Some("One button always keeps the left click.")
-            } else {
-                None
-            };
-            rows.push(self.row(&ctl.name, hint, control));
-        }
-        col = col.child(self.rows(rows)).child(
-            div()
-                .text_size(px(12.))
-                .text_color(c(t.ink_muted))
-                .child("Remaps are kept in the mouse's memory only while this profile is in use (host mode). Switching the mouse off, Stop using, or quitting OpenMode puts every button back."),
-        );
-        col.child(div().h(px(1.)).bg(c(t.line))).into_any_element()
-    }
-
     /// A one-line name field: type, Backspace, Enter to save, Esc to cancel.
     fn name_field(&self, edit: &LineEdit, cx: &mut Context<Self>) -> AnyElement {
         let t = self.t;
@@ -1303,11 +1018,6 @@ fn value_text(dev: Option<&DeviceDto>, id: &str, v: ProfileValue) -> (String, St
 
 /// A setting id as words, for devices that aren't here to give their own
 /// label ("report_rate" -> "Report rate", "auto_off.minutes" -> "Auto off minutes").
-/// A button name short enough for a segmented choice ("Left click" -> "Left").
-fn short_name(name: &str) -> String {
-    name.strip_suffix(" click").unwrap_or(name).to_owned()
-}
-
 fn humanize(id: &str) -> String {
     let words = id.replace(['_', '.'], " ");
     let mut chars = words.chars();
@@ -1347,6 +1057,7 @@ mod tests {
             }],
             stages: None,
             buttons: None,
+            setup: Default::default(),
         };
         assert_eq!(
             value_text(Some(&dev), "report_rate", ProfileValue::Int(1000)),

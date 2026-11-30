@@ -139,6 +139,7 @@ pub(crate) fn run(config: Config, cache_path: Option<std::path::PathBuf>, cmds: 
         stops: HashMap::new(),
     };
     let mut core = Core::new(Box::new(backend), Box::new(readers), config, cache_path);
+    core.set_input(crate::bindings::platform_input());
     let _ = core.rescan(Instant::now());
     let mut retries = 0u32;
     let mut rescan_at: Option<Instant> = core.wants_retry().then(|| Instant::now() + OPEN_RETRY);
@@ -184,6 +185,15 @@ pub(crate) fn run(config: Config, cache_path: Option<std::path::PathBuf>, cmds: 
                 }
                 Ok(Command::Set { dev, id, value, reply }) => {
                     let _ = reply.send(core.set(&dev, id, value));
+                }
+                Ok(Command::SetButton { dev, button, binding, reply }) => {
+                    let _ = reply.send(core.set_button(&dev, button, binding));
+                }
+                Ok(Command::ResetButtons { dev, reply }) => {
+                    let _ = reply.send(core.reset_buttons(&dev));
+                }
+                Ok(Command::SetStages { dev, stages, reply }) => {
+                    let _ = reply.send(core.set_stages(&dev, stages));
                 }
             },
             recv(msgs) -> msg => match msg {

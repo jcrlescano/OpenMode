@@ -124,6 +124,10 @@ pub struct Cache {
     /// on the next connect, never another app's remaps.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub buttons_changed: std::collections::BTreeSet<String>,
+    /// Each mouse's button bindings and DPI stages, as set on its page (by
+    /// key). Applied again whenever it connects.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub setups: BTreeMap<String, crate::bindings::DeviceSetup>,
 }
 
 impl Cache {

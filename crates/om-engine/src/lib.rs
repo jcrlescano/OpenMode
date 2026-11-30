@@ -11,6 +11,7 @@
 //! }
 //! ```
 
+pub mod bindings;
 pub mod config;
 mod core;
 #[cfg(windows)]
@@ -28,7 +29,7 @@ use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use om_core::{DeviceKey, DpiStage, Error, Result, SettingId, Value};
 
 pub use config::{AppRule, Cache, Config, ThemePref};
-pub use core::{Backend, Core, Readers};
+pub use core::{Backend, Core, MAX_STAGES, Readers};
 pub use profiles::Profile;
 pub use state::{ActiveProfile, DeviceState, DpiInfo, SettingState, Snapshot, StagesInfo};
 
@@ -64,6 +65,24 @@ pub enum Command {
         profile: Option<profiles::Profile>,
         by_rule: bool,
         reply: Sender<Vec<String>>,
+    },
+    /// Set what one button does (device page); kept until changed.
+    SetButton {
+        dev: DeviceKey,
+        button: u16,
+        binding: bindings::Binding,
+        reply: Sender<Result<()>>,
+    },
+    /// Every button of a device back to its default.
+    ResetButtons {
+        dev: DeviceKey,
+        reply: Sender<Result<()>>,
+    },
+    /// Set a device's DPI stages.
+    SetStages {
+        dev: DeviceKey,
+        stages: Vec<u32>,
+        reply: Sender<Result<()>>,
     },
     /// Receive the current snapshot now and every new one after.
     Subscribe {
@@ -140,6 +159,35 @@ impl Engine {
             reply,
         })?;
         rx.recv().map_err(|_| Error::Disconnected)
+    }
+
+    /// See [`Command::SetButton`].
+    pub fn set_button(
+        &self,
+        dev: DeviceKey,
+        button: u16,
+        binding: bindings::Binding,
+    ) -> Result<()> {
+        let (reply, rx) = bounded(1);
+        self.send(Command::SetButton {
+            dev,
+            button,
+            binding,
+            reply,
+        })?;
+        rx.recv().map_err(|_| Error::Disconnected)?
+    }
+
+    pub fn reset_buttons(&self, dev: DeviceKey) -> Result<()> {
+        let (reply, rx) = bounded(1);
+        self.send(Command::ResetButtons { dev, reply })?;
+        rx.recv().map_err(|_| Error::Disconnected)?
+    }
+
+    pub fn set_stages(&self, dev: DeviceKey, stages: Vec<u32>) -> Result<()> {
+        let (reply, rx) = bounded(1);
+        self.send(Command::SetStages { dev, stages, reply })?;
+        rx.recv().map_err(|_| Error::Disconnected)?
     }
 
     fn send(&self, cmd: Command) -> Result<()> {

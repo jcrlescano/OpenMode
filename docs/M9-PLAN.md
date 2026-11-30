@@ -66,3 +66,14 @@ Status: plan, 2026-11-29. Protocol facts come from Solaar (GPL-2.0) and libratba
 3. Onboard profiles read-only (codec, driver, CLI).
 
 Each one runs fmt, clippy and tests, and updates ROADMAP M9 and HARDWARE-CHECKS with the hands-on steps for you.
+
+## Buttons, round 2 (2026-11-30, after your review)
+- **The device page is where buttons are set; profiles only save them.** Each mouse's setup (button bindings and DPI stages) lives in the engine, is kept in `cache.toml` and comes back on every connect. Save current settings copies it into a profile, and Use this profile restores it. The profile page lists it read-only.
+- **More actions.** One `Binding` per button (`om-engine::bindings`):
+  - Default, another mouse button, or off: done by the mouse (0x8110 / 0x1B04).
+  - A key or shortcut (`Ctrl+C`, `F13`, …), a media key, or a DPI action (stages, up, down, shift). The button is diverted, and OpenMode sends the action:
+    - keys with `SendInput` (virtual key + scan code), pressed while the button is held
+    - DPI through 0x2202
+- **Gaming:** nothing hooks input. Only a diverted button's own HID++ report reaches OpenMode, about 1–5 ms after the press. A few anti-cheats ignore injected keys; the page says so.
+- **Files:** `buttons = { "4" = { keys = "Ctrl+C" }, "5" = { dpi = "stages" }, "3" = "off" }`. A bare number (round 1) still means "acts as button N", and `dpi_button` becomes `{ dpi = "stages" }`.
+- Design: canvas boards "Mouse: buttons" (+ dark), and the updated mouse page and Profiles boards.

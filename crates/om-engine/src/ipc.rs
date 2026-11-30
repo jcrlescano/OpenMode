@@ -141,6 +141,9 @@ pub struct DeviceDto {
     /// Remappable buttons and what each does now (mice with 0x1B04 or 0x8110).
     #[serde(default)]
     pub buttons: Option<ButtonsDto>,
+    /// The bindings and DPI stages set for it (mice).
+    #[serde(default)]
+    pub setup: crate::bindings::DeviceSetup,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -336,6 +339,7 @@ impl From<&DeviceState> for DeviceDto {
                 button: s.button,
             }),
             buttons: d.buttons.as_ref().map(buttons_dto),
+            setup: d.setup.clone(),
         }
     }
 }
@@ -409,6 +413,19 @@ pub enum Request {
     ApplyProfile {
         id: Option<String>,
     },
+    /// What one button does (`binding` as in profile files).
+    SetButton {
+        device: String,
+        button: u16,
+        binding: crate::bindings::Binding,
+    },
+    ResetButtons {
+        device: String,
+    },
+    SetStages {
+        device: String,
+        stages: Vec<u32>,
+    },
 }
 
 /// Server → client on the commands pipe, one per request.
@@ -431,6 +448,26 @@ pub fn handle(engine: &Engine, latest: Option<&Snapshot>, req: Request) -> Reply
             Ok(()) => Reply::Ok,
             Err(e) => err(e),
         },
+        Request::SetButton {
+            device,
+            button,
+            binding,
+        } => match engine.set_button(om_core::DeviceKey::new(device), button, binding) {
+            Ok(()) => Reply::Ok,
+            Err(e) => err(e),
+        },
+        Request::ResetButtons { device } => {
+            match engine.reset_buttons(om_core::DeviceKey::new(device)) {
+                Ok(()) => Reply::Ok,
+                Err(e) => err(e),
+            }
+        }
+        Request::SetStages { device, stages } => {
+            match engine.set_stages(om_core::DeviceKey::new(device), stages) {
+                Ok(()) => Reply::Ok,
+                Err(e) => err(e),
+            }
+        }
         Request::Set {
             device,
             setting,
@@ -543,6 +580,7 @@ mod tests {
             }],
             stages: None,
             buttons: None,
+            setup: Default::default(),
         }
     }
 

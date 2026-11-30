@@ -43,6 +43,8 @@ pub struct DeviceState {
     pub stages: Option<StagesInfo>,
     /// Button controls and what each does now, if the device can remap them.
     pub buttons: Option<ButtonsInfo>,
+    /// What the user set for its buttons and DPI stages (kept in cache.toml).
+    pub setup: crate::bindings::DeviceSetup,
 }
 
 /// DPI stages cycled by a button (docs/spikes/S5.md).
