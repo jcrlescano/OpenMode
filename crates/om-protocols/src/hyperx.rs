@@ -3,7 +3,7 @@
 //! battery, charging and link state, and how to read the replies (including
 //! the unsolicited reports the dongle pushes on its own).
 
-use om_core::{ChargeState, Group, Reading, SettingDesc, SettingKind, Value, ids};
+use om_core::{ChargeState, Group, Reading, SettingDesc, SettingKind, Unit, Value, ids};
 
 /// A reply shape: required bytes at fixed offsets, and where the value is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,6 +131,9 @@ pub enum Encoding {
     Bool,
     /// The setting is in minutes; the wire carries seconds, 16-bit big-endian.
     MinutesAsSecondsBe,
+    /// One equalizer band: the band index, then the gain in hundredths of a
+    /// dB as a signed 16-bit big-endian number. The setting is in tenths.
+    EqBand(u8),
 }
 
 /// One scalar setting: how to read it, how to write it.
@@ -138,7 +141,8 @@ pub enum Encoding {
 pub struct HyperxSetting {
     pub desc: SettingDesc,
     /// Read: request and reply; the value starts at the reply's `value_at`.
-    pub get: Query,
+    /// `None` for a write-only setting (`desc.write_only`).
+    pub get: Option<Query>,
     /// Write: these bytes, then the encoded value.
     pub set: &'static [u8],
     pub encoding: Encoding,
@@ -148,7 +152,7 @@ impl HyperxSetting {
     /// Decodes the value from a report that answers `get`.
     pub fn decode(&self, report: &[u8]) -> Option<Value> {
         let reply = self
-            .get
+            .get?
             .replies
             .iter()
             .find(|r| r.value(report).is_some())?;
@@ -159,6 +163,7 @@ impl HyperxSetting {
                 let secs = u16::from_be_bytes([*report.get(i)?, *report.get(i + 1)?]);
                 Some(Value::Int(i32::from(secs) / 60))
             }
+            Encoding::EqBand(_) => None,
         }
     }
 
@@ -170,6 +175,11 @@ impl HyperxSetting {
             (Encoding::MinutesAsSecondsBe, Value::Int(min)) => {
                 let secs = u16::try_from(min.checked_mul(60)?).ok()?;
                 out.extend_from_slice(&secs.to_be_bytes());
+            }
+            (Encoding::EqBand(band), Value::Int(tenths)) => {
+                let hundredths = i16::try_from(tenths.checked_mul(10)?).ok()?;
+                out.push(band);
+                out.extend_from_slice(&hundredths.to_be_bytes());
             }
             _ => return None,
         }
@@ -207,6 +217,30 @@ const fn c3s_get(cmd: u8) -> Query {
     }
 }
 
+/// One Cloud III S equalizer band: `0C 02 03 00 00 5F <band> <gain hi, lo>`,
+/// one band per report (the headset ignores more). It has no way to read
+/// the bands back. Confirmed by ear on the Cloud III S (03F0:06BE), 2026-11-30.
+const fn c3s_eq(band: u8, label: &'static str) -> HyperxSetting {
+    HyperxSetting {
+        desc: SettingDesc {
+            id: ids::EQ_BANDS[band as usize],
+            label,
+            group: Group::Equalizer,
+            kind: SettingKind::Range {
+                min: -120,
+                max: 120,
+                step: 5,
+                unit: Unit::DecibelTenths,
+            },
+            write_only: true,
+            untested: false,
+        },
+        get: None,
+        set: &[0x0C, 0x02, 0x03, 0x00, 0x00, 0x5F],
+        encoding: Encoding::EqBand(band),
+    }
+}
+
 /// Cloud III S settings. Bytes from HyperHeadset (MIT); SET requests use
 /// `0C 02 03 00 00 <cmd> <value…>` (byte 3 is 00 for writes, 01 for reads).
 pub const CLOUD_III_S_SETTINGS: &[HyperxSetting] = &[
@@ -217,8 +251,9 @@ pub const CLOUD_III_S_SETTINGS: &[HyperxSetting] = &[
             group: Group::Audio,
             kind: SettingKind::Toggle,
             write_only: false,
+            untested: false,
         },
-        get: c3s_get(0x16),
+        get: Some(c3s_get(0x16)),
         set: &[0x0C, 0x02, 0x03, 0x00, 0x00, 0x0D],
         encoding: Encoding::Bool,
     },
@@ -229,8 +264,9 @@ pub const CLOUD_III_S_SETTINGS: &[HyperxSetting] = &[
             group: Group::Audio,
             kind: SettingKind::Toggle,
             write_only: false,
+            untested: false,
         },
-        get: c3s_get(0x04),
+        get: Some(c3s_get(0x04)),
         set: &[0x0C, 0x02, 0x03, 0x00, 0x00, 0x01],
         encoding: Encoding::Bool,
     },
@@ -241,8 +277,9 @@ pub const CLOUD_III_S_SETTINGS: &[HyperxSetting] = &[
             group: Group::Audio,
             kind: SettingKind::Toggle,
             write_only: false,
+            untested: false,
         },
-        get: c3s_get(0x14),
+        get: Some(c3s_get(0x14)),
         set: &[0x0C, 0x02, 0x03, 0x00, 0x00, 0x0B],
         encoding: Encoding::Bool,
     },
@@ -258,11 +295,22 @@ pub const CLOUD_III_S_SETTINGS: &[HyperxSetting] = &[
                 (30, "30 min"),
             ]),
             write_only: false,
+            untested: false,
         },
-        get: c3s_get(0x4B),
+        get: Some(c3s_get(0x4B)),
         set: &[0x0C, 0x02, 0x03, 0x00, 0x00, 0x4A],
         encoding: Encoding::MinutesAsSecondsBe,
     },
+    c3s_eq(0, "EQ 32 Hz"),
+    c3s_eq(1, "EQ 64 Hz"),
+    c3s_eq(2, "EQ 125 Hz"),
+    c3s_eq(3, "EQ 250 Hz"),
+    c3s_eq(4, "EQ 500 Hz"),
+    c3s_eq(5, "EQ 1 kHz"),
+    c3s_eq(6, "EQ 2 kHz"),
+    c3s_eq(7, "EQ 4 kHz"),
+    c3s_eq(8, "EQ 8 kHz"),
+    c3s_eq(9, "EQ 16 kHz"),
 ];
 
 pub const HP_VID: u16 = 0x03F0;
@@ -518,7 +566,10 @@ mod tests {
         let s = CLOUD_III_S_WIRELESS.settings;
         let by_id = |id| s.iter().find(|x| x.desc.id == id).unwrap();
         let side = by_id(ids::SIDETONE);
-        assert_eq!(side.get.request, &[0x0C, 0x02, 0x03, 0x01, 0x00, 0x16]);
+        assert_eq!(
+            side.get.unwrap().request,
+            &[0x0C, 0x02, 0x03, 0x01, 0x00, 0x16]
+        );
         assert_eq!(
             side.decode(&[0x0C, 2, 3, 1, 0, 0x16, 0x01]),
             Some(Value::Bool(true))
@@ -563,8 +614,51 @@ mod tests {
         );
         assert!(off.desc.validate(Value::Int(10)).is_ok());
         assert!(off.desc.validate(Value::Int(15)).is_err());
-        assert_eq!(s.len(), 4);
+        assert_eq!(s.len(), 14);
         assert!(CLOUD_ALPHA_WIRELESS.settings.is_empty());
+    }
+
+    #[test]
+    fn cloud_iii_s_eq_bands() {
+        let s = CLOUD_III_S_WIRELESS.settings;
+        let bands: Vec<_> = s
+            .iter()
+            .filter(|x| x.desc.group == Group::Equalizer)
+            .collect();
+        assert_eq!(bands.len(), 10);
+        for (i, b) in bands.iter().enumerate() {
+            assert_eq!(b.desc.id, ids::EQ_BANDS[i]);
+            assert!(b.desc.write_only && !b.desc.untested && b.get.is_none());
+        }
+        let band = |id| bands.iter().find(|b| b.desc.id == id).unwrap();
+        // +6.0 dB on 32 Hz = 600 = 02 58.
+        assert_eq!(
+            band(ids::EQ_BANDS[0]).encode(Value::Int(60)).unwrap(),
+            vec![0x0C, 0x02, 0x03, 0x00, 0x00, 0x5F, 0x00, 0x02, 0x58]
+        );
+        // -3.5 dB on 16 kHz = -350 = FE A2.
+        assert_eq!(
+            band(ids::EQ_BANDS[9]).encode(Value::Int(-35)).unwrap(),
+            vec![0x0C, 2, 3, 0, 0, 0x5F, 0x09, 0xFE, 0xA2]
+        );
+        // -12 dB = -1200 = FB 50; flat = 00 00.
+        assert_eq!(
+            band(ids::EQ_BANDS[5]).encode(Value::Int(-120)).unwrap()[6..],
+            [0x05, 0xFB, 0x50]
+        );
+        assert_eq!(
+            band(ids::EQ_BANDS[5]).encode(Value::Int(0)).unwrap()[6..],
+            [0x05, 0x00, 0x00]
+        );
+        let b = band(ids::EQ_BANDS[1]);
+        assert!(b.encode(Value::Bool(true)).is_none());
+        assert!(
+            b.decode(&[0x0C, 2, 3, 1, 0, 0x5F, 0x01, 0x02, 0x58])
+                .is_none()
+        );
+        assert!(b.desc.validate(Value::Int(125)).is_err(), "above +12 dB");
+        assert!(b.desc.validate(Value::Int(33)).is_err(), "not on 0.5 dB");
+        assert!(b.desc.validate(Value::Int(-115)).is_ok());
     }
 
     #[test]

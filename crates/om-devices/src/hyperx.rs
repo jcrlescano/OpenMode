@@ -207,7 +207,9 @@ impl Settings for HyperxDevice {
             .iter()
             .find(|s| s.desc.id == id)
             .ok_or(Error::Unsupported)?;
-        let (_, report) = self.query(&s.get)?;
+        // Write-only (EQ bands): the headset can't say.
+        let get = s.get.ok_or(Error::Unsupported)?;
+        let (_, report) = self.query(&get)?;
         s.decode(&report)
             .ok_or_else(|| Error::Protocol(format!("{id}: reply too short")))
     }
@@ -418,20 +420,21 @@ mod tests {
             .exchange(&c3s_req(0x16), &c3s_reply(0x16, &[0x01]))
             .exchange(&c3s_req(0x4B), &c3s_reply(0x4B, &[0x07, 0x08]))
             .expect(&[0x0C, 0x02, 0x03, 0x00, 0x00, 0x0D, 0x00])
-            .exchange(&c3s_req(0x16), &c3s_reply(0x16, &[0x00]));
+            .exchange(&c3s_req(0x16), &c3s_reply(0x16, &[0x00]))
+            // EQ: 250 Hz to +4.5 dB = 450 = 01 C2, one band per report.
+            .expect(&[0x0C, 0x02, 0x03, 0x00, 0x00, 0x5F, 0x03, 0x01, 0xC2]);
         let mut ep = open(m);
         let mut devs = ep.devices();
         let s = devs[0].settings().unwrap();
         let ids_: Vec<_> = s.describe().iter().map(|d| d.id).collect();
-        assert_eq!(
-            ids_,
-            vec![
-                ids::SIDETONE,
-                ids::MIC_MUTE,
-                ids::VOICE_PROMPTS,
-                ids::AUTO_OFF_MINUTES
-            ]
-        );
+        let mut want = vec![
+            ids::SIDETONE,
+            ids::MIC_MUTE,
+            ids::VOICE_PROMPTS,
+            ids::AUTO_OFF_MINUTES,
+        ];
+        want.extend(ids::EQ_BANDS);
+        assert_eq!(ids_, want);
         assert_eq!(s.get(ids::SIDETONE).unwrap(), Value::Bool(true));
         assert_eq!(s.get(ids::AUTO_OFF_MINUTES).unwrap(), Value::Int(30));
         // Invalid values never reach the wire.
@@ -440,6 +443,10 @@ mod tests {
         s.set(ids::SIDETONE, Value::Bool(false)).unwrap();
         assert_eq!(s.get(ids::SIDETONE).unwrap(), Value::Bool(false));
         assert_eq!(s.get(ids::SIDETONE_LEVEL), Err(Error::Unsupported));
+        // EQ bands are write-only: reading one asks nothing of the headset.
+        assert_eq!(s.get(ids::EQ_BANDS[3]), Err(Error::Unsupported));
+        assert!(s.set(ids::EQ_BANDS[3], Value::Int(47)).is_err(), "off-step");
+        s.set(ids::EQ_BANDS[3], Value::Int(45)).unwrap();
     }
 
     #[test]

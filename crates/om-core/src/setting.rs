@@ -28,6 +28,8 @@ pub enum Group {
     Audio,
     Power,
     Lighting,
+    /// Equalizer bands: the UI draws them on their own page, not as rows.
+    Equalizer,
     Other,
 }
 
@@ -41,6 +43,8 @@ pub enum Unit {
     Milliseconds,
     Hertz,
     Millimeters,
+    /// Tenths of a decibel (an EQ band's gain: `-35` = -3.5 dB).
+    DecibelTenths,
 }
 
 /// The shape of a setting, which decides the widget the UI draws.
@@ -75,6 +79,9 @@ pub struct SettingDesc {
     pub kind: SettingKind,
     /// The device cannot report the value back; the UI shows the last value set.
     pub write_only: bool,
+    /// The bytes are known but not confirmed on this model yet, even when the
+    /// rest of the device is verified. The UI asks before the first write.
+    pub untested: bool,
 }
 
 impl SettingDesc {
@@ -133,6 +140,7 @@ mod tests {
         group: Group::Performance,
         kind: SettingKind::Choice(&[(125, "125 Hz"), (500, "500 Hz"), (1000, "1000 Hz")]),
         write_only: false,
+        untested: false,
     };
     const LEVEL: SettingDesc = SettingDesc {
         id: ids::SIDETONE_LEVEL,
@@ -145,6 +153,7 @@ mod tests {
             unit: Unit::Percent,
         },
         write_only: true,
+        untested: false,
     };
     const TOGGLE: SettingDesc = SettingDesc {
         id: ids::SIDETONE,
@@ -152,6 +161,7 @@ mod tests {
         group: Group::Audio,
         kind: SettingKind::Toggle,
         write_only: false,
+        untested: false,
     };
 
     #[test]

@@ -52,7 +52,12 @@ Settings (`HyperxSetting`) get added in M6.
 | `0x16` sidetone | 1 = on | `5` | read ✅ (`00`), write built (SET `0x0D`) |
 | `0x14` voice prompts | 1 = on | | read ✅ (`01`), write built (SET `0x0B`) |
 | `0x4B` auto power-off | seconds, BE (bytes 6–7) | | read ✅ (`04 B0` = 20 min), write built (SET `0x4A`, seconds BE) |
-| `0x4D` product colour | | | — |
+| `0x4D` product colour | probably 0 black, 1 white, 2 red (HyperHeadset; not checked) | | — |
+| `0x5F` equalizer (SET only) | see below | | ✅ write confirmed by ear (2026-11-30) |
+
+- **Equalizer:** `0C 02 03 00 00 5F <band> <gain hi, lo>`, one band per report (HyperHeadset says the firmware ignores more). Bands 0–9 are 32, 64, 125, 250, 500 Hz, 1, 2, 4, 8, 16 kHz. The gain is dB × 100 as a signed 16-bit big-endian number, −12 to +12 dB (+6.0 dB = `02 58`, −3.5 dB = `FE A2`).
+  - There is no GET, so the bands are write-only settings (`eq.32` … `eq.16k`, in tenths of a dB, 0.5 dB steps). The engine keeps what it last sent in the cache (`sent`), shows that as the value, and sends it again each time the headset connects. It's not known whether the headset keeps the EQ when switched off.
+  - Confirmed on the user's headset (2026-11-30): the bands change the sound as set. `SettingDesc.untested` stays available for the next unconfirmed feature.
 
 - **SET commands for M6** (from HyperHeadset, unconfirmed): sidetone `0x0D`, voice prompts `0x0B`, mic mute `0x01` (with byte 3 = `0x00`), auto shutdown `0C 02 03 00 00 4A <seconds hi, lo>`.
 - Check each one by ear and read it back before enabling it (ADDING-A-DEVICE rules).

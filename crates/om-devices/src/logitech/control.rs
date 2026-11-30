@@ -104,6 +104,7 @@ impl HidppDevice {
                         group: Group::Performance,
                         kind: SettingKind::Choice(rate_choices(&rates)),
                         write_only: false,
+                        untested: false,
                     });
                 }
                 Err(e) if fatal(&e) => return Err(e),
@@ -118,6 +119,7 @@ impl HidppDevice {
                 group: Group::Performance,
                 kind: SettingKind::Toggle,
                 write_only: false,
+                untested: false,
             });
         }
         self.control = control;

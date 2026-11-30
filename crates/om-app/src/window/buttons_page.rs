@@ -310,8 +310,12 @@ impl Root {
         if let Some(p) = self.pending.as_ref().filter(|p| p.device == d.key) {
             let apply = self.button("confirm", p.action.clone(), true, true, cx, |this, _| {
                 if let Some(p) = this.pending.take() {
-                    this.confirmed.insert(p.device.clone());
-                    this.send(p.tag, p.req);
+                    if !p.confirm.is_empty() {
+                        this.confirmed.insert(p.confirm);
+                    }
+                    for (tag, req) in p.reqs {
+                        this.send(tag, req);
+                    }
                 }
             });
             let cancel = self.button("cancel", "Cancel", false, true, cx, |this, _| {
@@ -507,6 +511,7 @@ impl Root {
                 min: i64::from(dpi.min),
                 max: i64::from(dpi.max),
                 log: true,
+                vertical: false,
                 key_step: 50,
                 snap: Rc::new(move |v| {
                     i64::from(caps.nearest(u32::try_from(v.max(0)).unwrap_or(u32::MAX)))
@@ -876,6 +881,7 @@ impl Root {
                         min: i64::from(caps.min),
                         max: i64::from(caps.max),
                         log: true,
+                        vertical: false,
                         key_step: 50,
                         snap: Rc::new(move |x| {
                             i64::from(caps2.nearest(u32::try_from(x.max(0)).unwrap_or(u32::MAX)))

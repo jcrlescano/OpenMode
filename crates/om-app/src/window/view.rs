@@ -25,6 +25,8 @@ use crate::win;
 
 #[path = "buttons_page.rs"]
 mod buttons_page;
+#[path = "eq_page.rs"]
+mod eq_page;
 #[path = "line_edit.rs"]
 mod line_edit;
 #[path = "profiles_page.rs"]
@@ -62,6 +64,8 @@ fn s(text: impl Into<String>) -> SharedString {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
     Device,
+    /// The selected headset's equalizer (eq_page.rs).
+    Equalizer,
     Profiles,
     Settings,
 }
@@ -71,6 +75,9 @@ type OnPick = Rc<dyn Fn(&mut Root, usize, &mut Context<Root>)>;
 
 /// Sends a value (a slider release, a DPI preset).
 type OnValue = Rc<dyn Fn(&mut Root, i64)>;
+
+/// Track length of an upright slider (EQ bands).
+const VERTICAL_SLIDER_H: f32 = 200.;
 
 /// How a slider maps values to the track and back, and what it does on release.
 #[derive(Clone)]
@@ -82,6 +89,8 @@ struct SliderSpec {
     key_step: i64,
     /// Log scale (DPI): equal track distance per doubling.
     log: bool,
+    /// Drawn upright, the low end at the bottom (EQ bands).
+    vertical: bool,
     /// Snaps a raw value to one the device accepts.
     snap: Rc<dyn Fn(i64) -> i64>,
     /// The value as shown next to the track ("1600 DPI").
@@ -123,11 +132,13 @@ struct Drag {
     start: i64,
 }
 
-/// A confirmation waiting for the user (untested device, host mode).
+/// A confirmation waiting for the user (untested device or setting, host mode).
 struct Pending {
     device: String,
-    tag: String,
-    req: Request,
+    /// Goes into `Root::confirmed` once the user agrees ("" = ask every time).
+    confirm: String,
+    /// The writes to send then: `(busy tag, request)`.
+    reqs: Vec<(String, Request)>,
     title: String,
     body: String,
     action: String,
@@ -346,8 +357,8 @@ impl Root {
                 {
                     self.pending = Some(Pending {
                         device: d.key.clone(),
-                        tag: "preview".into(),
-                        req: Request::Refresh,
+                        confirm: String::new(),
+                        reqs: vec![("preview".into(), Request::Refresh)],
                         title: "Change an untested device?".into(),
                         body: format!(
                             "{} hasn't been verified with OpenMode yet. Each change is read back from the device afterwards, so the page always shows what the device really has.",
@@ -384,11 +395,17 @@ impl Root {
 
     /// Sends a write, asking first for untested devices (once per session).
     fn write(&mut self, dev: &DeviceDto, tag: String, req: Request) {
+        self.write_all(dev, None, vec![(tag, req)]);
+    }
+
+    /// Sends writes, asking first (once per session) for an untested device
+    /// or, with `untested = Some(what)`, an untested feature of this one.
+    fn write_all(&mut self, dev: &DeviceDto, untested: Option<&str>, reqs: Vec<(String, Request)>) {
         if dev.support == "untested" && !self.confirmed.contains(&dev.key) {
             self.pending = Some(Pending {
                 device: dev.key.clone(),
-                tag,
-                req,
+                confirm: dev.key.clone(),
+                reqs,
                 title: "Change an untested device?".into(),
                 body: format!(
                     "{} hasn't been verified with OpenMode yet. Each change is read back from the device afterwards, so the page always shows what the device really has.",
@@ -398,7 +415,26 @@ impl Root {
             });
             return;
         }
-        self.send(tag, req);
+        let feature = format!("{}|untested", dev.key);
+        if let Some(what) = untested
+            && !self.confirmed.contains(&feature)
+        {
+            self.pending = Some(Pending {
+                device: dev.key.clone(),
+                confirm: feature,
+                reqs,
+                title: format!("Try {} on this headset?", what.to_lowercase()),
+                body: format!(
+                    "{what} isn't confirmed on the {} yet, and the headset can't report it back. Keep the volume low the first time.",
+                    dev.name
+                ),
+                action: "Try it".into(),
+            });
+            return;
+        }
+        for (tag, req) in reqs {
+            self.send(tag, req);
+        }
     }
 
     fn host_mode_off(dev: &DeviceDto) -> bool {
@@ -627,37 +663,85 @@ impl Root {
         let frac = spec.frac(shown);
         let tracks = Rc::clone(&self.tracks);
         let id = spec.id.clone();
-        let rail = div()
-            .absolute()
-            .left_0()
-            .right_0()
-            .top(px(8.))
-            .h(px(4.))
-            .rounded(px(999.))
-            .bg(c(t.line_strong))
-            .child(
-                div()
-                    .h_full()
-                    .w(relative(frac))
-                    .rounded(px(999.))
-                    .bg(c(t.accent)),
-            );
-        let thumb = div()
-            .absolute()
-            .top(px(2.))
-            .left(relative(frac))
-            .ml(px(-8.))
-            .size(px(16.))
-            .rounded(px(999.))
-            .bg(c(t.accent))
-            .border_2()
-            .border_color(c(t.surface_1));
-        let mut track = div()
-            .id(s(format!("slider-{}", spec.id)))
-            .relative()
-            .flex_1()
-            .min_w(px(120.))
-            .h(px(20.))
+        let (rail, thumb, track) = if spec.vertical {
+            // Filled from zero when the range spans it (an EQ band's 0 dB),
+            // else from the bottom.
+            let zero = if spec.min < 0 && spec.max > 0 {
+                spec.frac(0)
+            } else {
+                0.0
+            };
+            let (lo, hi) = (frac.min(zero), frac.max(zero));
+            let rail = div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(px(8.))
+                .w(px(4.))
+                .rounded(px(999.))
+                .bg(c(t.line_strong))
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .w_full()
+                        .top(relative(1.0 - hi))
+                        .h(relative(hi - lo))
+                        .rounded(px(999.))
+                        .bg(c(t.accent)),
+                );
+            let thumb = div()
+                .absolute()
+                .left(px(2.))
+                .top(relative(1.0 - frac))
+                .mt(px(-8.))
+                .size(px(16.))
+                .rounded(px(999.))
+                .bg(c(t.accent))
+                .border_2()
+                .border_color(c(t.surface_1));
+            let track = div()
+                .id(s(format!("slider-{}", spec.id)))
+                .relative()
+                .flex_none()
+                .w(px(20.))
+                .h(px(VERTICAL_SLIDER_H));
+            (rail, thumb, track)
+        } else {
+            let rail = div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(px(8.))
+                .h(px(4.))
+                .rounded(px(999.))
+                .bg(c(t.line_strong))
+                .child(
+                    div()
+                        .h_full()
+                        .w(relative(frac))
+                        .rounded(px(999.))
+                        .bg(c(t.accent)),
+                );
+            let thumb = div()
+                .absolute()
+                .top(px(2.))
+                .left(relative(frac))
+                .ml(px(-8.))
+                .size(px(16.))
+                .rounded(px(999.))
+                .bg(c(t.accent))
+                .border_2()
+                .border_color(c(t.surface_1));
+            let track = div()
+                .id(s(format!("slider-{}", spec.id)))
+                .relative()
+                .flex_1()
+                .min_w(px(120.))
+                .h(px(20.));
+            (rail, thumb, track)
+        };
+        let mut track = track
             .child(
                 canvas(
                     move |bounds, _, _| {
@@ -735,6 +819,10 @@ impl Root {
         } else {
             track = track.opacity(0.5);
         }
+        if spec.vertical {
+            // The caller shows the value (above the track, on the EQ page).
+            return track.into_any_element();
+        }
         div()
             .flex()
             .items_center()
@@ -757,6 +845,13 @@ impl Root {
     /// The value under `pos` on the track of `spec`, if it was laid out.
     fn track_value(&self, spec: &SliderSpec, pos: Point<Pixels>) -> Option<i64> {
         let b = *self.tracks.borrow().get(&spec.id)?;
+        if spec.vertical {
+            let h = f32::from(b.size.height);
+            if h <= 0.0 {
+                return None;
+            }
+            return Some(spec.value_at(1.0 - f32::from(pos.y - b.origin.y) / h));
+        }
         let w = f32::from(b.size.width);
         if w <= 0.0 {
             return None;
@@ -1114,7 +1209,8 @@ impl Root {
         let t = self.t;
         let mut rows = Vec::new();
         for d in &self.devices {
-            let selected = self.page == Page::Device && self.selected.as_ref() == Some(&d.key);
+            let selected = matches!(self.page, Page::Device | Page::Equalizer)
+                && self.selected.as_ref() == Some(&d.key);
             let (_, _, pct, color) = self.gauge_state(d);
             let meta = match d.connection.as_str() {
                 "connected" => d
@@ -1321,6 +1417,7 @@ impl Root {
             min: i64::from(dpi.min),
             max: i64::from(dpi.max),
             log: true,
+            vertical: false,
             key_step: 50,
             snap: Rc::new(move |v| {
                 i64::from(caps.nearest(u32::try_from(v.max(0)).unwrap_or(u32::MAX)))
@@ -1461,6 +1558,7 @@ impl Root {
                     min,
                     max,
                     log: false,
+                    vertical: false,
                     key_step: step,
                     snap: Rc::new(move |x| {
                         min + ((x - min) as f64 / step as f64).round() as i64 * step
@@ -1477,6 +1575,48 @@ impl Root {
             }
         };
         self.row(&st.label, None, control)
+    }
+
+    /// The banners every page of a device shows: a confirmation waiting for
+    /// the user, the last failed write, and "Asleep".
+    fn notices(&self, d: &DeviceDto, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let t = self.t;
+        let mut out = Vec::new();
+        if let Some(p) = self.pending.as_ref().filter(|p| p.device == d.key) {
+            let apply = self.button("confirm", p.action.clone(), true, true, cx, |this, _| {
+                if let Some(p) = this.pending.take() {
+                    if !p.confirm.is_empty() {
+                        this.confirmed.insert(p.confirm);
+                    }
+                    for (tag, req) in p.reqs {
+                        this.send(tag, req);
+                    }
+                }
+            });
+            let cancel = self.button("cancel", "Cancel", false, true, cx, |this, _| {
+                this.pending = None
+            });
+            out.push(self.banner(t.warn, t.warn_soft, &p.title, &p.body, vec![cancel, apply]));
+        }
+        if let Some(e) = &self.error {
+            out.push(self.banner(
+                t.danger,
+                t.danger_soft,
+                "The change didn't go through",
+                e,
+                vec![],
+            ));
+        }
+        if d.connection == "asleep" {
+            out.push(self.banner(
+                t.ink_muted,
+                t.surface_2,
+                "Asleep",
+                "Wake the device (move it, or switch it on) to change its settings.",
+                vec![],
+            ));
+        }
+        out
     }
 
     fn device_page(&self, d: &DeviceDto, cx: &mut Context<Self>) -> AnyElement {
@@ -1535,43 +1675,8 @@ impl Root {
                 ),
         );
 
-        // Banners: confirmation, error, onboard mode, asleep.
-        if let Some(p) = self.pending.as_ref().filter(|p| p.device == d.key) {
-            let apply = self.button("confirm", p.action.clone(), true, true, cx, |this, _| {
-                if let Some(p) = this.pending.take() {
-                    this.confirmed.insert(p.device.clone());
-                    this.send(p.tag, p.req);
-                }
-            });
-            let cancel = self.button("cancel", "Cancel", false, true, cx, |this, _| {
-                this.pending = None
-            });
-            page = page.child(self.banner(
-                t.warn,
-                t.warn_soft,
-                &p.title,
-                &p.body,
-                vec![cancel, apply],
-            ));
-        }
-        if let Some(e) = &self.error {
-            page = page.child(self.banner(
-                t.danger,
-                t.danger_soft,
-                "The change didn't go through",
-                e,
-                vec![],
-            ));
-        }
-        if d.connection == "asleep" {
-            page = page.child(self.banner(
-                t.ink_muted,
-                t.surface_2,
-                "Asleep",
-                "Wake the device (move it, or switch it on) to change its settings.",
-                vec![],
-            ));
-        }
+        // Banners: confirmation, error, asleep, onboard mode.
+        page = page.children(self.notices(d, cx));
         if onboard && (d.dpi.is_some() || d.settings.iter().any(|x| x.id == "report_rate")) {
             let key = d.key.clone();
             let tag = format!("{}|host_mode", d.key);
@@ -1638,12 +1743,16 @@ impl Root {
             ("lighting", "Lighting"),
             ("other", "Other"),
         ] {
-            let rows: Vec<AnyElement> = d
+            let mut rows: Vec<AnyElement> = d
                 .settings
                 .iter()
                 .filter(|x| x.group == group)
                 .map(|x| self.setting_row(d, x, onboard && x.id == "report_rate", cx))
                 .collect();
+            // The equalizer bands get their own page; Audio links to it.
+            if group == "audio" && !eq_page::bands(d).is_empty() {
+                rows.push(self.eq_row(d, cx));
+            }
             if !rows.is_empty() {
                 panels.push(self.panel(title).child(self.rows(rows)).into_any_element());
             }
@@ -1725,6 +1834,7 @@ impl Root {
             min,
             max,
             log: false,
+            vertical: false,
             key_step: 5,
             snap: Rc::new(|v| (v + 2) / 5 * 5),
             format: Rc::new(|v| format!("{v}%")),
@@ -1859,6 +1969,8 @@ impl Render for Root {
         } else if let Some(d) = self.device().cloned() {
             if self.btn.open {
                 self.buttons_page(&d, cx)
+            } else if self.page == Page::Equalizer && !eq_page::bands(&d).is_empty() {
+                self.eq_page(&d, cx)
             } else {
                 self.device_page(&d, cx)
             }
@@ -1976,12 +2088,16 @@ fn hwnd_of(window: &Window) -> isize {
 fn host_mode_pending(device: &str, tag: &str) -> Pending {
     Pending {
         device: device.to_owned(),
-        tag: tag.to_owned(),
-        req: Request::Set {
-            device: device.to_owned(),
-            setting: "host_mode".into(),
-            value: ValueDto::Bool(true),
-        },
+        // Asked every time: it changes how the mouse behaves.
+        confirm: String::new(),
+        reqs: vec![(
+            tag.to_owned(),
+            Request::Set {
+                device: device.to_owned(),
+                setting: "host_mode".into(),
+                value: ValueDto::Bool(true),
+            },
+        )],
         title: "Switch to host mode?".into(),
         body: "The mouse stops applying the DPI and polling rate stored in its memory and uses what you set here instead. Nothing in its memory changes; it goes back to its stored settings when it's switched off and on, or when you turn host mode off.".into(),
         action: "Switch".into(),
@@ -2014,6 +2130,7 @@ mod tests {
             min,
             max,
             log,
+            vertical: false,
             key_step: step,
             snap: Rc::new(move |v| (v + step / 2) / step * step),
             format: Rc::new(|v| v.to_string()),

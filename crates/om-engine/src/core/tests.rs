@@ -413,6 +413,64 @@ fn settings_are_read_at_discovery_and_after_a_write() {
     assert_eq!(side.value, Some(Value::Bool(true)));
 }
 
+#[test]
+fn eq_bands_are_remembered_and_sent_again_on_connect() {
+    let dir = std::env::temp_dir().join(format!("om-engine-eq-{}", std::process::id()));
+    let cache_path = dir.join("cache.toml");
+    let _ = std::fs::remove_file(&cache_path);
+    let key = DeviceKey::new(KEY);
+    let band = |s: &Snapshot, i: usize| {
+        s.devices[0]
+            .settings
+            .iter()
+            .find(|x| x.desc.id == ids::EQ_BANDS[i])
+            .and_then(|x| x.value)
+    };
+    // 1 kHz to +4.5 dB = 450 = 01 C2. Nothing is read back (write-only).
+    let eq_write = [0x0C, 0x02, 0x03, 0x00, 0x00, 0x5F, 0x05, 0x01, 0xC2];
+
+    // First run: discovery asks only the readable settings; the write goes out once.
+    let world = Shared::default();
+    let script = c3s_controls(MockTransport::new(c3s_info())).expect(&eq_write);
+    plug(&world, c3s_info(), c3s_read(script, 31));
+    let mut core = core_with(&world, Some(cache_path.clone()));
+    let t0 = Instant::now();
+    core.rescan(t0).unwrap();
+    core.apply_pending();
+    core.poll_due(t0);
+    let s = core.take_snapshot().unwrap();
+    assert_eq!(band(&s, 5), None, "never sent: unknown");
+    assert_eq!(
+        core.set(&key, ids::EQ_BANDS[5], Value::Int(45)),
+        Ok(Value::Int(45))
+    );
+    let s = core.take_snapshot().unwrap();
+    assert_eq!(band(&s, 5), Some(Value::Int(45)));
+    assert!(
+        std::fs::read_to_string(&cache_path)
+            .unwrap()
+            .contains("\"eq.1k\" = 45")
+    );
+    drop(core);
+
+    // Next run: the band shows what was sent, and is sent again on connect.
+    let world = Shared::default();
+    let script = c3s_controls(MockTransport::new(c3s_info())).expect(&eq_write);
+    plug(&world, c3s_info(), c3s_read(script, 31));
+    let mut core = core_with(&world, Some(cache_path.clone()));
+    core.rescan(t0).unwrap();
+    core.apply_pending();
+    core.poll_due(t0);
+    let s = core.take_snapshot().unwrap();
+    assert_eq!(band(&s, 5), Some(Value::Int(45)));
+    assert_eq!(band(&s, 0), None);
+    // The script is in order: the battery poll only answers if the resend
+    // came first.
+    assert_eq!(s.devices[0].error, None);
+    assert_eq!(s.devices[0].battery.map(|b| b.percent), Some(31));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn c3s_controls_with_sidetone_on(m: MockTransport) -> MockTransport {
     m.exchange(&q(0x16), &r(0x16, &[0x01]))
         .exchange(&q(0x04), &r(0x04, &[0x00]))
@@ -514,6 +572,7 @@ fn mouse_state(host: bool, rate: i32, dpi: u32) -> DeviceState {
         group: Group::Performance,
         kind,
         write_only: false,
+        untested: false,
     };
     DeviceState {
         key: DeviceKey::new("046d:c54d/1"),
