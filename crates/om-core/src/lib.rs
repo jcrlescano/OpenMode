@@ -26,4 +26,4 @@ pub use dpi::{Dpi, DpiCaps, DpiRange, DpiStage, DpiState};
 pub use error::{Error, Result};
 pub use info::{Connection, DeviceInfo, DeviceKey, DeviceKind, Support};
 pub use lighting::{LightEffect, LightZone, Lighting, Rgb};
-pub use setting::{Group, SettingDesc, SettingId, SettingKind, Settings, Unit, Value};
+pub use setting::{DependsOn, Group, SettingDesc, SettingId, SettingKind, Settings, Unit, Value};

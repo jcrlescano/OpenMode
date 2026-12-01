@@ -1058,6 +1058,7 @@ mod tests {
                 value: None,
                 write_only: false,
                 untested: false,
+                depends_on: None,
             }],
             stages: None,
             buttons: None,

@@ -1053,6 +1053,7 @@ mod setting_text_tests {
         kind: SettingKind::Choice(&[(0xFF0000, "Red"), (0x0000FF, "Blue")]),
         write_only: false,
         untested: false,
+        depends_on: None,
     };
 
     #[test]

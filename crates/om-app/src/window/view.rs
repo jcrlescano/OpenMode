@@ -1277,13 +1277,16 @@ impl Root {
                                 .text_size(px(12.))
                                 .line_height(px(16.))
                                 .text_color(c(t.ink_muted))
-                                .child(
-                                    div()
-                                        .font_family(fonts::mono())
-                                        .text_color(c(color))
-                                        .child(s(pct)),
-                                )
-                                .child("·")
+                                // A wired keyboard has no battery: just its vendor.
+                                .when(d.has_battery || d.battery.is_some(), |row| {
+                                    row.child(
+                                        div()
+                                            .font_family(fonts::mono())
+                                            .text_color(c(color))
+                                            .child(s(pct)),
+                                    )
+                                    .child("·")
+                                })
                                 .child(s(meta)),
                         ),
                 )
@@ -1497,7 +1500,18 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tag = format!("{}|{}", d.key, st.id);
-        let enabled = !locked && !self.busy.contains(&tag) && d.connection == "connected";
+        // A setting that does nothing right now (a colour under the Spectrum
+        // effect) is greyed out, with nothing picked and a hint saying why.
+        let idle_hint = st
+            .depends_on
+            .as_ref()
+            .filter(|dep| {
+                let other = d.settings.iter().find(|x| x.id == dep.id);
+                !dep.met_by(other.and_then(|x| x.value.as_ref()))
+            })
+            .map(|dep| dep.hint.as_str());
+        let idle = idle_hint.is_some();
+        let enabled = !idle && !locked && !self.busy.contains(&tag) && d.connection == "connected";
         let set = {
             let (dev, id, key, tag) = (d.clone(), st.id.clone(), d.key.clone(), tag.clone());
             Rc::new(move |this: &mut Self, value: ValueDto| {
@@ -1530,7 +1544,7 @@ impl Root {
             KindDto::Choice { choices } => {
                 let options: Vec<(String, bool)> = choices
                     .iter()
-                    .map(|(k, label)| (label.clone(), st.value == Some(ValueDto::Int(*k))))
+                    .map(|(k, label)| (label.clone(), !idle && st.value == Some(ValueDto::Int(*k))))
                     .collect();
                 let keys: Vec<i32> = choices.iter().map(|(k, _)| *k).collect();
                 self.segmented(
@@ -1574,7 +1588,7 @@ impl Root {
                     .into_any_element()
             }
         };
-        self.row(&st.label, None, control)
+        self.row(&st.label, idle_hint, control)
     }
 
     /// The banners every page of a device shows: a confirmation waiting for

@@ -9,8 +9,9 @@
 use std::time::Duration;
 
 use om_core::{
-    Device, DeviceInfo, DeviceKey, DeviceKind, Error, Group, LightEffect, LightZone, Lighting,
-    Result, Rgb, SettingDesc, SettingId, SettingKind, Settings, Support, Unit, Value, ids,
+    DependsOn, Device, DeviceInfo, DeviceKey, DeviceKind, Error, Group, LightEffect, LightZone,
+    Lighting, Result, Rgb, SettingDesc, SettingId, SettingKind, Settings, Support, Unit, Value,
+    ids,
 };
 use om_hid::{HidInfo, Transport};
 use om_protocols::razer::{self, Command, KeyboardSpec, Reply, Status};
@@ -141,19 +142,25 @@ fn descs(spec: &KeyboardSpec) -> Vec<SettingDesc> {
     let mut v = vec![
         SettingDesc {
             id: EFFECT,
-            label: "Lighting effect",
+            label: "Effect",
             group: Group::Lighting,
             kind: SettingKind::Choice(EFFECTS),
             write_only: false,
             untested,
+            depends_on: None,
         },
         SettingDesc {
             id: COLOR,
-            label: "Lighting colour",
+            label: "Colour",
             group: Group::Lighting,
             kind: SettingKind::Choice(COLORS),
             write_only: false,
             untested,
+            depends_on: Some(DependsOn {
+                id: EFFECT,
+                values: &[razer::effect::STATIC as i32, razer::effect::BREATHE as i32],
+                hint: "Used by Static and Breathing",
+            }),
         },
         SettingDesc {
             id: BRIGHTNESS,
@@ -167,6 +174,7 @@ fn descs(spec: &KeyboardSpec) -> Vec<SettingDesc> {
             },
             write_only: false,
             untested,
+            depends_on: None,
         },
     ];
     if spec.game_mode {
@@ -177,6 +185,7 @@ fn descs(spec: &KeyboardSpec) -> Vec<SettingDesc> {
             kind: SettingKind::Toggle,
             write_only: false,
             untested,
+            depends_on: None,
         });
     }
     if spec.polling {
@@ -187,6 +196,7 @@ fn descs(spec: &KeyboardSpec) -> Vec<SettingDesc> {
             kind: SettingKind::Choice(&[(125, "125 Hz"), (500, "500 Hz"), (1000, "1000 Hz")]),
             write_only: false,
             untested,
+            depends_on: None,
         });
     }
     v

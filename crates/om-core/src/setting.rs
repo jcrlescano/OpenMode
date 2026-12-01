@@ -82,6 +82,27 @@ pub struct SettingDesc {
     /// The bytes are known but not confirmed on this model yet, even when the
     /// rest of the device is verified. The UI asks before the first write.
     pub untested: bool,
+    /// The setting only matters while another one has certain values (a
+    /// colour that only some lighting effects use). The UI greys it out the
+    /// rest of the time; reads and writes still work.
+    pub depends_on: Option<DependsOn>,
+}
+
+/// "Only while setting `id` is one of `values`" (see [`SettingDesc::depends_on`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DependsOn {
+    pub id: SettingId,
+    /// `Value::Int` values of `id` that make this setting matter.
+    pub values: &'static [i32],
+    /// Shown while it doesn't matter, e.g. "Used by Static and Breathing".
+    pub hint: &'static str,
+}
+
+impl DependsOn {
+    /// True if `other` (the value of `id`) makes the setting matter.
+    pub fn met_by(&self, other: Option<Value>) -> bool {
+        matches!(other, Some(Value::Int(v)) if self.values.contains(&v))
+    }
 }
 
 impl SettingDesc {
@@ -141,6 +162,7 @@ mod tests {
         kind: SettingKind::Choice(&[(125, "125 Hz"), (500, "500 Hz"), (1000, "1000 Hz")]),
         write_only: false,
         untested: false,
+        depends_on: None,
     };
     const LEVEL: SettingDesc = SettingDesc {
         id: ids::SIDETONE_LEVEL,
@@ -154,6 +176,7 @@ mod tests {
         },
         write_only: true,
         untested: false,
+        depends_on: None,
     };
     const TOGGLE: SettingDesc = SettingDesc {
         id: ids::SIDETONE,
@@ -162,6 +185,7 @@ mod tests {
         kind: SettingKind::Toggle,
         write_only: false,
         untested: false,
+        depends_on: None,
     };
 
     #[test]

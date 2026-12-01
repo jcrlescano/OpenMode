@@ -231,3 +231,30 @@ fn replays_captured_om_get() {
     assert_eq!(s.get(BRIGHTNESS), Ok(Value::Int(20)));
     assert_eq!(s.get(GAME_MODE), Ok(Value::Bool(false)));
 }
+
+#[test]
+fn colour_matters_only_for_colour_effects() {
+    let d = descs(SPEC);
+    let labels: Vec<_> = d.iter().map(|x| x.label).collect();
+    assert_eq!(
+        labels,
+        [
+            "Effect",
+            "Colour",
+            "Brightness",
+            "Game mode (Windows key off)"
+        ]
+    );
+    let dep = d[1].depends_on.expect("colour depends on the effect");
+    assert_eq!(dep.id, EFFECT);
+    assert!(dep.met_by(Some(Value::Int(1))), "static");
+    assert!(dep.met_by(Some(Value::Int(2))), "breathing");
+    assert!(!dep.met_by(Some(Value::Int(3))), "spectrum");
+    assert!(!dep.met_by(Some(Value::Int(0))), "off");
+    assert!(!dep.met_by(None), "unknown effect");
+    assert!(
+        d.iter()
+            .filter(|x| x.id != COLOR)
+            .all(|x| x.depends_on.is_none())
+    );
+}
