@@ -21,7 +21,7 @@ It has to stay fast and small, and adding a device, a protocol or a whole new ki
 └──────────────────────────────────────┬──────────────────────────────────────┘
                                        │ DRIVERS registry
 ┌──────────────────────────────────────▼──────────────────────────────────────┐
-│ om-devices  Drivers: logitech::Hidpp, hyperx::CloudAlpha, ...               │
+│ om-devices  Drivers: logitech::HIDPP, hyperx::HYPERX, razer::RAZER, ...       │
 │             Turn protocol features into Capabilities                        │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │ om-protocols  Pure codecs: no I/O, no OS. Encode request → bytes,           │
@@ -100,11 +100,16 @@ pub struct SettingDesc {
     pub label: &'static str,
     pub group: Group,                  // Performance | Audio | Power | Lighting | ...
     pub kind: SettingKind,
+    pub write_only: bool,              // the device can't report it back
+    pub untested: bool,                // ask before the first write
+    pub depends_on: Option<DependsOn>, // only matters while another setting has
+                                       // certain values (a colour under some effects)
 }
 pub enum SettingKind {
     Toggle,
     Range  { min: i32, max: i32, step: i32, unit: Unit },
     Choice (&'static [(i32, &'static str)]),     // e.g. [(1000,"1000 Hz"), (500,"500 Hz"), ...]
+    Color  { presets: &'static [(i32, &'static str)] }, // any 0xRRGGBB; presets are swatches
 }
 pub enum Value { Bool(bool), Int(i32) }
 
@@ -115,7 +120,8 @@ pub trait Settings {
 }
 ```
 
-- **The UI draws these on its own:** a toggle, a slider or a dropdown, grouped. A new headset setting needs *zero* UI code.
+- **The UI draws these on its own:** a toggle, a slider, a segmented control or a colour picker, grouped. A new headset setting needs *zero* UI code. A setting with `depends_on` is greyed out, with its hint, while the other setting doesn't call for it.
+- **Keyboard lighting is settings, not the `Lighting` capability.** The Razer driver exposes effect, colour and brightness as settings, so profiles store them and the engine applies them again on connect with no lighting-specific code. It also implements `Lighting` for `om lighting`.
 - **Profiles store them as `id = value`,** so they work the same for every device.
 - **Well-known ids** (`report_rate`, `lift_off`, `sidetone.level`, `auto_off.minutes`, ...) live in `om-core::ids`. That way the same knob looks and behaves the same across vendors.
 
@@ -168,6 +174,7 @@ Discovery tools: `om probe` lists HID interfaces, and `om sniff <path>` dumps re
   - `Command` from the UI or CLI. Commands have priority over polls.
   - Hotplug wake-ups (`RegisterDeviceNotification`, GUID_DEVINTERFACE_HID).
   - Input reports from a per-endpoint reader. The reader blocks on `read_timeout` and forwards to the worker through a channel. Replies to our own requests are routed back by matching the HID++ software id or the request echo.
+  - Feature-report protocols (Razer) don't use the reader: `Transport::send_feature` sends the request and `get_feature` reads its answer right away. A Razer keyboard's control collection is a "mouse" collection that Windows holds exclusively, so it is opened with no access rights, which is enough for feature reports; its reader fails at once and asks for one rescan, which keeps the endpoint.
     - *As built (M3):* one small reader thread per HID collection, each with **its own handle**. Windows gives every open handle a copy of each input report, so the readers never steal replies from the worker's handles. The worker drains its handles before each request, so stale pushes are never taken for the answer. A Logitech receiver gets two readers (`FF00:0001` and `FF00:0002`).
     - Hotplug events are debounced for 300 ms, then trigger a single re-enumeration.
     - The logic is in `om-engine/src/core.rs`, with no threads and an explicit clock, so it is tested with `MockTransport`. The threads are in `worker.rs` and `hotplug.rs`.
@@ -218,6 +225,7 @@ GPUI can't keep running with zero windows on Windows (gpui 0.2.2 posts `WM_QUIT`
 ## 5. UI (`om-app`)
 
 - **Tray (always on):** a Win32 message loop on its own thread. The icon is drawn with `tiny-skia` and cached. The tooltip shows every battery, and the menu has quick switches for profiles and DPI.
+- **The tray side is for batteries** (DECISIONS #12): the tray icon, tooltip, flyout and taskbar indicator take the snapshot without devices that have no battery (`model::battery_devices`), such as a wired keyboard. Those only have their page in the control window.
 - **Tray flyout (main process, native):** a Win32 popup drawn with `tiny-skia` from the design tokens. It opens instantly and shows batteries plus quick switches. It's the everyday surface.
 - **Control window (GPUI, in its own process, opened on demand):**
   - A sidebar with the devices (battery and connection state).

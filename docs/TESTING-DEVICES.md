@@ -83,10 +83,17 @@ Logitech mice:
 - Buttons: `.\om.exe buttons "<device>"` lists them; `.\om.exe buttons "<device>" set 4 5` makes back act as forward; `.\om.exe buttons "<device>" reset` puts everything back.
 - Lighting, if it has any: `.\om.exe lighting "<device>"` lists zones; `.\om.exe lighting "<device>" 0 static FF0000` turns zone 0 red. Put it back afterwards.
 
+Keyboards (Razer):
+- A wired keyboard has no battery: in step 2 it shows `-` for battery, which is a pass.
+- Quit Razer Synapse first, or it puts its own lighting back.
+- Lighting: `.\om.exe set "<device>" lighting.effect static`, then `lighting.color red` (or `#1F2AFF`) and `lighting.brightness 50`. Check the keyboard's light.
+- Game mode: `.\om.exe set "<device>" game_mode on`, then press the Windows key: Start should stay closed. Set it `off` again.
+- Unplug and replug the keyboard, then run `.\om.exe get "<device>"`. Note whether the lighting stayed as you set it.
+
 ### 5. The app
 
 Start `OpenMode.exe` and open the window (double-click the tray icon):
-- The device appears in the sidebar with the right battery.
+- The device appears in the sidebar with the right battery. A device without a battery, such as a wired keyboard, appears only in the window, not in the tray or on the taskbar.
 - Its page shows the same values as `om get`.
 - Change one setting from the page and check it on the device.
 

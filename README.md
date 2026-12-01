@@ -2,13 +2,13 @@
 
 <img src="docs/design/brand/openmode-256.png" width="96" alt="OpenMode icon">
 
-A small, native Windows app that **monitors** your wireless mouse and headset (battery, charging, connection) and **controls** them (DPI, polling rate, buttons, profiles, headset settings) without the vendor's software.
+A small, native Windows app that **monitors** your wireless mouse and headset (battery, charging, connection) and **controls** them and your keyboard (DPI, polling rate, buttons, headset settings, keyboard lighting and game mode, profiles) without the vendor's software.
 
 - **Light:** while you play or work, OpenMode is one small tray process (about 2 MB private memory) with no window, no GPU surface and ~0% CPU. The settings window runs as its own process only while it's open.
 - **Safe:** it never writes firmware, reads back every setting it changes, and never touches a device's onboard memory without a verified capture.
 - **Gaming-friendly:** no input hooks. Mouse movement and clicks go straight to Windows; only a button you've given a key or DPI action reaches OpenMode.
 
-Status: **v0.3**, early but in daily use. See [docs/ROADMAP.md](docs/ROADMAP.md) for what's done and what's next. Formerly called open-peripherals ([DECISIONS #11](docs/DECISIONS.md)).
+Status: **v0.5**, early but in daily use. See [docs/ROADMAP.md](docs/ROADMAP.md) for what's done and what's next. Formerly called open-peripherals ([DECISIONS #11](docs/DECISIONS.md)).
 
 ## Contents
 
@@ -34,6 +34,7 @@ Status: **v0.3**, early but in daily use. See [docs/ROADMAP.md](docs/ROADMAP.md)
 |---|---|---|---|
 | Logitech PRO X SUPERLIGHT 2 | Mouse | Lightspeed receiver `046D:C54D`, USB-C cable `046D:C09B` | ✅ Verified |
 | HyperX Cloud III S Wireless | Headset | USB dongle `03F0:06BE` | ✅ Verified |
+| Razer Ornata V3 Tenkeyless | Keyboard | USB cable `1532:02A3` | ✅ Verified |
 | HyperX Cloud III S Wireless (other dongle) | Headset | USB dongle `03F0:02CC` | ⚪ Untested (shares the `06BE` spec, so the app doesn't ask before writing) |
 | HyperX Cloud III Wireless | Headset | USB dongle `03F0:05B7`, `03F0:06B7` | ⚪ Untested |
 | HyperX Cloud Alpha Wireless | Headset | USB dongle `03F0:098D` | ⚪ Untested |
@@ -65,6 +66,18 @@ Logitech features are discovered from each mouse at runtime, so a mouse only sho
 | Sidetone, mic mute, voice prompts, auto power-off | ✅ | not built yet | not built yet |
 | 10-band equalizer | ✅ (write-only) | not built yet | not built yet |
 
+**Keyboards**
+
+| Feature | Ornata V3 Tenkeyless |
+|---|---|
+| Lighting effect: off, static, breathing, spectrum | ✅ |
+| Lighting colour: any colour, with a colour picker | ✅ |
+| Lighting brightness | ✅ |
+| Game mode (Windows key off) | ✅ |
+| Profiles, re-apply on connect | ✅ |
+| Polling rate | ➖ (the keyboard has no command for it) |
+| Battery | ➖ (wired) |
+
 **Own one of the ⚪ devices, or a similar one that isn't listed?** You can make it ✅ in about 15 minutes, mostly read-only: follow [docs/TESTING-DEVICES.md](docs/TESTING-DEVICES.md) and send a **Device test report** issue. Until then, the app asks once per session before writing to an untested device.
 
 ## Install
@@ -79,11 +92,13 @@ The builds aren't code-signed yet, so Windows SmartScreen warns the first time y
 
 Requirements: Windows 10 or 11, x64.
 
-**Before changing settings, close G HUB and NGENUITY.** OpenMode can read batteries while they run, but they re-apply their own values and fight over the same settings. Monitoring alone works fine side by side.
+**Before changing settings, close G HUB, NGENUITY and Razer Synapse.** OpenMode can read batteries while they run, but they re-apply their own values and fight over the same settings. Monitoring alone works fine side by side.
 
 ## Using OpenMode
 
 ### Tray icon and taskbar
+The tray side is for batteries: devices without one, such as a wired keyboard, only appear in the control window.
+
 - **The tray icon** shows the lowest battery. Hover it for every device's battery.
 - **The taskbar indicator** shows each connected device's battery next to the tray. It hides over full-screen games and with an auto-hiding taskbar. Turn it off with **Show on taskbar** in the menu.
 - **Left-click** the icon (or the indicator) for the flyout: batteries and connection state. Esc or a click elsewhere closes it.
@@ -98,7 +113,10 @@ Open it from the menu, by double-clicking the tray icon, or with the flyout's bu
   - **Host mode** is needed to change DPI and rate: the mouse otherwise uses the profile stored in its own memory. Host mode resets when the mouse is switched off, so OpenMode re-applies your settings every time it connects.
   - **Buttons:** each button can act as another mouse button, be turned off, send a key or shortcut (recorded, or common picks), send a media key, or do a DPI action (cycle stages, up, down, or a lower DPI while held).
 - **Headset page:** battery, sidetone, mic mute, voice prompts, auto power-off, and the **Equalizer** (ten bands, write-only: the headset can't report them back).
-- **Profiles:** save the current settings of every device as a profile, switch with one click (or from the tray's Profile ▸ menu), rename, duplicate, import and export.
+- **Keyboard page:** lighting **Effect** (off, static, breathing, spectrum), **Colour**, **Brightness**, and **Game mode** (turns the Windows key off).
+  - **Colour:** pick one of nine swatches, or click the colour box next to the `#RRGGBB` value to open a colour field and click or drag to any colour. The keyboard changes when you let go.
+  - Colour only applies to Static and Breathing, so it's greyed out under the other effects.
+- **Profiles:** save the current settings of every device as a profile, switch with one click (or from the tray's Profile ▸ menu, or the sidebar's profile list), rename, duplicate, import and export. A profile's keyboard lighting and game mode come back whenever the keyboard is plugged in.
   - **App rules:** pick an open app and a profile. When that app comes to the front the profile is applied at once; when it closes, the previous one comes back.
 - **Settings:** theme (follow Windows, light, dark), battery alert thresholds, taskbar indicator, start with Windows.
 
@@ -136,7 +154,8 @@ The Settings page writes this file and tells the running app to reload it. Unins
 | Problem | What to do |
 |---|---|
 | "Switch to host mode" / DPI can't be changed | The mouse is in onboard mode. Turn on **Host mode** on its page (or `om set "PRO X" host_mode on`). |
-| Settings change back by themselves | G HUB or NGENUITY is running. Quit it from its tray icon and check Task Manager (`lghub_agent.exe`). |
+| Settings change back by themselves | G HUB, NGENUITY or Razer Synapse is running. Quit it from its tray icon and check Task Manager (`lghub_agent.exe`, `RazerAppEngine.exe`). |
+| The keyboard isn't in the tray or the taskbar indicator | That's by design: they show batteries, and a wired keyboard has none. Open the control window. |
 | The mouse shows "asleep" | It's off or sleeping. Move it; OpenMode notices within seconds. |
 | A side button does nothing after a crash | Start OpenMode again: it repairs the buttons it changed. Switching the mouse off and on (on battery, not the cable) also resets them. |
 | A game ignores a key sent by a mouse button | Some anti-cheats block injected keys. Use the game's own binding for that button instead. |
@@ -176,16 +195,16 @@ The theme colours are generated at build time from [docs/design/system/tokens.js
 
 | Command | What it does |
 |---|---|
-| `om probe [--all]` | List HID interfaces (Logitech and HyperX first; `--all` shows every one, with row numbers) |
+| `om probe [--all]` | List HID interfaces (Logitech and HyperX first; `--all` shows every one, with row numbers, e.g. a Razer keyboard's collections) |
 | `om desc "#N"` | The report ids, directions and lengths of interface row N |
 | `om sniff "#N"` or `om sniff VVVV:PPPP` | Hex-dump input reports until Ctrl+C |
 | `om read` | Every supported device: battery, charging, connection |
 | `om features` | The HID++ feature table of each Logitech device |
 | `om get [DEVICE]` | DPI (with the sensor range) and every setting, read-only |
-| `om set DEVICE SETTING VALUE` | Change a setting and read it back, e.g. `om set "PRO X" dpi 800` |
+| `om set DEVICE SETTING VALUE` | Change a setting and read it back, e.g. `om set "PRO X" dpi 800`, `om set Ornata lighting.effect static`, `om set Ornata lighting.color #1F2AFF` (or a name like `red`) |
 | `om buttons [DEVICE]` | List mouse buttons; `set ID TARGET\|off\|default` or `reset` to change them |
 | `om spy [listen \| disable N \| restore]` | Check HID++ 0x8110 MouseButtonSpy |
-| `om lighting [DEVICE] …` | List or set lighting zones (devices with 0x8070/0x8071) |
+| `om lighting [DEVICE] …` | List or set lighting zones (Logitech 0x8070/0x8071, Razer keyboards) |
 | `om onboard [DEVICE] [--save FILE]` | Read the profiles in a Logitech mouse's own memory, read-only |
 | `om watch` | Run the engine and print every change until Ctrl+C |
 | `om ipc [refresh]` | Talk to the running app through its named pipes |
@@ -203,7 +222,7 @@ Environment variables:
 |---|---|
 | `crates/om-core` | Device model, capability traits, setting schema, errors |
 | `crates/om-hid` | `Transport` trait, hidapi backend, `MockTransport` for tests |
-| `crates/om-protocols` | Pure codecs (HID++, HyperX), with no I/O |
+| `crates/om-protocols` | Pure codecs (HID++, HyperX, Razer), with no I/O |
 | `crates/om-devices` | Drivers that map protocol features to capabilities |
 | `crates/om-engine` | The worker thread that owns all device I/O; config, profiles, bindings |
 | `crates/om-cli` | The `om` developer CLI |

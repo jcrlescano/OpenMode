@@ -83,3 +83,10 @@ These are short architecture decision records. Add a new entry instead of editin
   - Windows names change: mutexes `Local\OpenMode.*`, pipes `\.\pipe\OpenMode-<user>-*`, window classes `openmode_*`. A running open-peripherals.exe and OpenMode.exe don't see each other, so close the old one first.
   - On first start, OpenMode moves `%APPDATA%\open-peripherals` (config, profiles, cache) to `%APPDATA%\OpenMode` if the new folder doesn't exist yet, and swaps the old "Start with Windows" entry for the new exe.
   - The spikes kept their historical notes; their text was updated where it named the app. (They were removed on 2026-11-30, and their findings moved into the protocol docs and ARCHITECTURE.)
+
+### #12 The tray side is for batteries; keyboard lighting is settings — *accepted, 2026-12-01*
+- **Context:** the Razer Ornata V3 Tenkeyless is the first device without a battery. In the tray tooltip, flyout and taskbar indicator it showed as a row with "--", which says nothing: those surfaces exist to watch batteries. Its lighting also had to be part of profiles.
+- **Decision:**
+  - The tray icon, tooltip, flyout and taskbar indicator show only devices with a battery (`has_battery`, or a reading). Devices without one keep their page in the control window, where the sidebar shows just their vendor.
+  - Keyboard lighting (effect, colour, brightness) and game mode are generic settings, not a new UI panel: profiles store and re-apply them with no lighting-specific code. Colour is a new setting kind, `SettingKind::Color` (any `0xRRGGBB`, with preset swatches), drawn as a colour picker. A setting can say it only matters for some values of another (`SettingDesc::depends_on`); the window greys it out otherwise.
+- **Consequences:** a wired device never appears in the tray, even when it's the only device connected. The tray icon then shows "no reading", and the control window is where to look. The `Lighting` capability stays for `om lighting` and for Logitech mice, which have no window panel yet.

@@ -75,11 +75,13 @@ Extended effects (`0F:02`, `[store, led, …]` then):
 - Codec: `om-protocols/src/razer.rs` (`KeyboardSpec`, `request`, `Reply::parse`, effect encode/decode). Tests replay `tests/fixtures/razer/ornata-v3-tkl-02a3-spike.txt`.
 - Driver: `om-devices/src/razer/` (`DeviceKind::Keyboard`). Key: `1532:02a3/<serial>`.
 - Settings (so profiles switch them and the engine applies them again on connect):
-  - `lighting.effect`: Off, Static, Breathing, Spectrum
-  - `lighting.color`: named colours (`om lighting` takes any `RRGGBB`)
+  - `lighting.effect`: Off, Static, Breathing, Spectrum (window label "Effect")
+  - `lighting.color`: any colour (`SettingKind::Color`; nine named swatches as presets), set from the window's colour picker, `om set Ornata lighting.color #1F2AFF` or `red`. It only matters for Static and Breathing (`depends_on`), so the window greys it out under the other effects.
   - `lighting.brightness`: 0–100 %
   - `game_mode`: on/off
 - The backlight is also a `Lighting` zone, so `om lighting Ornata 0 static 3366FF` works.
+- No battery: the keyboard has its window page but stays out of the tray and the taskbar indicator (DECISIONS #12).
+- 2026-12-01: the user checked the keyboard page and the colour picker in the running app (custom colours from the colour field, written on release).
 
 ## Writes checked on hardware
 

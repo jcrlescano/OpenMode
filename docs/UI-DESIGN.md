@@ -24,11 +24,11 @@ How the app looks, and how each device ends up with its own page. Read §4 befor
 | Tray icon | main | Always | 16/20/24/32 px (DPI-aware) | `om-app/src/icon.rs` | (drawn at runtime with tiny-skia) |
 | Taskbar indicator | main | While a wireless device is connected | one glyph + % per device | `indicator.rs`, `taskbar.rs` | (DECISIONS #10) |
 | Tray flyout | main | Left-click on the tray icon or the indicator | 360 × 480, anchored to the tray corner | `flyout.rs` (native, tiny-skia + GDI text) | TrayFlyout |
-| Control window | window (`--window`) | "Open", a double-click on the tray, or the flyout's button | 960 × 640 default, two columns from 880 px of content | `om-app/src/window/` (GPUI) | Main, Headset, HeadsetEq, Buttons, Profiles, Settings, Empty |
+| Control window | window (`--window`) | "Open", a double-click on the tray, or the flyout's button | 960 × 640 default, two columns from 880 px of content | `om-app/src/window/` (GPUI) | Main, Headset, HeadsetEq, Buttons, Profiles, Settings, Empty (the keyboard page is drawn from its settings, with no canvas screen of its own yet) |
 | Toast | main | Low/critical battery | Windows native | `app.rs` (shell balloon, `NIF_INFO`) | |
 | Confirm | window | Host mode, first write to an untested device | inline banner on the page | `view.rs` (`Pending`) | |
 
-The tray, flyout and indicator are drawn natively in the always-running main process; only the control window uses GPUI, in its own short-lived process (DECISIONS #8). Both read the same data: the engine's snapshot.
+The tray, flyout and indicator are drawn natively in the always-running main process; only the control window uses GPUI, in its own short-lived process (DECISIONS #8). Both read the same data: the engine's snapshot. The tray, flyout and indicator show only devices with a battery (DECISIONS #12); a wired keyboard has only its window page.
 
 ### Tray icon
 - It shows the **lowest battery** of the connected devices, as a tiny battery outline with a fill bar and the number when space allows (24 px and up). Colors follow the BatteryGauge thresholds, plus a charging bolt.
@@ -42,7 +42,8 @@ Tray icon ──left click──▶ Flyout ──"Open OpenMode"──▶ Contro
           └─right click─▶ Menu
 
 Control window
-├─ Sidebar: PROFILE (ProfileSwitcher: the profile in use; opens a list in place)
+├─ Sidebar: PROFILE (ProfileSwitcher: the profile in use; opens a list in place,
+│                    closed by a pick, Esc or a click anywhere else)
 ├─ Sidebar: DEVICES (one row per device; asleep ones stay, muted)
 │   └─ Device page, built from the device's capabilities (§4)
 │       ├─ "Edit buttons" ─▶ Buttons page   (mice with remappable buttons)
@@ -71,7 +72,7 @@ impl Device for …              read_controls() on connect         Root::device
 ```
 
 1. **The driver declares what the device can do.** `om_core::Device` has one accessor per capability (`battery()`, `dpi()`, `buttons()`, `settings()`, …). Each returns `None` by default; a driver returns `Some` only for what this device actually has. Logitech drivers decide at runtime from the mouse's HID++ feature table, HyperX drivers from their `HyperxSpec`.
-2. **Simple knobs are described, not coded.** `settings().describe()` returns a list of `SettingDesc { id, label, group, kind, write_only, untested }`. `kind` is `Toggle`, `Range { min, max, step, unit }` or `Choice(&[(key, label)])`. That one list is all the UI needs to draw, validate and save a setting.
+2. **Simple knobs are described, not coded.** `settings().describe()` returns a list of `SettingDesc { id, label, group, kind, write_only, untested, depends_on }`. `kind` is `Toggle`, `Range { min, max, step, unit }`, `Choice(&[(key, label)])` or `Color { presets }`. That one list is all the UI needs to draw, validate and save a setting.
 3. **The engine reads everything once** when the device connects (`read_controls` in `om-engine/src/core.rs`) and again after each write, and keeps it in a `DeviceState`.
 4. **The snapshot crosses the process boundary as data.** `DeviceState` becomes a `DeviceDto` (`om-engine/src/ipc.rs`): `kind`, `support`, `connection`, `battery`, `dpi`, `buttons`, `setup` and `settings: Vec<SettingDto>`. The window process receives it over the named pipe; it never sees a driver.
 5. **The window draws whatever the DTO contains.** `Root::device_page` in `view.rs` has no `match` on vendor or model. It adds a panel for each part of the DTO that is present, in a fixed order.
@@ -114,12 +115,14 @@ Built top to bottom by `device_page`:
 | `SettingKind::Toggle` | Switch in a SettingRow |
 | `SettingKind::Range` | Slider in a SettingRow, with the unit after the value |
 | `SettingKind::Choice` | SegmentedControl in a SettingRow (more than 6 options wrap; a dropdown is still to design) |
+| `SettingKind::Color` | Colour picker (`color_picker.rs`): the preset swatches, then a colour box with the exact `#RRGGBB`. Clicking the box opens a colour field (hue across, saturation down; full value, since brightness is its own setting) to click or drag on, written on release. While a pick is being written, the picker shows it until the device confirms it. |
+| `depends_on` not met | the row is greyed out, nothing is picked, and its hint shows under the label ("Used by Static and Breathing") |
 | `Group::Equalizer` + `Range` | one upright slider per band on the Equalizer page, with presets |
 | `write_only: true` | shows what OpenMode last sent; the engine sends it again when the device connects |
 | `support: Untested` (whole device) | "Untested" pill + a one-time confirm before the first write in a session |
 | `untested: true` (one setting) | the same confirm, for one feature of a verified device |
 | `host_mode` setting off | Onboard-mode banner; DPI and `report_rate` locked |
-| `Lighting` capability | not shown yet (CLI only, `om lighting`): no test device has lighting |
+| `Lighting` capability | not shown (CLI only, `om lighting`). The Razer keyboard's lighting reaches the page as settings in `Group::Lighting` instead (effect, colour, brightness). |
 
 ### 4d. Adding to the UI
 
@@ -156,6 +159,7 @@ Keep the rule from §1: the page decides by *what the DTO has*, never by vendor 
 | `view.rs` | `Root`: page switching (`Page`), the sidebar, `device_page`, the shared components (`switch`, `segmented`, `slider`, `row`, `panel`, `gauge`, `banner`, …), and Settings |
 | `buttons_page.rs` | The Buttons panel on the mouse page (`buttons_panel`) and the remap editor: one row per button, with mouse button, keys, media and DPI actions |
 | `eq_page.rs` | The "Equalizer" row in Audio (`eq_row`) and the equalizer page: one upright slider per band, presets |
+| `color_picker.rs` | The colour picker for `SettingKind::Color`: swatches, the colour box, and the colour field (a `SliderSpec` in 2-D `plane` mode, so it shares the slider's drag and arrow-key handling) |
 | `profiles_page.rs` | Profiles, the ProfileSwitcher, app rules |
 | `icons.rs`, `fonts.rs`, `line_edit.rs` | Glyphs (24 px grid, 1.8 px stroke), embedded fonts, the text field |
 
@@ -175,7 +179,8 @@ Components are methods on `Root` named after the design system's components (`sw
 ## 8. Still to design
 
 - A dropdown for choices with more than 6 options (polling rate wraps today).
-- The lighting panel, once there's a device with lighting to check it on.
+- A Logitech lighting panel (`Lighting` capability), once there's a mouse with lighting to check it on. Keyboard lighting is done (settings).
+- A typed `#RRGGBB` field in the colour picker.
 - Device glyphs in the header, and the drawn title bar from the canvas.
 - Per-setting descriptions (`SettingDesc` has no description field yet).
 - The first-run hint after the first device is found ("Pin the tray icon").
