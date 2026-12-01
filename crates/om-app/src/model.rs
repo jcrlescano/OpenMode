@@ -76,6 +76,21 @@ pub fn gauge(d: &DeviceState, t: Thresholds) -> Gauge {
     }
 }
 
+/// The tray side (icon, tooltip, flyout, taskbar indicator) is for batteries:
+/// the snapshot without devices that have none, like a wired keyboard. They
+/// still have their page in the control window.
+pub fn battery_devices(s: &Snapshot) -> Snapshot {
+    Snapshot {
+        devices: s
+            .devices
+            .iter()
+            .filter(|d| d.has_battery || d.battery.is_some())
+            .cloned()
+            .collect(),
+        ..s.clone()
+    }
+}
+
 /// What the tray icon shows: the lowest battery among devices with a current
 /// reading; `Unknown` if there is none.
 pub fn tray_gauge(s: &Snapshot, t: Thresholds) -> Gauge {
@@ -229,6 +244,35 @@ mod tests {
             devices,
             ..Snapshot::default()
         }
+    }
+
+    #[test]
+    fn the_tray_leaves_out_devices_without_a_battery() {
+        let mouse = dev(
+            "mouse",
+            Some(47),
+            ChargeState::Discharging,
+            Connection::Connected,
+        );
+        let headset = dev("headset", None, ChargeState::Unknown, Connection::Asleep);
+        let keyboard = DeviceState {
+            has_battery: false,
+            kind: DeviceKind::Keyboard,
+            ..dev(
+                "keyboard",
+                None,
+                ChargeState::Unknown,
+                Connection::Connected,
+            )
+        };
+        let s = snap(vec![mouse, headset, keyboard]);
+        let names: Vec<_> = battery_devices(&s)
+            .devices
+            .iter()
+            .map(|d| d.name.clone())
+            .collect();
+        assert_eq!(names, ["mouse", "headset"], "an asleep headset stays");
+        assert_eq!(battery_devices(&s).generation, s.generation);
     }
 
     #[test]

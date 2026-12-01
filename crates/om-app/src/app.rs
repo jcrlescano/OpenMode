@@ -275,7 +275,9 @@ impl App {
         let Some(s) = self.latest.lock().ok().and_then(|mut l| l.take()) else {
             return;
         };
-        self.snap = s;
+        // The tray, flyout and taskbar indicator are for batteries: devices
+        // without one (a wired keyboard) only show in the control window.
+        self.snap = Arc::new(crate::model::battery_devices(&s));
         self.persist_profile();
         self.checked = win::local_hm();
         self.update_tray(false);

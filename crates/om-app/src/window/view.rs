@@ -2094,6 +2094,10 @@ impl Render for Root {
                         this.kb = false;
                         cx.notify();
                     }
+                    // A click outside the profile switcher closes its list.
+                    if this.close_profile_menu() {
+                        cx.notify();
+                    }
                     // A click outside the name field saves the name being typed.
                     if this.prof_renaming() {
                         this.commit_rename();

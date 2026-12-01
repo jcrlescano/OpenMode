@@ -765,12 +765,17 @@ impl Root {
                     .text_color(c(t.ink_muted))
                     .child(if open { "▲" } else { "▼" }),
             );
-        let mut col =
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(4.))
-                .child(self.focusable("prof-switch", row, cx));
+        let mut col = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            // Clicks inside the switcher are its own; the window closes the
+            // list on a click anywhere else.
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|_, _: &gpui::MouseDownEvent, _, cx| cx.stop_propagation()),
+            )
+            .child(self.focusable("prof-switch", row, cx));
         if !open {
             return col.into_any_element();
         }
