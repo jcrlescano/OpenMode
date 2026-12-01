@@ -25,6 +25,8 @@ use crate::win;
 
 #[path = "buttons_page.rs"]
 mod buttons_page;
+#[path = "color_picker.rs"]
+mod color_picker;
 #[path = "eq_page.rs"]
 mod eq_page;
 #[path = "line_edit.rs"]
@@ -91,6 +93,9 @@ struct SliderSpec {
     log: bool,
     /// Drawn upright, the low end at the bottom (EQ bands).
     vertical: bool,
+    /// A 2-D colour field instead of a track: x is the hue (0-359), y the
+    /// saturation (100 % at the top); the value is `hue * 1000 + saturation`.
+    plane: bool,
     /// Snaps a raw value to one the device accepts.
     snap: Rc<dyn Fn(i64) -> i64>,
     /// The value as shown next to the track ("1600 DPI").
@@ -170,6 +175,11 @@ pub struct Root {
     hwnd: isize,
     /// A slider being dragged; the write goes out when it is released.
     drag: Option<Drag>,
+    /// The colour setting whose colour field is open (by its busy tag).
+    color_open: Option<String>,
+    /// A colour just picked and being written (tag, `0xRRGGBB`): shown until
+    /// the device confirms it, so the picker doesn't flash the old colour.
+    color_pending: Option<(String, i32)>,
     /// Where each slider track was laid out last frame, by id.
     tracks: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
     /// The last input was the keyboard: show focus rings (hidden after a click).
@@ -262,6 +272,8 @@ impl Root {
             autostart: win::autostart_enabled(),
             hwnd: hwnd_of(window),
             drag: None,
+            color_open: None,
+            color_pending: None,
             tracks: Rc::default(),
             kb: false,
             focus,
@@ -328,6 +340,12 @@ impl Root {
                 self.prof.active = profile;
                 self.prof.base = base;
                 self.loaded = true;
+                // A picked colour is confirmed once the device reports it.
+                if let Some((tag, v)) = &self.color_pending
+                    && color_picker::reported(&self.devices, tag) == Some(*v)
+                {
+                    self.color_pending = None;
+                }
                 self.lost = None;
                 let still_there = self
                     .selected
@@ -372,7 +390,13 @@ impl Root {
             Msg::Done { tag, reply } => {
                 self.busy.remove(&tag);
                 self.error = match reply {
-                    Reply::Error { message } => Some(message),
+                    Reply::Error { message } => {
+                        // The colour didn't take: show what the device has.
+                        if self.color_pending.as_ref().is_some_and(|(p, _)| *p == tag) {
+                            self.color_pending = None;
+                        }
+                        Some(message)
+                    }
                     _ => None,
                 };
             }
@@ -845,6 +869,17 @@ impl Root {
     /// The value under `pos` on the track of `spec`, if it was laid out.
     fn track_value(&self, spec: &SliderSpec, pos: Point<Pixels>) -> Option<i64> {
         let b = *self.tracks.borrow().get(&spec.id)?;
+        if spec.plane {
+            let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
+            if w <= 0.0 || h <= 0.0 {
+                return None;
+            }
+            let fx = (f32::from(pos.x - b.origin.x) / w).clamp(0.0, 1.0);
+            let fy = (f32::from(pos.y - b.origin.y) / h).clamp(0.0, 1.0);
+            let hue = (fx * 359.0).round() as i64;
+            let sat = ((1.0 - fy) * 100.0).round() as i64;
+            return Some(hue * 1000 + sat);
+        }
         if spec.vertical {
             let h = f32::from(b.size.height);
             if h <= 0.0 {
@@ -1421,6 +1456,7 @@ impl Root {
             max: i64::from(dpi.max),
             log: true,
             vertical: false,
+            plane: false,
             key_step: 50,
             snap: Rc::new(move |v| {
                 i64::from(caps.nearest(u32::try_from(v.max(0)).unwrap_or(u32::MAX)))
@@ -1541,6 +1577,21 @@ impl Root {
                     },
                 )
             }
+            KindDto::Color { presets } => {
+                // An idle colour (the effect has none) shows no pick.
+                let value = match st.value {
+                    Some(ValueDto::Int(v)) if !idle => Some(v),
+                    _ => None,
+                };
+                self.color_picker(
+                    &tag,
+                    presets,
+                    value,
+                    enabled,
+                    Rc::clone(&set) as color_picker::SetColor,
+                    cx,
+                )
+            }
             KindDto::Choice { choices } => {
                 let options: Vec<(String, bool)> = choices
                     .iter()
@@ -1573,6 +1624,7 @@ impl Root {
                     max,
                     log: false,
                     vertical: false,
+                    plane: false,
                     key_step: step,
                     snap: Rc::new(move |x| {
                         min + ((x - min) as f64 / step as f64).round() as i64 * step
@@ -1849,6 +1901,7 @@ impl Root {
             max,
             log: false,
             vertical: false,
+            plane: false,
             key_step: 5,
             snap: Rc::new(|v| (v + 2) / 5 * 5),
             format: Rc::new(|v| format!("{v}%")),
@@ -2145,6 +2198,7 @@ mod tests {
             max,
             log,
             vertical: false,
+            plane: false,
             key_step: step,
             snap: Rc::new(move |v| (v + step / 2) / step * step),
             format: Rc::new(|v| v.to_string()),

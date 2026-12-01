@@ -1010,6 +1010,10 @@ fn value_text(dev: Option<&DeviceDto>, id: &str, v: ProfileValue) -> (String, St
             .iter()
             .find(|(k, _)| *k == i)
             .map_or_else(|| i.to_string(), |(_, l)| l.clone()),
+        (ProfileValue::Int(i), Some(KindDto::Color { presets })) => presets
+            .iter()
+            .find(|(k, _)| *k == i)
+            .map_or_else(|| format!("#{i:06X}"), |(_, l)| l.clone()),
         (ProfileValue::Int(i), Some(KindDto::Range { unit, .. })) if unit == "dB/10" => {
             format!("{} dB", super::eq_page::db_text(i))
         }

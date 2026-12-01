@@ -34,7 +34,7 @@ const EFFECTS: &[(i32, &str)] = &[
     (razer::effect::SPECTRUM as i32, "Spectrum"),
 ];
 
-/// Named colours for profiles and the window; `om lighting` takes any.
+/// Named swatches the window offers first; any `0xRRGGBB` is accepted.
 const COLORS: &[(i32, &str)] = &[
     (0xFF_FF_FF, "White"),
     (0xFF_00_00, "Red"),
@@ -153,7 +153,7 @@ fn descs(spec: &KeyboardSpec) -> Vec<SettingDesc> {
             id: COLOR,
             label: "Colour",
             group: Group::Lighting,
-            kind: SettingKind::Choice(COLORS),
+            kind: SettingKind::Color { presets: COLORS },
             write_only: false,
             untested,
             depends_on: Some(DependsOn {

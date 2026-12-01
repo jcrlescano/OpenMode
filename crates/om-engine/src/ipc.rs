@@ -77,6 +77,10 @@ pub enum KindDto {
         step: i32,
         unit: String,
     },
+    /// Any `0xRRGGBB` colour; `presets` are named swatches.
+    Color {
+        presets: Vec<(i32, String)>,
+    },
     Choice {
         choices: Vec<(i32, String)>,
     },
@@ -352,6 +356,9 @@ impl From<&DeviceState> for DeviceDto {
                             max,
                             step,
                             unit: unit_str(unit).to_owned(),
+                        },
+                        SettingKind::Color { presets } => KindDto::Color {
+                            presets: presets.iter().map(|(k, l)| (*k, (*l).to_owned())).collect(),
                         },
                         SettingKind::Choice(c) => KindDto::Choice {
                             choices: c.iter().map(|(k, l)| (*k, (*l).to_owned())).collect(),

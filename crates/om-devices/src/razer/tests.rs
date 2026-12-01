@@ -123,7 +123,8 @@ fn reads_and_writes_settings() {
         &SEL,
         &effect_reply(1, 0, [0xFF, 0, 0]),
     );
-    let blue = [SEL[0], SEL[1], 1, 0, 0, 1, 0, 0, 0xFF];
+    // Any colour, not just a named one.
+    let blue = [SEL[0], SEL[1], 1, 0, 0, 1, 0x33, 0x66, 0xFF];
     m = ok(m, razer::SET_EFFECT.sized(9), &blue, &blue);
     // Effect to spectrum: no colour on the wire.
     let spectrum = [SEL[0], SEL[1], 3, 0, 0, 0];
@@ -148,14 +149,14 @@ fn reads_and_writes_settings() {
     // Invalid values never reach the wire.
     assert!(s.set(BRIGHTNESS, Value::Int(101)).is_err());
     assert!(
-        s.set(COLOR, Value::Int(0x123456)).is_err(),
-        "not a named colour"
+        s.set(COLOR, Value::Int(0x100_0000)).is_err(),
+        "not an RGB colour"
     );
     assert!(s.set(EFFECT, Value::Int(4)).is_err());
 
     s.set(BRIGHTNESS, Value::Int(100)).unwrap();
     s.set(GAME_MODE, Value::Bool(true)).unwrap();
-    s.set(COLOR, Value::Int(0x0000FF)).unwrap();
+    s.set(COLOR, Value::Int(0x3366FF)).unwrap();
     s.set(EFFECT, Value::Int(3)).unwrap();
     s.set(COLOR, Value::Int(0xFF8000)).unwrap();
     s.set(EFFECT, Value::Int(2)).unwrap();

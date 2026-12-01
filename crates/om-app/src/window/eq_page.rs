@@ -317,6 +317,7 @@ impl Root {
                 key_step: 5,
                 log: false,
                 vertical: true,
+                plane: false,
                 snap: Rc::new(|x| (x as f64 / 5.).round() as i64 * 5),
                 format: Rc::new(|x| db_text(i32::try_from(x).unwrap_or(0))),
                 commit: Rc::new(move |this, x| {

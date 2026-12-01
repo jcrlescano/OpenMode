@@ -512,6 +512,7 @@ impl Root {
                 max: i64::from(dpi.max),
                 log: true,
                 vertical: false,
+                plane: false,
                 key_step: 50,
                 snap: Rc::new(move |v| {
                     i64::from(caps.nearest(u32::try_from(v.max(0)).unwrap_or(u32::MAX)))
@@ -882,6 +883,7 @@ impl Root {
                         max: i64::from(caps.max),
                         log: true,
                         vertical: false,
+                        plane: false,
                         key_step: 50,
                         snap: Rc::new(move |x| {
                             i64::from(caps2.nearest(u32::try_from(x.max(0)).unwrap_or(u32::MAX)))

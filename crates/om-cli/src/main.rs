@@ -383,7 +383,7 @@ fn get(filter: Option<&str>) -> Result<(), String> {
                         Err(e) => format!("error: {e}"),
                     };
                     let choices = match desc.kind {
-                        SettingKind::Choice(c) => format!(
+                        SettingKind::Choice(c) | SettingKind::Color { presets: c } => format!(
                             "   [{}]",
                             c.iter().map(|(_, l)| *l).collect::<Vec<_>>().join(", ")
                         ),
@@ -428,33 +428,47 @@ fn parse_bool(v: &str) -> Result<bool, String> {
     }
 }
 
-/// A setting value for people: on/off, a choice's label, a colour as
-/// `#RRGGBB` (`*.color` ids), or the number.
+/// A setting value for people: on/off, a choice's label, a colour as its
+/// preset name or `#RRGGBB`, or the number.
 fn show_setting(desc: &om_core::SettingDesc, v: om_core::Value) -> String {
+    use om_core::{SettingKind, Value};
     match (v, desc.kind) {
-        (om_core::Value::Bool(b), _) => if b { "on" } else { "off" }.to_owned(),
-        (om_core::Value::Int(i), om_core::SettingKind::Choice(c)) => {
-            match c.iter().find(|(k, _)| *k == i) {
-                Some((_, l)) => (*l).to_owned(),
-                None if desc.id.as_str().ends_with("color") => format!("#{i:06X}"),
-                None => i.to_string(),
-            }
-        }
-        (om_core::Value::Int(i), _) => i.to_string(),
+        (Value::Bool(b), _) => if b { "on" } else { "off" }.to_owned(),
+        (Value::Int(i), SettingKind::Choice(c)) => c
+            .iter()
+            .find(|(k, _)| *k == i)
+            .map_or(i.to_string(), |(_, l)| (*l).to_owned()),
+        (Value::Int(i), SettingKind::Color { presets }) => presets
+            .iter()
+            .find(|(k, _)| *k == i)
+            .map_or(format!("#{i:06X}"), |(_, l)| format!("{l} (#{i:06X})")),
+        (Value::Int(i), _) => i.to_string(),
     }
 }
 
 /// A value for `desc` from the command line: on/off for a toggle, a
-/// choice's label (any case) or number, or a number.
+/// choice's label (any case) or number, a colour's preset name or
+/// `#RRGGBB`, or a number.
 fn parse_setting(desc: &om_core::SettingDesc, v: &str) -> Result<om_core::Value, String> {
-    match desc.kind {
-        om_core::SettingKind::Toggle => Ok(om_core::Value::Bool(parse_bool(v)?)),
-        om_core::SettingKind::Choice(c) => c
-            .iter()
+    use om_core::{SettingKind, Value};
+    let by_label = |list: &[(i32, &str)]| {
+        list.iter()
             .find(|(_, l)| l.eq_ignore_ascii_case(v.trim()))
-            .map(|(k, _)| Ok(om_core::Value::Int(*k)))
-            .unwrap_or_else(|| parse_int(v).map(om_core::Value::Int)),
-        _ => Ok(om_core::Value::Int(parse_int(v)?)),
+            .map(|(k, _)| Value::Int(*k))
+    };
+    match desc.kind {
+        SettingKind::Toggle => Ok(Value::Bool(parse_bool(v)?)),
+        SettingKind::Choice(c) => by_label(c).map_or_else(|| parse_int(v).map(Value::Int), Ok),
+        SettingKind::Color { presets } => by_label(presets)
+            .or_else(|| om_core::Rgb::parse(v.trim()).map(|c| Value::Int(c.to_int())))
+            .ok_or_else(|| {
+                let names: Vec<_> = presets.iter().map(|(_, l)| *l).collect();
+                format!(
+                    "`{v}` is not a colour: use #RRGGBB or one of {}",
+                    names.join(", ")
+                )
+            }),
+        _ => Ok(Value::Int(parse_int(v)?)),
     }
 }
 
@@ -1050,22 +1064,43 @@ mod setting_text_tests {
         id: SettingId("lighting.color"),
         label: "Lighting colour",
         group: Group::Lighting,
-        kind: SettingKind::Choice(&[(0xFF0000, "Red"), (0x0000FF, "Blue")]),
+        kind: SettingKind::Color {
+            presets: &[(0xFF0000, "Red"), (0x0000FF, "Blue")],
+        },
         write_only: false,
         untested: false,
         depends_on: None,
     };
 
+    const EFFECT: SettingDesc = SettingDesc {
+        id: SettingId("lighting.effect"),
+        label: "Effect",
+        kind: SettingKind::Choice(&[(1, "Static"), (3, "Spectrum")]),
+        ..COLOR
+    };
+
     #[test]
     fn choices_take_labels_or_numbers() {
-        assert_eq!(parse_setting(&COLOR, "red"), Ok(Value::Int(0xFF0000)));
-        assert_eq!(parse_setting(&COLOR, "255"), Ok(Value::Int(0x0000FF)));
-        assert!(parse_setting(&COLOR, "mauve").is_err());
+        assert_eq!(parse_setting(&EFFECT, "static"), Ok(Value::Int(1)));
+        assert_eq!(parse_setting(&EFFECT, "3"), Ok(Value::Int(3)));
+        assert_eq!(show_setting(&EFFECT, Value::Int(3)), "Spectrum");
     }
 
     #[test]
-    fn colours_outside_the_list_show_as_hex() {
-        assert_eq!(show_setting(&COLOR, Value::Int(0x0000FF)), "Blue");
+    fn colours_take_names_or_hex() {
+        assert_eq!(parse_setting(&COLOR, "red"), Ok(Value::Int(0xFF0000)));
+        assert_eq!(parse_setting(&COLOR, "#3366ff"), Ok(Value::Int(0x3366FF)));
+        assert_eq!(parse_setting(&COLOR, "3366FF"), Ok(Value::Int(0x3366FF)));
+        assert!(parse_setting(&COLOR, "mauve").is_err());
+        assert!(
+            parse_setting(&COLOR, "255").is_err(),
+            "a bare number is ambiguous"
+        );
+    }
+
+    #[test]
+    fn colours_show_name_and_hex() {
+        assert_eq!(show_setting(&COLOR, Value::Int(0x0000FF)), "Blue (#0000FF)");
         assert_eq!(show_setting(&COLOR, Value::Int(0x123456)), "#123456");
         let toggle = SettingDesc {
             kind: SettingKind::Toggle,
