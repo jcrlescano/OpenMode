@@ -765,12 +765,17 @@ impl Root {
                     .text_color(c(t.ink_muted))
                     .child(if open { "▲" } else { "▼" }),
             );
-        let mut col =
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(4.))
-                .child(self.focusable("prof-switch", row, cx));
+        let mut col = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            // Clicks inside the switcher are its own; the window closes the
+            // list on a click anywhere else.
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|_, _: &gpui::MouseDownEvent, _, cx| cx.stop_propagation()),
+            )
+            .child(self.focusable("prof-switch", row, cx));
         if !open {
             return col.into_any_element();
         }
@@ -1010,6 +1015,10 @@ fn value_text(dev: Option<&DeviceDto>, id: &str, v: ProfileValue) -> (String, St
             .iter()
             .find(|(k, _)| *k == i)
             .map_or_else(|| i.to_string(), |(_, l)| l.clone()),
+        (ProfileValue::Int(i), Some(KindDto::Color { presets })) => presets
+            .iter()
+            .find(|(k, _)| *k == i)
+            .map_or_else(|| format!("#{i:06X}"), |(_, l)| l.clone()),
         (ProfileValue::Int(i), Some(KindDto::Range { unit, .. })) if unit == "dB/10" => {
             format!("{} dB", super::eq_page::db_text(i))
         }
@@ -1058,6 +1067,7 @@ mod tests {
                 value: None,
                 write_only: false,
                 untested: false,
+                depends_on: None,
             }],
             stages: None,
             buttons: None,

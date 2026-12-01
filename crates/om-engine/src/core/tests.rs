@@ -573,6 +573,7 @@ fn mouse_state(host: bool, rate: i32, dpi: u32) -> DeviceState {
         kind,
         write_only: false,
         untested: false,
+        depends_on: None,
     };
     DeviceState {
         key: DeviceKey::new("046d:c54d/1"),

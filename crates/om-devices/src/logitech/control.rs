@@ -105,6 +105,7 @@ impl HidppDevice {
                         kind: SettingKind::Choice(rate_choices(&rates)),
                         write_only: false,
                         untested: false,
+                        depends_on: None,
                     });
                 }
                 Err(e) if fatal(&e) => return Err(e),
@@ -120,6 +121,7 @@ impl HidppDevice {
                 kind: SettingKind::Toggle,
                 write_only: false,
                 untested: false,
+                depends_on: None,
             });
         }
         self.control = control;

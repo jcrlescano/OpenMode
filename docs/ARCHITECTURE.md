@@ -142,7 +142,7 @@ pub trait Endpoint {
     fn on_input(&mut self, report: &[u8]) -> Vec<DeviceEvent>; // push: battery changed, connected, DPI button pressed...
 }
 
-pub static DRIVERS: &[&dyn Driver] = &[&logitech::HIDPP, &hyperx::CLOUD_ALPHA /* add here */];
+pub static DRIVERS: &[&dyn Driver] = &[&logitech::HIDPP, &hyperx::HYPERX, &razer::RAZER /* add here */];
 ```
 
 Devices on the same receiver share the endpoint's transport through `Rc<RefCell<…>>`. This is safe because everything runs on the single engine worker thread, so nothing needs `Send` or locks.
@@ -282,5 +282,6 @@ Release profile: `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip =
 | HeadsetControl | HyperX and other headset commands | GPL-3.0 |
 | LennardKittner/HyperHeadset | HyperX Cloud III S Wireless command set (battery, charging, link, settings) | MIT |
 | GuacamoleGH/HyperX-Battery-Tray | Cloud III S battery query and reply layout | MIT |
+| OpenRazer | Razer 90-byte report layout, checksum, transaction ids, command classes (device info, LED state, extended lighting effects and brightness) | GPL-2.0 |
 
 Because we only re-implement documented byte layouts, we're free to pick our own license. OpenMode is GPL-3.0-or-later (DECISIONS #6).

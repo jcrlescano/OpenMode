@@ -349,6 +349,7 @@ mod tests {
                 kind: SettingKind::Toggle,
                 write_only,
                 untested: false,
+                depends_on: None,
             },
             // A write-only value is only known once OpenMode has sent it.
             value: (!write_only).then_some(Value::Bool(true)),

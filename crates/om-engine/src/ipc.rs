@@ -77,6 +77,10 @@ pub enum KindDto {
         step: i32,
         unit: String,
     },
+    /// Any `0xRRGGBB` colour; `presets` are named swatches.
+    Color {
+        presets: Vec<(i32, String)>,
+    },
     Choice {
         choices: Vec<(i32, String)>,
     },
@@ -121,6 +125,28 @@ pub struct SettingDto {
     /// Not confirmed on this model yet: ask before the first write.
     #[serde(default)]
     pub untested: bool,
+    /// Only matters while another setting has certain values; the window
+    /// greys it out otherwise.
+    #[serde(default)]
+    pub depends_on: Option<DependsOnDto>,
+}
+
+/// See `om_core::DependsOn`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DependsOnDto {
+    /// The setting it depends on.
+    pub id: String,
+    /// Its `Int` values that make this one matter.
+    pub values: Vec<i32>,
+    /// Shown while it doesn't matter.
+    pub hint: String,
+}
+
+impl DependsOnDto {
+    /// True if `other` (the value of the setting it depends on) makes it matter.
+    pub fn met_by(&self, other: Option<&ValueDto>) -> bool {
+        matches!(other, Some(ValueDto::Int(v)) if self.values.contains(v))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -331,6 +357,9 @@ impl From<&DeviceState> for DeviceDto {
                             step,
                             unit: unit_str(unit).to_owned(),
                         },
+                        SettingKind::Color { presets } => KindDto::Color {
+                            presets: presets.iter().map(|(k, l)| (*k, (*l).to_owned())).collect(),
+                        },
                         SettingKind::Choice(c) => KindDto::Choice {
                             choices: c.iter().map(|(k, l)| (*k, (*l).to_owned())).collect(),
                         },
@@ -338,6 +367,11 @@ impl From<&DeviceState> for DeviceDto {
                     value: s.value.map(Into::into),
                     write_only: s.desc.write_only,
                     untested: s.desc.untested,
+                    depends_on: s.desc.depends_on.map(|d| DependsOnDto {
+                        id: d.id.to_string(),
+                        values: d.values.to_vec(),
+                        hint: d.hint.to_owned(),
+                    }),
                 })
                 .collect(),
             stages: d.stages.as_ref().map(|s| StagesDto {
@@ -583,6 +617,7 @@ mod tests {
                     kind: SettingKind::Choice(&[(500, "500 Hz"), (1000, "1000 Hz")]),
                     write_only: false,
                     untested: false,
+                    depends_on: None,
                 },
                 value: Some(Value::Int(1000)),
             }],
@@ -590,6 +625,27 @@ mod tests {
             buttons: None,
             setup: Default::default(),
         }
+    }
+
+    #[test]
+    fn a_dependency_reaches_the_window() {
+        let mut dev = device();
+        dev.settings[0].desc.depends_on = Some(om_core::DependsOn {
+            id: om_core::SettingId("lighting.effect"),
+            values: &[1, 2],
+            hint: "Used by Static and Breathing",
+        });
+        let dto = DeviceDto::from(&dev);
+        let dep = dto.settings[0].depends_on.clone().unwrap();
+        assert_eq!(dep.id, "lighting.effect");
+        assert!(dep.met_by(Some(&ValueDto::Int(2))));
+        assert!(!dep.met_by(Some(&ValueDto::Int(3))));
+        assert!(!dep.met_by(None));
+        // A setting sent without the field (an older app) still parses.
+        let mut json: serde_json::Value = serde_json::to_value(&dto.settings[0]).unwrap();
+        json.as_object_mut().unwrap().remove("depends_on");
+        let back: SettingDto = serde_json::from_value(json).unwrap();
+        assert_eq!(back.depends_on, None);
     }
 
     #[test]
