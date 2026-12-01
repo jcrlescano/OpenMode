@@ -47,4 +47,4 @@ If the workflow had already created the release, delete that release on GitHub f
 
 ## Versions
 
-OpenMode follows [Semantic Versioning](https://semver.org/). Before 1.0, a minor version (0.**3**.0) can change settings or behaviour; a patch version (0.3.**1**) only fixes bugs. The roadmap's milestones map to versions: M4 is v0.1, M7 is v0.2, M8 is v0.3.
+OpenMode follows [Semantic Versioning](https://semver.org/). Before 1.0, a minor version (0.**3**.0) can change settings or behaviour; a patch version (0.3.**1**) only fixes bugs. The roadmap's milestones map to versions: M4 is v0.1, M7 is v0.2, M8 is v0.3, M12 (the Razer keyboard) is v0.5.

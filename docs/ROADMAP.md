@@ -17,6 +17,8 @@ Each milestone ends with something you can run, plus a short list of **done when
 | 8 | Profiles + app rules (**v0.3**) | 2 weeks | ◐ |
 | 9 | Buttons, lighting, onboard profiles | 4+ weeks | ◐ |
 | 10 | Packaging, CI, releases (runs alongside from M4) | ongoing | ◐ |
+| 11 | Monitors in profiles (on hold, branch `m11-monitors`) | 9–11 weeks | ◐ |
+| 12 | Razer keyboard (**v0.5**) | 2–3 weeks | ☑ |
 
 ---
 
@@ -233,11 +235,36 @@ Protocol facts: [protocols/logitech-hidpp.md](protocols/logitech-hidpp.md). Desi
 - [ ] An update check against GitHub Releases, which can be turned off.
 - [x] A size budget enforced in CI: the release exe should be under 15 MB (`OpenMode.exe` is 7.9 MB on 2026-11-29).
 
+## M11: Monitors in profiles (on hold)
+
+Resolution, refresh rate and colour enhancement (brightness, contrast, gamma, digital vibrance, hue) per monitor, switched by profiles. **Put on hold on 2026-12-01.** Everything built so far is on the `m11-monitors` branch, not on `main`: the plan (`docs/MONITORS-PLAN.md`), phase A (read-only monitors in the engine and `om displays`) and spike S6 (NVIDIA vibrance and hue through NVAPI: reads work; writes were accepted but showed no visible change, which is unresolved).
+
+## M12: Razer keyboard (v0.5)
+
+Protocol facts: [protocols/razer.md](protocols/razer.md).
+
+- [x] Read-only spike on the Razer Ornata V3 Tenkeyless (`1532:02A3`, wired). The 90-byte control report is the feature report of interface 2's "mouse" collection; hidapi reaches it with a zero-access open. There's no Razer filter driver, and Synapse doesn't need to run.
+- [x] New vendor protocol: `om-protocols::razer` (codec, tests on captured frames), `om-devices::razer` (driver), one line in `DRIVERS`. `om-hid` gained feature reports.
+- [x] Settings, so profiles switch them and the engine applies them again when the keyboard connects:
+  - lighting effect: off, static, breathing, spectrum
+  - colour: any colour (`SettingKind::Color`, a colour picker in the window, `#RRGGBB` or a name in `om set`)
+  - brightness
+  - game mode (Windows key off)
+- [x] Keyboard page in the window. Colour is greyed out under effects that don't use it (`SettingDesc::depends_on`).
+- [x] The tray, flyout and taskbar indicator only show devices with a battery; the keyboard has its window page.
+- The keyboard has no polling-rate command.
+
+**Status (2026-12-01):**
+- Every setting was written on your keyboard with your OK, read back and restored.
+- You confirmed the Windows key stops opening Start in game mode, and you checked the keyboard page and the colour picker in the running app.
+- Not checked: whether the keyboard keeps its lighting across a replug. The engine re-applies the profile on connect either way.
+
 ---
 
 ## Later
-- Bluetooth/WinRT battery for any BLE device, XInput controllers, and keyboards.
-- More vendors: Razer, SteelSeries, and the other HyperX models (one spec each).
+- Bluetooth/WinRT battery for any BLE device, and XInput controllers.
+- More vendors: SteelSeries, more Razer keyboards (one `KeyboardSpec` each once their PID, control collection and transaction id are confirmed), and the other HyperX models (one spec each).
+- A typed `#RRGGBB` field in the colour picker.
 - A background service + named-pipe IPC so other tools can share devices.
 - Linux support (hidapi + hidraw, a tray via StatusNotifierItem).
 - Lighting (0x8070/0x8071) and 0x1B04 ReprogControlsV4 on real hardware: both are built and tested on documented frames only, and wait for someone with a device that has them (`OP_TRACE=1 om lighting`, compared with the vendor app and saved as a fixture).
@@ -250,4 +277,4 @@ Protocol facts: [protocols/logitech-hidpp.md](protocols/logitech-hidpp.md). Desi
 | Logitech PRO X SUPERLIGHT 2 | Lightspeed receiver `C54D` (confirmed), USB-C wired (`C09B` expected) | you | battery (0x1004) matches G HUB; asleep detected; DPI (0x2202) and polling rate (0x8061) read and written in host mode; host/onboard switch (0x8100); profiles and DPI stages (M8); buttons, keys, media and DPI actions (0x8110, M9); onboard read (0x8100) |
 | HyperX Cloud Alpha Wireless | USB dongle 03F0:098D | later sibling (DECISIONS #9) | none yet |
 | HyperX Cloud III S Wireless | USB dongle 03F0:06BE, control on `01C0:0001` (64 bytes) | you (first headset target) | battery, voltage, charging, link; battery matches NGENUITY; sidetone, mic mute, voice prompts and auto-off written (M6); EQ |
-| Razer Ornata V3 Tenkeyless | USB wired 1532:02A3, control on the MI_02 `0001:0002` collection (90-byte feature report) | you | serial, firmware; lighting effect (off, static, breathing, spectrum), colour and brightness; game mode (Windows key off) read and written (M12) |
+| Razer Ornata V3 Tenkeyless | USB wired 1532:02A3, control on the MI_02 `0001:0002` collection (90-byte feature report) | you | serial, firmware; lighting effect (off, static, breathing, spectrum), any colour and brightness; game mode (Windows key off), read and written (M12); keyboard page and colour picker checked in the app |
