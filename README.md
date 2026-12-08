@@ -2,11 +2,16 @@
 
 <img src="docs/design/brand/openmode-256.png" width="96" alt="OpenMode icon">
 
-A small, native Windows app that **monitors** your wireless mouse and headset (battery, charging, connection) and **controls** them and your keyboard (DPI, polling rate, buttons, headset settings, keyboard lighting and game mode, profiles) without the vendor's software.
+OpenMode is a small Windows app that lets you keep settings per profile for your monitor, mouse, keyboard and headset, and switch between them in one click or automatically when an app or game starts. It replaces the vendor apps (G HUB, NGENUITY, Razer Synapse) for the devices it supports.
 
-- **Light:** while you play or work, OpenMode is one small tray process (about 2 MB private memory) with no window, no GPU surface and ~0% CPU. The settings window runs as its own process only while it's open.
-- **Safe:** it never writes firmware, reads back every setting it changes, and never touches a device's onboard memory without a verified capture.
-- **Gaming-friendly:** no input hooks. Mouse movement and clicks go straight to Windows; only a button you've given a key or DPI action reaches OpenMode.
+What it does:
+
+- Profiles that cover every device at once: DPI, polling rate and buttons on the mouse, lighting and game mode on the keyboard, sidetone and equalizer on the headset, and resolution and scaling on the monitor.
+- App rules: pick an app and a profile, and the profile is used while that app is in front.
+- Battery levels for your wireless mouse and headset in the tray, with low-battery alerts.
+- It stays light: one small tray process while you play (about 2 MB of memory, ~0% CPU), and no input hooks, so mouse movement and clicks go straight to Windows.
+
+**[Download the latest version](https://github.com/jcrlescano/OpenMode/releases/latest)** (Windows 10 and 11, free). See [Install](#install) for which file to pick.
 
 Status: **v0.5**, early but in daily use. See [docs/ROADMAP.md](docs/ROADMAP.md) for what's done and what's next. Formerly called open-peripherals ([DECISIONS #11](docs/DECISIONS.md)).
 
@@ -17,6 +22,7 @@ Status: **v0.5**, early but in daily use. See [docs/ROADMAP.md](docs/ROADMAP.md)
 - [Using OpenMode](#using-openmode)
 - [Settings and files](#settings-and-files)
 - [Troubleshooting](#troubleshooting)
+- [FAQ](#faq)
 - [Building from source](#building-from-source)
 - [The `om` developer CLI](#the-om-developer-cli)
 - [Project layout](#project-layout)
@@ -35,7 +41,9 @@ Status: **v0.5**, early but in daily use. See [docs/ROADMAP.md](docs/ROADMAP.md)
 | Logitech PRO X SUPERLIGHT 2 | Mouse | Lightspeed receiver `046D:C54D`, USB-C cable `046D:C09B` | ✅ Verified |
 | HyperX Cloud III S Wireless | Headset | USB dongle `03F0:06BE` | ✅ Verified |
 | Razer Ornata V3 Tenkeyless | Keyboard | USB cable `1532:02A3` | ✅ Verified |
-| HyperX Cloud III S Wireless (other dongle) | Headset | USB dongle `03F0:02CC` | ⚪ Untested (shares the `06BE` spec, so the app doesn't ask before writing) |
+| LG ULTRAGEAR on an NVIDIA RTX 4070 Ti | Monitor | Any (through Windows' display settings) | ✅ Verified |
+| Other monitors and graphics cards | Monitor | Any (through Windows' display settings) | 🟡 Expected to work (the same Windows calls), not tried |
+| HyperX Cloud III S Wireless (other dongle) | Headset | USB dongle `03F0:02CC` | ⚪ Untested |
 | HyperX Cloud III Wireless | Headset | USB dongle `03F0:05B7`, `03F0:06B7` | ⚪ Untested |
 | HyperX Cloud Alpha Wireless | Headset | USB dongle `03F0:098D` | ⚪ Untested |
 | Other Logitech HID++ 2.0 mice | Mouse | Lightspeed receivers `046D:C539`, `C53A`, `C53F`, `C541`, `C545`, `C547` and others; Unifying `C52B`, `C532`; Bolt `C548`; USB cable | ⚪ Untested |
@@ -78,19 +86,48 @@ Logitech features are discovered from each mouse at runtime, so a mouse only sho
 | Polling rate | ➖ (the keyboard has no command for it) |
 | Battery | ➖ (wired) |
 
-**Own one of the ⚪ devices, or a similar one that isn't listed?** You can make it ✅ in about 15 minutes, mostly read-only: follow [docs/TESTING-DEVICES.md](docs/TESTING-DEVICES.md) and send a **Device test report** issue. Until then, the app asks once per session before writing to an untested device.
+**Monitors**
+
+| Feature | LG ULTRAGEAR (RTX 4070 Ti) | Other monitors and graphics cards |
+|---|---|---|
+| Resolution per profile (sizes the monitor lists; the refresh rate is kept) | ✅ | 🟡 |
+| Scaling: full-screen (stretched), aspect ratio (black bars) | ✅ | 🟡 (done by the graphics driver) |
+| Scaling: no scaling | ⚪ | ⚪ |
+| Scaling: integer | not built yet (needs NVIDIA's own API) | not built yet |
+| App rules switch the resolution, `om run` for Steam launch options | ✅ | 🟡 |
+
+**Own one of the ⚪ devices, or a similar one that isn't listed?** You can make it ✅ in about 15 minutes, mostly read-only: follow [docs/TESTING-DEVICES.md](docs/TESTING-DEVICES.md) and send a **Device test report** issue. The app doesn't tag or question untested devices: this list is where their status is kept. The one exception is the equalizer on a headset it isn't confirmed on, which asks once per session because a wrong value could be loud.
 
 ## Install
 
-Download the latest release from the [Releases page](https://github.com/jcrlescano/OpenMode/releases/latest):
+[![Latest version](https://img.shields.io/github/v/release/jcrlescano/OpenMode?label=latest%20version)](https://github.com/jcrlescano/OpenMode/releases/latest)
 
-- **`OpenMode-vX.Y.Z-setup.exe`** installs for your user only (no admin prompt) into `%LOCALAPPDATA%\Programs\OpenMode`, adds a Start menu shortcut, and can start OpenMode with Windows.
-- **`OpenMode-vX.Y.Z-windows-x64.zip`** is portable: unzip anywhere and run `OpenMode.exe`. It also contains `om.exe`, the command-line tool.
-- **`SHA256SUMS.txt`** lets you check the download: `Get-FileHash .\OpenMode-vX.Y.Z-setup.exe`.
+These links always download the newest version. Older versions and the release notes are on the [Releases page](https://github.com/jcrlescano/OpenMode/releases).
 
-The builds aren't code-signed yet, so Windows SmartScreen warns the first time you run one: choose **More info → Run anyway**.
+| File | Pick it if |
+|---|---|
+| [OpenMode-setup.exe](https://github.com/jcrlescano/OpenMode/releases/latest/download/OpenMode-setup.exe) | You want it installed normally. Most people want this one. |
+| [OpenMode-windows-x64.zip](https://github.com/jcrlescano/OpenMode/releases/latest/download/OpenMode-windows-x64.zip) | You want a portable copy: unzip anywhere and run `OpenMode.exe`. It also has `om.exe`, the command-line tool. |
+| [SHA256SUMS.txt](https://github.com/jcrlescano/OpenMode/releases/latest/download/SHA256SUMS.txt) | You want to check the download wasn't changed. |
 
-Requirements: Windows 10 or 11, x64.
+Requirements: Windows 10 or 11, 64-bit. No admin rights needed.
+
+**Installing**
+
+1. Download `OpenMode-setup.exe` and run it.
+2. Windows SmartScreen may say it "protected your PC", because the builds aren't code-signed yet. Click **More info**, then **Run anyway**.
+3. The installer puts OpenMode in `%LOCALAPPDATA%\Programs\OpenMode` for your user only, adds a Start menu shortcut, and can start it with Windows.
+4. OpenMode starts in the tray (bottom right, next to the clock; it may be under the **^** arrow). Double-click the icon to open the settings window.
+
+To update, run the newer setup over the old one; your profiles and settings are kept. To uninstall, use **Settings → Apps → Installed apps → OpenMode**.
+
+**Checking the download (optional)**
+
+```powershell
+Get-FileHash .\OpenMode-setup.exe
+```
+
+The hash should match the line for that file in `SHA256SUMS.txt`.
 
 **Before changing settings, close G HUB, NGENUITY and Razer Synapse.** OpenMode can read batteries while they run, but they re-apply their own values and fight over the same settings. Monitoring alone works fine side by side.
 
@@ -113,11 +150,13 @@ Open it from the menu, by double-clicking the tray icon, or with the flyout's bu
   - **Host mode** is needed to change DPI and rate: the mouse otherwise uses the profile stored in its own memory. Host mode resets when the mouse is switched off, so OpenMode re-applies your settings every time it connects.
   - **Buttons:** each button can act as another mouse button, be turned off, send a key or shortcut (recorded, or common picks), send a media key, or do a DPI action (cycle stages, up, down, or a lower DPI while held).
 - **Headset page:** battery, sidetone, mic mute, voice prompts, auto power-off, and the **Equalizer** (ten bands, write-only: the headset can't report them back).
+- **Monitor page:** each monitor is listed under Devices. Pick a **Resolution** (Windows default, or any size the monitor lists) and a **Scaling** (Aspect ratio, Full-screen, No scaling) from the dropdowns. They're kept in the profile in use and applied at once; the refresh rate doesn't change. Switching to a profile without a resolution, or exiting, puts Windows' own layout back.
 - **Keyboard page:** lighting **Effect** (off, static, breathing, spectrum), **Colour**, **Brightness**, and **Game mode** (turns the Windows key off).
   - **Colour:** pick one of nine swatches, or click the colour box next to the `#RRGGBB` value to open a colour field and click or drag to any colour. The keyboard changes when you let go.
   - Colour only applies to Static and Breathing, so it's greyed out under the other effects.
 - **Profiles:** save the current settings of every device as a profile, switch with one click (or from the tray's Profile ▸ menu, or the sidebar's profile list), rename, duplicate, import and export. A profile's keyboard lighting and game mode come back whenever the keyboard is plugged in.
-  - **App rules:** pick an open app and a profile. When that app comes to the front the profile is applied at once; when it closes, the previous one comes back.
+  - **App rules:** pick an open app and a profile. When that app comes to the front the profile is applied at once; when it closes, the previous one comes back. A rule changes the monitor's resolution only when its **Resolution** button says "switches".
+  - **Steam launch options:** `om run PROFILE -- %command%` uses a profile while the game runs and switches back when it exits (works from a terminal; not yet tried inside Steam itself).
 - **Settings:** theme (follow Windows, light, dark), battery alert thresholds, taskbar indicator, start with Windows.
 
 Closing the window ends its process; the tray keeps running.
@@ -162,6 +201,23 @@ The Settings page writes this file and tells the running app to reload it. Unins
 | A device isn't listed | Run `om probe` and open an issue with the output (see [Contributing](CONTRIBUTING.md)). |
 
 For a bug report, the output of `om probe` and `OP_TRACE=1 om read` helps the most.
+
+## FAQ
+
+**Can I use different settings for each game?**
+Yes. Make a profile for the game and add an app rule for its `.exe`. The profile is used while the game is in front, and your previous one comes back when you close it.
+
+**Can it change my monitor's resolution per profile, like 1280×960 stretched?**
+Yes. On the monitor's page, pick the resolution and set Scaling to Full-screen. The refresh rate stays the same, and Windows' own resolution comes back when you switch to a profile without one or exit OpenMode.
+
+**Do I still need G HUB, NGENUITY or Razer Synapse?**
+Not for the settings OpenMode supports. It doesn't do firmware updates or macros. Close those apps while OpenMode changes settings, or they'll put their own values back.
+
+**My device isn't listed.**
+Run `om probe` and open an issue with the output, or add it yourself with [docs/ADDING-A-DEVICE.md](docs/ADDING-A-DEVICE.md).
+
+**Does it run on macOS or Linux?**
+No, Windows 10 and 11 only.
 
 ## Building from source
 
@@ -256,4 +312,4 @@ Protocol facts are re-implemented from public references; no code is copied from
 
 The control window embeds Space Grotesk, IBM Plex Sans and IBM Plex Mono, all under the SIL Open Font License 1.1; see [crates/om-app/assets/fonts](crates/om-app/assets/fonts/README.md).
 
-OpenMode is not affiliated with Logitech or HyperX/HP. Product names are used only to say which devices it works with.
+OpenMode is not affiliated with Logitech, HyperX/HP, Razer, LG, NVIDIA or Valve. Product and game names are used only to say what it works with.
