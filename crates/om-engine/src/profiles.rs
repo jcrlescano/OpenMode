@@ -10,6 +10,10 @@
 //! name = "PRO X 2"
 //! dpi = 800
 //! settings = { host_mode = true, report_rate = 1000 }
+//!
+//! [devices."display:GSM5C8C/405NTFA14219"]
+//! name = "LG ULTRAGEAR"
+//! desktop = { width = 1280, height = 960, scaling = "fullscreen" }
 //! ```
 //!
 //! Nothing here touches a device: applying is the engine's job
@@ -18,11 +22,73 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use om_core::{Error, Result, Value};
+use om_core::{Desktop, Error, Result, Scaling, Value};
 use serde::{Deserialize, Serialize};
 
 use crate::bindings::{Binding, DeviceSetup, DpiAction};
 use crate::state::Snapshot;
+
+/// A monitor's desktop size and GPU scaling in a profile file
+/// (DISPLAY-MODES-PLAN §4). The signal and refresh rate are left alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesktopEntry {
+    pub width: u32,
+    pub height: u32,
+    #[serde(default = "fullscreen")]
+    pub scaling: ScalingName,
+}
+
+fn fullscreen() -> ScalingName {
+    ScalingName::Fullscreen
+}
+
+/// `om_core::Scaling` as it's written in files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScalingName {
+    Aspect,
+    Fullscreen,
+    None,
+    Integer,
+}
+
+impl From<ScalingName> for Scaling {
+    fn from(s: ScalingName) -> Self {
+        match s {
+            ScalingName::Aspect => Scaling::Aspect,
+            ScalingName::Fullscreen => Scaling::Fullscreen,
+            ScalingName::None => Scaling::None,
+            ScalingName::Integer => Scaling::Integer,
+        }
+    }
+}
+
+impl From<Scaling> for ScalingName {
+    fn from(s: Scaling) -> Self {
+        match s {
+            Scaling::Aspect => ScalingName::Aspect,
+            Scaling::Fullscreen => ScalingName::Fullscreen,
+            Scaling::None => ScalingName::None,
+            Scaling::Integer => ScalingName::Integer,
+        }
+    }
+}
+
+impl From<DesktopEntry> for Desktop {
+    fn from(d: DesktopEntry) -> Self {
+        Desktop::new(d.width, d.height, d.scaling.into())
+    }
+}
+
+impl From<Desktop> for DesktopEntry {
+    fn from(d: Desktop) -> Self {
+        Self {
+            width: d.width,
+            height: d.height,
+            scaling: d.scaling.into(),
+        }
+    }
+}
 
 /// A setting value in a profile file: `true`/`false` or a number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +140,9 @@ pub struct DeviceProfile {
     /// to its default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub buttons: Option<BTreeMap<String, Binding>>,
+    /// Monitors: the desktop size and scaling. `None`: Windows' own layout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop: Option<DesktopEntry>,
 }
 
 impl DeviceProfile {
@@ -83,6 +152,7 @@ impl DeviceProfile {
             && self.dpi_stages.is_empty()
             && self.buttons.is_none()
             && self.dpi_button.is_none()
+            && self.desktop.is_none()
     }
 
     /// The button bindings this profile sets, with the round-1 `dpi_button`
@@ -135,6 +205,7 @@ impl Profile {
                     .map(|i| i.current.x),
                 ..DeviceProfile::default()
             };
+            dp.desktop = d.display.as_ref().and_then(|x| x.desktop).map(Into::into);
             if d.buttons.is_some() {
                 dp.take_setup(&d.setup);
             }
@@ -165,6 +236,7 @@ impl Profile {
                 dpi: d.dpi.as_ref().filter(|i| i.x == i.y).map(|i| i.x),
                 ..DeviceProfile::default()
             };
+            dp.desktop = d.display.as_ref().and_then(|x| x.desktop);
             if d.buttons.is_some() {
                 dp.take_setup(&d.setup);
             }

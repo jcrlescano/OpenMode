@@ -59,15 +59,16 @@ fn names_prefer_the_edid_name() {
 }
 
 #[test]
-fn a_monitor_is_a_read_only_device_with_modes() {
+fn a_monitor_is_a_device_with_modes() {
     let mut backend = MockDisplays {
         monitors: vec![info("GSM5C8C", "5&1a&0&UID4353", Some(edid(0, Some("LG"))))],
         ramps: vec![(r"\\.\DISPLAY1".into(), color::identity())],
+        ..MockDisplays::default()
     };
     let mut list = monitors(&mut backend).unwrap();
     let m = &mut list[0];
     assert_eq!(m.info().kind, DeviceKind::Monitor);
-    assert_eq!(m.info().support, Support::ReadOnly);
+    assert_eq!(m.info().support, Support::Verified);
     assert_eq!((m.info().vid, m.info().pid), (maker_code("GSM"), 0x5C8C));
     assert!(m.settings().is_none());
     let dm = m.display_mode().unwrap();
@@ -77,4 +78,32 @@ fn a_monitor_is_a_read_only_device_with_modes() {
         &backend.gamma_ramp(r"\\.\DISPLAY1").unwrap()
     ));
     assert!(backend.gamma_ramp(r"\\.\DISPLAY9").is_err());
+}
+
+#[test]
+fn the_mock_sets_desktops_and_restores_the_saved_layout() {
+    use om_core::{Desktop, Scaling};
+    let mut mon = info("GSM5C8C", "5&1a&0&UID4353", None);
+    mon.modes.push(Mode::new(1280, 960, 180_000));
+    let mut backend = MockDisplays {
+        monitors: vec![mon],
+        ..MockDisplays::default()
+    };
+    let lg = backend.monitors[0].gdi_name.clone();
+    let cs = Desktop::new(1280, 960, Scaling::Fullscreen);
+    backend.set_desktops(&[(lg.clone(), cs)]).unwrap();
+    assert_eq!(backend.monitors[0].current, Mode::new(1280, 960, 179_960));
+    // Not listed, integer, or a monitor that isn't there: refused, nothing changes.
+    let bad = [
+        Desktop::new(800, 600, Scaling::Aspect),
+        Desktop::new(1280, 960, Scaling::Integer),
+    ];
+    for d in bad {
+        assert!(backend.set_desktops(&[(lg.clone(), d)]).is_err());
+    }
+    assert!(backend.set_desktops(&[("nope".into(), cs)]).is_err());
+    assert_eq!(backend.sets.len(), 1);
+    backend.restore_layout().unwrap();
+    assert_eq!(backend.monitors[0].current, Mode::new(1920, 1080, 179_960));
+    assert_eq!(backend.restores, 1);
 }

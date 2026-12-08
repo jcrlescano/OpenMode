@@ -89,6 +89,7 @@ impl Rules {
             return;
         };
         let profile = rule.profile.clone();
+        let display = rule.display;
         let mut wait: HANDLE = std::ptr::null_mut();
         // SAFETY: valid process handle (SYNCHRONIZE); the callback only posts
         // a message; the pid is passed by value in the context pointer.
@@ -110,7 +111,7 @@ impl Rules {
             wait,
         });
         if !same {
-            apply_rule(engine, Some(profile));
+            apply_rule(engine, Some(profile), display);
         }
     }
 
@@ -118,7 +119,7 @@ impl Rules {
     pub fn on_exit(&mut self, pid: u32, engine: &Arc<Engine>) {
         if self.tracked.as_ref().is_some_and(|t| t.pid == pid) {
             self.tracked = None;
-            apply_rule(engine, None);
+            apply_rule(engine, None, false);
         }
     }
 
@@ -130,7 +131,7 @@ impl Rules {
             .is_none_or(|t| rules.iter().any(|r| r.enabled && r.profile == t.profile));
         if !still {
             self.tracked = None;
-            apply_rule(engine, None);
+            apply_rule(engine, None, false);
         }
     }
 }
@@ -208,7 +209,9 @@ pub fn running_apps() -> Vec<String> {
 }
 
 /// Applies a rule's profile (`None`: the rule ended) without blocking the tray.
-fn apply_rule(engine: &Arc<Engine>, profile_id: Option<String>) {
+/// `display`: the rule also switches the monitors' desktop; without it the
+/// profile's desktop entries are left out.
+fn apply_rule(engine: &Arc<Engine>, profile_id: Option<String>, display: bool) {
     let engine = Arc::clone(engine);
     std::thread::spawn(move || {
         let profile = match profile_id {
@@ -218,6 +221,12 @@ fn apply_rule(engine: &Arc<Engine>, profile_id: Option<String>) {
                 else {
                     return;
                 };
+                let mut p = p;
+                if !display {
+                    for d in p.devices.values_mut() {
+                        d.desktop = None;
+                    }
+                }
                 Some(p)
             }
             None => None,
@@ -235,6 +244,7 @@ mod tests {
             exe: exe.into(),
             profile: profile.into(),
             enabled,
+            display: false,
         }
     }
 

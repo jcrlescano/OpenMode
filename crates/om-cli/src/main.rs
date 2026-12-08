@@ -15,6 +15,7 @@ mod buttons;
 mod displays;
 mod lighting;
 mod onboard;
+mod run;
 mod spy;
 
 use std::process::ExitCode;
@@ -80,6 +81,7 @@ fn main() -> ExitCode {
         Some("buttons") => buttons::run(&args[1..]),
         Some("lighting") => lighting::run(&args[1..]),
         Some("displays") => displays::run(&args[1..]),
+        Some("run") => run::run(&args[1..]),
         Some("onboard") => onboard::run(&args[1..]),
         Some("desc") => match args.get(1) {
             Some(target) => desc(target),
@@ -87,9 +89,10 @@ fn main() -> ExitCode {
         },
         None | Some("help" | "-h" | "--help") => {
             print!(
-                "{USAGE}{}{}{}{}{}",
+                "{USAGE}{}{}{}{}{}{}",
                 buttons::USAGE,
                 displays::USAGE,
+                run::USAGE,
                 lighting::USAGE,
                 onboard::USAGE,
                 spy::USAGE

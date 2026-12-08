@@ -974,3 +974,201 @@ fn live_monitors_through_the_engine() {
     }
     println!("rescan took {took:?}");
 }
+
+/// A `MockDisplays` the test keeps a handle on.
+struct SharedMock(Rc<RefCell<om_display::MockDisplays>>);
+impl om_display::DisplayBackend for SharedMock {
+    fn monitors(&mut self) -> Result<Vec<om_display::MonitorInfo>> {
+        self.0.borrow_mut().monitors()
+    }
+    fn gamma_ramp(&mut self, gdi_name: &str) -> Result<om_protocols::color::Ramp> {
+        self.0.borrow_mut().gamma_ramp(gdi_name)
+    }
+    fn set_desktops(&mut self, changes: &[(String, Desktop)]) -> Result<()> {
+        self.0.borrow_mut().set_desktops(changes)
+    }
+    fn restore_layout(&mut self) -> Result<()> {
+        self.0.borrow_mut().restore_layout()
+    }
+}
+
+const LG: &str = "display:GSM5C8C/UID4353";
+const LG_OUT: &str = r"\.\DISPLAY1";
+
+/// The LG (1920 × 1080, also lists 1280 × 960) and the MSI.
+fn desk() -> Rc<RefCell<om_display::MockDisplays>> {
+    let mut lg = screen("GSM5C8C", "5&a&1&UID4353", LG_OUT, 1920, 1080, 179_998);
+    lg.modes.push(om_core::Mode::new(1280, 960, 180_000));
+    let msi = screen(
+        "MSI3DB6",
+        "5&a&1&UID4355",
+        r"\.\DISPLAY2",
+        3440,
+        1440,
+        144_000,
+    );
+    Rc::new(RefCell::new(om_display::MockDisplays {
+        monitors: vec![lg, msi],
+        ..Default::default()
+    }))
+}
+
+fn desktop_profile(id: &str, size: &str) -> Profile {
+    let (w, h) = size.split_once('x').unwrap();
+    Profile::parse(
+        id,
+        &format!(
+            "name = \"{id}\"\n[devices.\"{LG}\"]\nname = \"GSM5C8C\"\n\
+             desktop = {{ width = {w}, height = {h}, scaling = \"fullscreen\" }}\n"
+        ),
+    )
+    .unwrap()
+}
+
+fn temp_cache(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("om-engine-desk-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir.join("cache.toml")
+}
+
+fn lg_size(core: &Core) -> (u32, u32) {
+    let d = core
+        .snapshot()
+        .devices
+        .into_iter()
+        .find(|d| d.key.as_str() == LG)
+        .unwrap();
+    let c = d.display.unwrap().current;
+    (c.width, c.height)
+}
+
+#[test]
+fn a_profile_sets_the_desktop_once_and_no_profile_puts_it_back() {
+    let world = Shared::default();
+    let mock = desk();
+    let cache_path = temp_cache("profile");
+    let mut core = core_with(&world, Some(cache_path.clone()));
+    core.set_displays(Box::new(SharedMock(Rc::clone(&mock))));
+    core.rescan_displays();
+
+    let errors = core.apply_profile(Some(desktop_profile("cs2", "1280x960")), false);
+    assert!(errors.is_empty(), "{errors:?}");
+    let cs = Desktop::new(1280, 960, om_core::Scaling::Fullscreen);
+    assert_eq!(mock.borrow().sets, vec![vec![(LG_OUT.to_owned(), cs)]]);
+    assert_eq!(lg_size(&core), (1280, 960));
+    let lg = core
+        .snapshot()
+        .devices
+        .into_iter()
+        .find(|d| d.key.as_str() == LG)
+        .unwrap();
+    assert_eq!(lg.display.unwrap().desktop, Some(cs));
+    assert!(
+        std::fs::read_to_string(&cache_path)
+            .unwrap()
+            .contains("[desktops")
+    );
+
+    // Applying it again writes nothing.
+    core.apply_profile(Some(desktop_profile("cs2", "1280x960")), false);
+    assert_eq!(mock.borrow().sets.len(), 1);
+
+    // "Save current settings" keeps the desktop.
+    let saved = Profile::from_snapshot("now", &core.snapshot());
+    assert_eq!(saved.devices[LG].desktop, Some(cs.into()));
+
+    // A profile without a desktop (or none at all): Windows' layout.
+    core.apply_profile(None, false);
+    assert_eq!(mock.borrow().restores, 1);
+    assert_eq!(lg_size(&core), (1920, 1080));
+    assert!(core.cache.desktops.is_empty());
+}
+
+#[test]
+fn an_app_rule_switches_the_desktop_and_puts_it_back() {
+    let world = Shared::default();
+    let mock = desk();
+    let mut core = core_with(&world, None);
+    core.set_displays(Box::new(SharedMock(Rc::clone(&mock))));
+    core.rescan_displays();
+    core.apply_profile(Some(desktop_profile("dota", "1920x1080")), false);
+    // Dota at native: Windows' layout already has it; only remembered.
+    assert_eq!(mock.borrow().sets.len(), 1);
+
+    core.apply_profile(Some(desktop_profile("cs2", "1280x960")), true);
+    assert_eq!(lg_size(&core), (1280, 960));
+    // The rule ends: back to the hand-picked profile's desktop.
+    core.apply_profile(None, true);
+    assert_eq!(lg_size(&core), (1920, 1080));
+    assert_eq!(mock.borrow().sets.len(), 3);
+}
+
+#[test]
+fn sizes_the_monitor_doesnt_offer_and_integer_scaling_are_refused() {
+    let world = Shared::default();
+    let mock = desk();
+    let mut core = core_with(&world, None);
+    core.set_displays(Box::new(SharedMock(Rc::clone(&mock))));
+    core.rescan_displays();
+    let errors = core.apply_profile(Some(desktop_profile("x", "800x600")), false);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("isn't offered"));
+    let mut p = desktop_profile("x", "1280x960");
+    p.devices
+        .get_mut(LG)
+        .unwrap()
+        .desktop
+        .as_mut()
+        .unwrap()
+        .scaling = crate::profiles::ScalingName::Integer;
+    let errors = core.apply_profile(Some(p), false);
+    assert!(errors[0].contains("integer"), "{errors:?}");
+    assert!(mock.borrow().sets.is_empty());
+}
+
+#[test]
+fn a_crash_is_repaired_on_the_next_start_and_exit_leaves_nothing() {
+    let world = Shared::default();
+    let cache_path = temp_cache("crash");
+    let mut cache = Cache::default();
+    cache.desktops.insert(
+        LG.into(),
+        Desktop::new(1280, 960, om_core::Scaling::Fullscreen).into(),
+    );
+    cache.save(&cache_path).unwrap();
+
+    let mock = desk();
+    let mut core = core_with(&world, Some(cache_path.clone()));
+    core.set_displays(Box::new(SharedMock(Rc::clone(&mock))));
+    assert_eq!(mock.borrow().restores, 1, "repaired at start");
+    assert!(
+        !std::fs::read_to_string(&cache_path)
+            .unwrap()
+            .contains("desktops")
+    );
+
+    core.rescan_displays();
+    core.apply_profile(Some(desktop_profile("cs2", "1280x960")), false);
+    core.stop_all();
+    assert_eq!(mock.borrow().restores, 2, "put back on exit");
+    assert_eq!(mock.borrow().monitors[0].current.width, 1920);
+}
+
+#[test]
+fn a_monitor_that_arrives_gets_the_profiles_desktop() {
+    let world = Shared::default();
+    let mock = desk();
+    let lg = mock.borrow_mut().monitors.remove(0);
+    let mut core = core_with(&world, None);
+    core.set_displays(Box::new(SharedMock(Rc::clone(&mock))));
+    core.rescan_displays();
+    let errors = core.apply_profile(Some(desktop_profile("cs2", "1280x960")), false);
+    assert!(errors.is_empty(), "away: nothing to do yet");
+    assert!(mock.borrow().sets.is_empty());
+
+    mock.borrow_mut().monitors.insert(0, lg);
+    core.rescan_displays();
+    assert_eq!(mock.borrow().sets.len(), 1);
+    assert_eq!(lg_size(&core), (1280, 960));
+}

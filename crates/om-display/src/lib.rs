@@ -2,11 +2,13 @@
 //! monitors Windows has active, and each becomes a [`Monitor`] `Device` with
 //! the [`DisplayMode`] capability.
 //!
-//! Phase A is read-only: identity, the mode list, the current mode and the
-//! current gamma ramp. Nothing here changes a display.
+//! Reads identity, the mode list, the current mode and the gamma ramp. The
+//! one write is the desktop size and GPU scaling of each monitor
+//! ([`DisplayBackend::set_desktops`], DISPLAY-MODES-PLAN.md): always
+//! temporary, undone by [`DisplayBackend::restore_layout`].
 
 use om_core::{
-    Device, DeviceInfo, DeviceKey, DeviceKind, DisplayMode, Error, Mode, Result, Support,
+    Desktop, Device, DeviceInfo, DeviceKey, DeviceKind, DisplayMode, Error, Mode, Result, Support,
 };
 use om_protocols::color::Ramp;
 use om_protocols::edid::Edid;
@@ -88,6 +90,19 @@ pub trait DisplayBackend {
 
     /// The current gamma ramp of the monitor on GDI source `gdi_name`.
     fn gamma_ramp(&mut self, gdi_name: &str) -> Result<Ramp>;
+
+    /// Sets the desktop size and scaling of each listed monitor (by GDI
+    /// name) in one call, keeping its signal. Validated first; temporary:
+    /// never saved as Windows' own layout.
+    fn set_desktops(&mut self, changes: &[(String, Desktop)]) -> Result<()> {
+        let _ = changes;
+        Err(Error::Unsupported)
+    }
+
+    /// Every monitor back to Windows' saved layout (what a reboot gives).
+    fn restore_layout(&mut self) -> Result<()> {
+        Err(Error::Unsupported)
+    }
 }
 
 /// One monitor as a `Device`. It holds what the backend read; a rescan
@@ -112,8 +127,8 @@ impl Monitor {
                 kind: DeviceKind::Monitor,
                 vid,
                 pid,
-                // Phase A only reads; nothing can be written yet.
-                support: Support::ReadOnly,
+                // Desktop size and scaling: checked on the LG (spike S9).
+                support: Support::Verified,
             },
             monitor,
         }
@@ -158,6 +173,25 @@ pub struct MockDisplays {
     pub monitors: Vec<MonitorInfo>,
     /// Ramps by GDI name; missing means the read fails.
     pub ramps: Vec<(String, Ramp)>,
+    /// Each `set_desktops` call, in order.
+    pub sets: Vec<Vec<(String, Desktop)>>,
+    /// How many times `restore_layout` was called.
+    pub restores: usize,
+    /// Windows' saved layout: what `restore_layout` brings back (by GDI
+    /// name). Filled from `monitors` on the first write.
+    pub saved: Vec<(String, Mode)>,
+}
+
+impl MockDisplays {
+    fn remember_saved(&mut self) {
+        if self.saved.is_empty() {
+            self.saved = self
+                .monitors
+                .iter()
+                .map(|m| (m.gdi_name.clone(), m.current))
+                .collect();
+        }
+    }
 }
 
 impl DisplayBackend for MockDisplays {
@@ -171,6 +205,42 @@ impl DisplayBackend for MockDisplays {
             .find(|(n, _)| n == gdi_name)
             .map(|(_, r)| *r)
             .ok_or(Error::Disconnected)
+    }
+
+    fn set_desktops(&mut self, changes: &[(String, Desktop)]) -> Result<()> {
+        self.remember_saved();
+        for (gdi, d) in changes {
+            let m = self
+                .monitors
+                .iter()
+                .find(|m| &m.gdi_name == gdi)
+                .ok_or(Error::Disconnected)?;
+            if d.scaling == om_core::Scaling::Integer {
+                return Err(Error::Unsupported);
+            }
+            if !d.listed_in(&m.modes) {
+                return Err(Error::InvalidValue(format!("{gdi}: {d} isn't listed")));
+            }
+        }
+        for (gdi, d) in changes {
+            if let Some(m) = self.monitors.iter_mut().find(|m| &m.gdi_name == gdi) {
+                m.current.width = d.width;
+                m.current.height = d.height;
+            }
+        }
+        self.sets.push(changes.to_vec());
+        Ok(())
+    }
+
+    fn restore_layout(&mut self) -> Result<()> {
+        self.remember_saved();
+        for (gdi, mode) in &self.saved {
+            if let Some(m) = self.monitors.iter_mut().find(|m| &m.gdi_name == gdi) {
+                m.current = *mode;
+            }
+        }
+        self.restores += 1;
+        Ok(())
     }
 }
 

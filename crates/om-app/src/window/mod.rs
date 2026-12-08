@@ -32,6 +32,8 @@ pub const TITLE: &str = "OpenMode";
 pub enum Msg {
     Snapshot {
         devices: Vec<DeviceDto>,
+        /// Active monitors (Profiles page).
+        monitors: Vec<DeviceDto>,
         /// The profile in force, if any.
         profile: Option<ProfileDto>,
         /// Id of the hand-picked profile.
@@ -60,15 +62,18 @@ fn spawn_reader(tx: UnboundedSender<Msg>) {
             loop {
                 match ev.read_event() {
                     Ok(Some(Event::Snapshot {
-                        mut devices,
+                        devices,
                         profile,
                         base_profile,
                         ..
                     })) => {
-                        // No monitor page yet (MONITORS-PLAN phase D).
-                        devices.retain(|d| d.kind != "monitor");
+                        // Monitors have no device page; they show on the
+                        // Profiles page only.
+                        let (monitors, devices): (Vec<_>, Vec<_>) =
+                            devices.into_iter().partition(|d| d.kind == "monitor");
                         let msg = Msg::Snapshot {
                             devices,
+                            monitors,
                             profile,
                             base: base_profile,
                         };

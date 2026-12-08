@@ -27,10 +27,14 @@ use crate::win;
 mod buttons_page;
 #[path = "color_picker.rs"]
 mod color_picker;
+#[path = "dropdown.rs"]
+mod dropdown;
 #[path = "eq_page.rs"]
 mod eq_page;
 #[path = "line_edit.rs"]
 mod line_edit;
+#[path = "monitor_page.rs"]
+mod monitor_page;
 #[path = "profiles_page.rs"]
 mod profiles_page;
 
@@ -137,7 +141,7 @@ struct Drag {
     start: i64,
 }
 
-/// A confirmation waiting for the user (untested device or setting, host mode).
+/// A confirmation waiting for the user (an untested equalizer, host mode).
 struct Pending {
     device: String,
     /// Goes into `Root::confirmed` once the user agrees ("" = ask every time).
@@ -154,13 +158,15 @@ pub struct Root {
     low: u8,
     critical: u8,
     devices: Vec<DeviceDto>,
+    /// Active monitors: on the Profiles page only.
+    monitors: Vec<DeviceDto>,
     selected: Option<String>,
     loaded: bool,
     lost: Option<String>,
     /// Tags of writes in flight (`device|setting`), shown as disabled.
     busy: HashSet<String>,
     error: Option<String>,
-    /// Untested devices the user agreed to change this session.
+    /// Confirmations the user agreed to this session (`Pending::confirm`).
     confirmed: HashSet<String>,
     pending: Option<Pending>,
     jobs: mpsc::Sender<Job>,
@@ -196,6 +202,8 @@ pub struct Root {
     prof: profiles_page::State,
     /// The mouse's Buttons sub-page (M9): see buttons_page.rs.
     btn: buttons_page::State,
+    /// The dropdown whose list is open, by id (dropdown.rs).
+    menu_for: Option<String>,
 }
 
 impl Root {
@@ -257,6 +265,7 @@ impl Root {
             low: config.low_battery_percent,
             critical: config.critical_battery_percent,
             devices: Vec::new(),
+            monitors: Vec::new(),
             selected: None,
             loaded: false,
             lost: None,
@@ -282,6 +291,7 @@ impl Root {
             focused: None,
             prof: profiles_page::State::default(),
             btn: buttons_page::State::default(),
+            menu_for: None,
         };
         root.retheme(cx);
         root.load_profiles();
@@ -333,10 +343,12 @@ impl Root {
         match msg {
             Msg::Snapshot {
                 devices,
+                monitors,
                 profile,
                 base,
             } => {
                 self.devices = devices;
+                self.monitors = monitors;
                 self.prof.active = profile;
                 self.prof.base = base;
                 self.loaded = true;
@@ -347,10 +359,12 @@ impl Root {
                     self.color_pending = None;
                 }
                 self.lost = None;
-                let still_there = self
-                    .selected
-                    .as_ref()
-                    .is_some_and(|k| self.devices.iter().any(|d| &d.key == k));
+                let still_there = self.selected.as_ref().is_some_and(|k| {
+                    self.devices
+                        .iter()
+                        .chain(&self.monitors)
+                        .any(|d| &d.key == k)
+                });
                 if !still_there {
                     // Debug builds: OP_WINDOW_SELECT=<part of a name> picks the first page.
                     let wanted = cfg!(debug_assertions)
@@ -373,17 +387,9 @@ impl Root {
                     && std::env::var("OP_WINDOW_PREVIEW").is_ok_and(|v| v == "confirm")
                     && let Some(d) = self.device()
                 {
-                    self.pending = Some(Pending {
-                        device: d.key.clone(),
-                        confirm: String::new(),
-                        reqs: vec![("preview".into(), Request::Refresh)],
-                        title: "Change an untested device?".into(),
-                        body: format!(
-                            "{} hasn't been verified with OpenMode yet. Each change is read back from the device afterwards, so the page always shows what the device really has.",
-                            d.name
-                        ),
-                        action: "Apply".into(),
-                    });
+                    let mut p = host_mode_pending(&d.key, "preview");
+                    p.reqs = vec![("preview".into(), Request::Refresh)];
+                    self.pending = Some(p);
                 }
             }
             Msg::Lost(m) => self.lost = Some(m),
@@ -405,7 +411,10 @@ impl Root {
 
     fn device(&self) -> Option<&DeviceDto> {
         let k = self.selected.as_ref()?;
-        self.devices.iter().find(|d| &d.key == k)
+        self.devices
+            .iter()
+            .chain(&self.monitors)
+            .find(|d| &d.key == k)
     }
 
     fn send(&mut self, tag: String, req: Request) {
@@ -417,28 +426,16 @@ impl Root {
         }
     }
 
-    /// Sends a write, asking first for untested devices (once per session).
+    /// Sends a write.
     fn write(&mut self, dev: &DeviceDto, tag: String, req: Request) {
         self.write_all(dev, None, vec![(tag, req)]);
     }
 
-    /// Sends writes, asking first (once per session) for an untested device
-    /// or, with `untested = Some(what)`, an untested feature of this one.
+    /// Sends writes. With `untested = Some(what)` (the equalizer on a headset
+    /// it isn't confirmed on, which can't be read back) it asks first, once
+    /// per session, because a wrong value could be loud. Untested devices
+    /// aren't asked about: the README lists what is verified.
     fn write_all(&mut self, dev: &DeviceDto, untested: Option<&str>, reqs: Vec<(String, Request)>) {
-        if dev.support == "untested" && !self.confirmed.contains(&dev.key) {
-            self.pending = Some(Pending {
-                device: dev.key.clone(),
-                confirm: dev.key.clone(),
-                reqs,
-                title: "Change an untested device?".into(),
-                body: format!(
-                    "{} hasn't been verified with OpenMode yet. Each change is read back from the device afterwards, so the page always shows what the device really has.",
-                    dev.name
-                ),
-                action: "Apply".into(),
-            });
-            return;
-        }
         let feature = format!("{}|untested", dev.key);
         if let Some(what) = untested
             && !self.confirmed.contains(&feature)
@@ -1243,17 +1240,24 @@ impl Root {
     fn sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = self.t;
         let mut rows = Vec::new();
-        for d in &self.devices {
+        for d in self.devices.iter().chain(&self.monitors) {
             let selected = matches!(self.page, Page::Device | Page::Equalizer)
                 && self.selected.as_ref() == Some(&d.key);
             let (_, _, pct, color) = self.gauge_state(d);
-            let meta = match d.connection.as_str() {
-                "connected" => d
+            let meta = match (&d.display, d.connection.as_str()) {
+                // A monitor: its desktop size now.
+                (Some(m), _) => {
+                    let (w, h) = m
+                        .desktop
+                        .map_or((m.current.width, m.current.height), |e| (e.width, e.height));
+                    format!("{w}×{h}")
+                }
+                (None, "connected") => d
                     .battery
                     .as_ref()
                     .filter(|b| b.charge == "charging" || b.charge == "charging_slow")
                     .map_or_else(|| d.vendor.clone(), |_| "Charging".to_owned()),
-                "asleep" => "Asleep".to_owned(),
+                (None, "asleep") => "Asleep".to_owned(),
                 _ => "Disconnected".to_owned(),
             };
             let name_color = if d.connection == "connected" {
@@ -1696,10 +1700,8 @@ impl Root {
             "asleep" => (t.ink_muted, t.surface_2, "Asleep"),
             _ => (t.ink_muted, t.surface_2, "Disconnected"),
         };
-        let mut pills = vec![self.pill(conn_text, conn_fg, conn_bg)];
-        if d.support == "untested" {
-            pills.push(self.pill("Untested", t.warn, t.warn_soft));
-        }
+        // No "Untested" tag: the README lists what is verified.
+        let pills = vec![self.pill(conn_text, conn_fg, conn_bg)];
         // Caption next to the pills: vendor, and the mouse's mode if it has one.
         let mode = d
             .settings
@@ -2034,7 +2036,9 @@ impl Render for Root {
         } else if !self.loaded {
             self.message("Connecting…", "Reading your devices.", cx, false)
         } else if let Some(d) = self.device().cloned() {
-            if self.btn.open {
+            if d.display.is_some() {
+                self.monitor_page(&d, cx)
+            } else if self.btn.open {
                 self.buttons_page(&d, cx)
             } else if self.page == Page::Equalizer && !eq_page::bands(&d).is_empty() {
                 self.eq_page(&d, cx)
@@ -2073,6 +2077,7 @@ impl Render for Root {
                 if this.btn.recording {
                     this.btn.recording = false;
                 } else if this.drag.take().is_none()
+                    && !this.close_dropdown()
                     && !this.close_profile_menu()
                     && !this.cancel_profile_edit()
                 {
@@ -2092,6 +2097,10 @@ impl Render for Root {
                 cx.listener(|this, _: &MouseDownEvent, _, cx| {
                     if this.kb {
                         this.kb = false;
+                        cx.notify();
+                    }
+                    // A click outside a dropdown closes its list.
+                    if this.close_dropdown() {
                         cx.notify();
                     }
                     // A click outside the profile switcher closes its list.

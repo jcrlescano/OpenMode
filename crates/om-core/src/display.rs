@@ -63,6 +63,104 @@ impl fmt::Display for Mode {
     }
 }
 
+/// How the GPU fits a desktop smaller than the monitor's signal: the four
+/// choices of the NVIDIA panel's "Adjust desktop size and position".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Scaling {
+    /// Keep the shape, black bars where it doesn't fill (4:3 on 16:9).
+    Aspect,
+    /// Stretch to fill the whole screen.
+    Fullscreen,
+    /// One desktop pixel per screen pixel, centred, black border.
+    None,
+    /// Whole multiples only (NVIDIA, Turing and newer). Not supported yet.
+    Integer,
+}
+
+impl Scaling {
+    pub const ALL: [Scaling; 4] = [
+        Scaling::Aspect,
+        Scaling::Fullscreen,
+        Scaling::None,
+        Scaling::Integer,
+    ];
+
+    /// The name used in profile files and on the command line.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Scaling::Aspect => "aspect",
+            Scaling::Fullscreen => "fullscreen",
+            Scaling::None => "none",
+            Scaling::Integer => "integer",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|x| x.as_str().eq_ignore_ascii_case(s.trim()))
+    }
+}
+
+impl fmt::Display for Scaling {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Scaling::Aspect => "aspect ratio",
+            Scaling::Fullscreen => "full-screen",
+            Scaling::None => "no scaling",
+            Scaling::Integer => "integer scaling",
+        })
+    }
+}
+
+/// A desktop size for one monitor and how the GPU scales it to the signal.
+/// The signal itself (and so the refresh rate) doesn't change
+/// (DISPLAY-MODES-PLAN §4, spike S9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Desktop {
+    pub width: u32,
+    pub height: u32,
+    pub scaling: Scaling,
+}
+
+impl Desktop {
+    pub const fn new(width: u32, height: u32, scaling: Scaling) -> Self {
+        Self {
+            width,
+            height,
+            scaling,
+        }
+    }
+
+    /// Parses `1280x960` (full-screen) or `1280x960 aspect`.
+    pub fn parse(s: &str) -> Option<Self> {
+        let mut parts = s.split_whitespace();
+        let (w, h) = parts.next()?.split_once(['x', 'X', '×'])?;
+        let scaling = match parts.next() {
+            Some(x) => Scaling::parse(x)?,
+            None => Scaling::Fullscreen,
+        };
+        if parts.next().is_some() {
+            return None;
+        }
+        let (w, h): (u32, u32) = (w.parse().ok()?, h.parse().ok()?);
+        (w > 0 && h > 0).then_some(Self::new(w, h, scaling))
+    }
+
+    /// True if `modes` lists this size (any refresh rate).
+    pub fn listed_in(&self, modes: &[Mode]) -> bool {
+        modes
+            .iter()
+            .any(|m| m.width == self.width && m.height == self.height)
+    }
+}
+
+impl fmt::Display for Desktop {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} × {}, {}", self.width, self.height, self.scaling)
+    }
+}
+
 /// A monitor's resolution and refresh rate.
 ///
 /// Changing the mode is not here: the engine sets every monitor's mode in
@@ -92,6 +190,26 @@ mod tests {
         assert!(Mode::parse("1920x1080").is_none());
         assert!(Mode::parse("1920x1080@0").is_none());
         assert!(Mode::parse("axb@60").is_none());
+    }
+
+    #[test]
+    fn parses_and_shows_desktops() {
+        let d = Desktop::parse("1280x960").unwrap();
+        assert_eq!(d, Desktop::new(1280, 960, Scaling::Fullscreen));
+        assert_eq!(d.to_string(), "1280 × 960, full-screen");
+        assert_eq!(
+            Desktop::parse("1280×960 Aspect").unwrap().scaling,
+            Scaling::Aspect
+        );
+        assert!(Desktop::parse("1280x960 stretched").is_none());
+        assert!(Desktop::parse("1280x960 none extra").is_none());
+        assert!(Desktop::parse("0x960").is_none());
+        for s in Scaling::ALL {
+            assert_eq!(Scaling::parse(s.as_str()), Some(s));
+        }
+        let modes = [Mode::new(1280, 960, 180_000)];
+        assert!(d.listed_in(&modes));
+        assert!(!Desktop::new(1280, 720, Scaling::None).listed_in(&modes));
     }
 
     #[test]

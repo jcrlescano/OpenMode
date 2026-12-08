@@ -1,19 +1,23 @@
 //! Windows monitors: CCD (`QueryDisplayConfig`) for the active paths and
 //! their exact refresh rates, GDI for the mode list, the GPU name and the
-//! gamma ramp, and the registry for the EDID. Read-only.
+//! gamma ramp, and the registry for the EDID. Writes only desktop sizes and
+//! scaling (`set_desktops`), never to Windows' saved layout.
 
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 
-use om_core::{Error, Mode, Result};
+use om_core::{Desktop, Error, Mode, Result, Scaling};
 use om_protocols::color::{self, Ramp};
 use windows_sys::Win32::Devices::Display::{
     DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO, DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
     DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, DISPLAYCONFIG_DEVICE_INFO_HEADER,
     DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO, DISPLAYCONFIG_MODE_INFO,
-    DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE, DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
+    DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE, DISPLAYCONFIG_PATH_INFO,
+    DISPLAYCONFIG_SCALING_ASPECTRATIOCENTEREDMAX, DISPLAYCONFIG_SCALING_CENTERED,
+    DISPLAYCONFIG_SCALING_STRETCHED, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
     DISPLAYCONFIG_TARGET_DEVICE_NAME, DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes,
-    QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
+    QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig, SDC_ALLOW_CHANGES, SDC_APPLY,
+    SDC_USE_DATABASE_CURRENT, SDC_USE_SUPPLIED_DISPLAY_CONFIG, SDC_VALIDATE, SetDisplayConfig,
 };
 use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -285,6 +289,81 @@ impl DisplayBackend for WinDisplays {
         }
         Ok(color::from_flat(&flat))
     }
+
+    fn set_desktops(&mut self, changes: &[(String, Desktop)]) -> Result<()> {
+        if changes.is_empty() {
+            return Ok(());
+        }
+        let (mut paths, mut modes) = query()?;
+        let mut found = 0;
+        for p in &mut paths {
+            let name = source_name(p)?;
+            let Some((_, d)) = changes.iter().find(|(g, _)| *g == name) else {
+                continue;
+            };
+            p.targetInfo.scaling = ccd_scaling(d.scaling)?;
+            // SAFETY: a plain index field (not the virtual-mode-aware variant).
+            let si = unsafe { p.sourceInfo.Anonymous.modeInfoIdx } as usize;
+            let m = modes
+                .get_mut(si)
+                .filter(|m| m.infoType == DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE)
+                .ok_or_else(|| Error::Io(format!("{name} has no desktop mode")))?;
+            // `infoType` says this is the source mode. Only the desktop size
+            // changes; the target mode (the signal) is kept, so the GPU scales.
+            m.Anonymous.sourceMode.width = d.width;
+            m.Anonymous.sourceMode.height = d.height;
+            found += 1;
+        }
+        if found != changes.len() {
+            return Err(Error::Disconnected);
+        }
+        // Validated first; never saved to Windows' database (temporary).
+        let base = SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES;
+        set_config(&paths, &modes, base | SDC_VALIDATE)
+            .map_err(|e| Error::InvalidValue(format!("Windows refuses this layout: {e}")))?;
+        set_config(&paths, &modes, base | SDC_APPLY)
+    }
+
+    fn restore_layout(&mut self) -> Result<()> {
+        // SAFETY: no arrays are passed with SDC_USE_DATABASE_CURRENT.
+        let rc =
+            unsafe { SetDisplayConfig(0, null(), 0, null(), SDC_APPLY | SDC_USE_DATABASE_CURRENT) };
+        if rc != 0 {
+            return Err(win_err("SetDisplayConfig(saved layout)", rc as u32));
+        }
+        Ok(())
+    }
+}
+
+/// The CCD value for `s`. Integer scaling isn't in CCD (it's NVIDIA's own).
+fn ccd_scaling(s: Scaling) -> Result<i32> {
+    Ok(match s {
+        Scaling::Aspect => DISPLAYCONFIG_SCALING_ASPECTRATIOCENTEREDMAX,
+        Scaling::Fullscreen => DISPLAYCONFIG_SCALING_STRETCHED,
+        Scaling::None => DISPLAYCONFIG_SCALING_CENTERED,
+        Scaling::Integer => return Err(Error::Unsupported),
+    })
+}
+
+fn set_config(
+    paths: &[DISPLAYCONFIG_PATH_INFO],
+    modes: &[DISPLAYCONFIG_MODE_INFO],
+    flags: u32,
+) -> Result<()> {
+    // SAFETY: each array goes with its own length.
+    let rc = unsafe {
+        SetDisplayConfig(
+            paths.len() as u32,
+            paths.as_ptr(),
+            modes.len() as u32,
+            modes.as_ptr(),
+            flags,
+        )
+    };
+    if rc != 0 {
+        return Err(win_err("SetDisplayConfig", rc as u32));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

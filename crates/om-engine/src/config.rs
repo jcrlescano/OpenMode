@@ -38,6 +38,11 @@ pub struct AppRule {
     pub profile: String,
     #[serde(default = "yes")]
     pub enabled: bool,
+    /// Also switch the monitors' desktop size and scaling (off by default:
+    /// DISPLAY-MODES-PLAN §3). Without it the rule's profile leaves them as
+    /// they are.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub display: bool,
 }
 
 fn yes() -> bool {
@@ -133,6 +138,11 @@ pub struct Cache {
     /// each time the device connects.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sent: BTreeMap<String, BTreeMap<String, crate::profiles::ProfileValue>>,
+    /// Monitors whose desktop OpenMode changed, with what it set (by key).
+    /// Windows can't report scaling back, and after a crash these are put
+    /// back to Windows' saved layout on the next start.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub desktops: BTreeMap<String, crate::profiles::DesktopEntry>,
 }
 
 impl Cache {
@@ -278,6 +288,7 @@ mod tests {
         assert_eq!(c.profile.as_deref(), Some("work"));
         let r = &c.rules[0];
         assert!(r.enabled);
+        assert!(!r.display, "rules leave monitors alone unless asked");
         assert!(r.matches(
             r"C:\Riot Games\VALORANT\live\ShooterGame\Binaries\Win64\valorant-win64-shipping.exe"
         ));

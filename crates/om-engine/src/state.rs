@@ -63,6 +63,9 @@ pub struct DisplayInfo {
     /// How far the gamma ramp is from neutral, in 16-bit levels (0 =
     /// neutral); `None` if it couldn't be read.
     pub ramp_offset: Option<u16>,
+    /// The desktop size and scaling OpenMode set (Windows can't report the
+    /// scaling back); `None`: Windows' own layout.
+    pub desktop: Option<om_core::Desktop>,
 }
 
 /// DPI stages cycled by a button (docs/protocols/logitech-hidpp.md).

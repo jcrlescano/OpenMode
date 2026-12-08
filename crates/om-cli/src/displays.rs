@@ -15,9 +15,20 @@ om displays [--modes] [--edid]
     om displays MONITOR vibrance LEVEL | hue DEGREES
                               NVIDIA only: set digital vibrance (0-100, 50 =
                               neutral) or hue (0-359) and read it back.
+    om displays MONITOR desktop WxH [aspect|fullscreen|none]
+                              Set a temporary desktop size and GPU scaling
+                              (default full-screen); the signal and refresh
+                              rate stay as they are.
+    om displays restore       Every monitor back to Windows' saved layout.
 ";
 
 pub fn run(args: &[String]) -> Result<(), String> {
+    #[cfg(windows)]
+    match args.first().map(String::as_str) {
+        Some("restore") => return desktop::restore(),
+        _ if args.get(1).map(String::as_str) == Some("desktop") => return desktop::set(args),
+        _ => {}
+    }
     if let [monitor, what, value] = args {
         return set_color(monitor, what, value);
     }
@@ -248,4 +259,54 @@ fn set_color(monitor: &str, what: &str, value: &str) -> Result<(), String> {
 #[cfg(not(windows))]
 fn set_color(_: &str, _: &str, _: &str) -> Result<(), String> {
     Err("vibrance and hue need Windows and an NVIDIA GPU".into())
+}
+
+/// `om displays MONITOR desktop WxH [SCALING]` and `om displays restore`.
+#[cfg(windows)]
+mod desktop {
+    use om_core::{Desktop, Device};
+    use om_display::DisplayBackend;
+
+    pub fn restore() -> Result<(), String> {
+        om_display::WinDisplays::new()
+            .restore_layout()
+            .map_err(|e| e.to_string())?;
+        println!("every monitor is back to Windows' saved layout");
+        Ok(())
+    }
+
+    pub fn set(args: &[String]) -> Result<(), String> {
+        let usage = "usage: om displays MONITOR desktop WxH [aspect|fullscreen|none]";
+        let (Some(monitor), Some(size)) = (args.first(), args.get(2)) else {
+            return Err(usage.into());
+        };
+        let text = args[2..].join(" ");
+        let d = Desktop::parse(&text).ok_or_else(|| format!("`{size}`: {usage}"))?;
+        let mut backend = om_display::WinDisplays::new();
+        let want = monitor.to_lowercase();
+        let m = om_display::monitors(&mut backend)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .find(|m| {
+                m.info().name.to_lowercase().contains(&want)
+                    || m.info().key.as_str().to_lowercase().contains(&want)
+            })
+            .ok_or_else(|| format!("no active monitor matches `{monitor}` (see `om displays`)"))?;
+        if !d.listed_in(&m.monitor.modes) {
+            return Err(format!(
+                "{} doesn't list {} × {} (see `om displays --modes`)",
+                m.info().name,
+                d.width,
+                d.height
+            ));
+        }
+        backend
+            .set_desktops(&[(m.monitor.gdi_name.clone(), d)])
+            .map_err(|e| e.to_string())?;
+        println!(
+            "{}: desktop {d} (temporary: `om displays restore` or a reboot undoes it)",
+            m.info().name
+        );
+        Ok(())
+    }
 }

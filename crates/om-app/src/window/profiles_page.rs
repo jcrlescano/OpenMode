@@ -16,7 +16,7 @@ use gpui::{
 };
 use om_engine::AppRule;
 use om_engine::ipc::{DeviceDto, KindDto, ProfileDto, Request};
-use om_engine::profiles::{self, Profile, ProfileValue};
+use om_engine::profiles::{self, DesktopEntry, Profile, ProfileValue};
 
 use super::line_edit::LineEdit;
 use super::{Page, Root, c, fonts, s};
@@ -201,7 +201,13 @@ impl Root {
             self.update_config(|c| c.rules.retain(|r| r.profile != id));
         }
         if self.prof.base.as_deref() == Some(id.as_str()) {
-            self.send("profile".into(), Request::ApplyProfile { id: None });
+            self.send(
+                "profile".into(),
+                Request::ApplyProfile {
+                    id: None,
+                    by_rule: false,
+                },
+            );
         }
         self.prof.selected = None;
         self.reload_profiles();
@@ -291,6 +297,7 @@ impl Root {
                 exe,
                 profile: id,
                 enabled: true,
+                display: false,
             });
         });
     }
@@ -459,7 +466,13 @@ impl Root {
         let id = p.id.clone();
         let use_btn = if in_use {
             self.button("prof-stop", "Stop using", false, true, cx, |this, _| {
-                this.send("profile".into(), Request::ApplyProfile { id: None });
+                this.send(
+                    "profile".into(),
+                    Request::ApplyProfile {
+                        id: None,
+                        by_rule: false,
+                    },
+                );
             })
         } else {
             self.button(
@@ -473,6 +486,7 @@ impl Root {
                         "profile".into(),
                         Request::ApplyProfile {
                             id: Some(id.clone()),
+                            by_rule: false,
                         },
                     );
                 },
@@ -547,6 +561,9 @@ impl Root {
                 .or_else(|| dp.name.clone())
                 .unwrap_or_else(|| key.clone());
             let mut pairs: Vec<(String, String)> = Vec::new();
+            if let Some(e) = dp.desktop {
+                pairs.push(("Resolution".into(), super::monitor_page::desktop_text(e)));
+            }
             if let Some(x) = dp.dpi {
                 pairs.push(("DPI".into(), format!("{x} DPI")));
             }
@@ -585,10 +602,59 @@ impl Root {
                 div()
                     .text_size(px(12.))
                     .text_color(c(t.ink_muted))
-                    .child("A profile keeps what you set on each device's page. Change things there, then Save current settings here."),
+                    .child("A profile keeps what you set on each device's page. Change things there, then Save current settings here. A monitor's resolution is kept in the profile in use as soon as you pick it."),
             );
         }
         panel.into_any_element()
+    }
+
+    /// Sets (or with `None` removes) monitor `key`'s desktop in profile `id`,
+    /// saves the file, and applies it again if the profile is in use.
+    pub(super) fn set_desktop(
+        &mut self,
+        id: &str,
+        key: &str,
+        name: &str,
+        desktop: Option<DesktopEntry>,
+    ) {
+        let Some(d) = dir() else {
+            return;
+        };
+        let Some(mut p) = self.prof.list.iter().find(|p| p.id == id).cloned() else {
+            return;
+        };
+        // Drop an entry stored under an older key for the same monitor.
+        p.devices.retain(|k, dp| {
+            k == key || !(k.starts_with("display:") && dp.name.as_deref() == Some(name))
+        });
+        let dp = p.devices.entry(key.to_owned()).or_default();
+        dp.name = Some(name.to_owned());
+        dp.desktop = desktop;
+        if dp.is_empty() {
+            p.devices.remove(key);
+        }
+        if let Err(e) = profiles::save(&d, &p) {
+            return self.fail(e);
+        }
+        self.reload_profiles();
+        // The profile in force (picked or by an app rule) takes it at once.
+        let by_rule = match self.prof.active.as_ref() {
+            Some(a) if a.id == id => a.by_rule,
+            _ => return,
+        };
+        self.send(
+            "profile".into(),
+            Request::ApplyProfile {
+                id: Some(id.to_owned()),
+                by_rule,
+            },
+        );
+    }
+
+    /// The profile in force, if its file is in the list.
+    pub(super) fn profile_in_use(&self) -> Option<&Profile> {
+        let id = &self.prof.active.as_ref()?.id;
+        self.prof.list.iter().find(|p| &p.id == id)
     }
 
     fn rules_panel(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -690,6 +756,26 @@ impl Root {
                         })
                     },
                 );
+                // Off by default: the resolution changes after the game is
+                // already in front (DISPLAY-MODES-PLAN §3).
+                let res = self.button(
+                    s(format!("rule-res-{i}")),
+                    if r.display {
+                        "Resolution: switches"
+                    } else {
+                        "Resolution: stays"
+                    },
+                    false,
+                    true,
+                    cx,
+                    move |this, _| {
+                        this.update_config(|c| {
+                            if let Some(r) = c.rules.get_mut(i) {
+                                r.display = !r.display;
+                            }
+                        })
+                    },
+                );
                 let label = format!("When {} is in front", r.exe);
                 let hint = format!("Switch to {target}. Switch back to {back} when it closes.");
                 self.row(
@@ -699,6 +785,7 @@ impl Root {
                         .flex()
                         .items_center()
                         .gap(px(12.))
+                        .child(res)
                         .child(remove)
                         .child(toggle)
                         .into_any_element(),
@@ -823,7 +910,13 @@ impl Root {
                 .child(div().min_w(px(0.)).truncate().child(s(label)))
                 .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
                     this.prof.menu_open = false;
-                    this.send("profile".into(), Request::ApplyProfile { id: id.clone() });
+                    this.send(
+                        "profile".into(),
+                        Request::ApplyProfile {
+                            id: id.clone(),
+                            by_rule: false,
+                        },
+                    );
                     cx.notify();
                 }));
             menu = menu.child(self.focusable(&key, item, cx));
@@ -1006,6 +1099,20 @@ impl Root {
 
 /// A profile value as people read it, using the device's own labels when it
 /// is connected ("Polling rate", "1000 Hz", "On").
+/// What `p` sets for monitor `m`: by key, or by name (another port can give
+/// the monitor another key).
+pub(super) fn monitor_entry<'a>(
+    p: &'a Profile,
+    m: &DeviceDto,
+) -> Option<&'a profiles::DeviceProfile> {
+    p.devices.get(&m.key).or_else(|| {
+        p.devices
+            .iter()
+            .find(|(k, d)| k.starts_with("display:") && d.name.as_deref() == Some(m.name.as_str()))
+            .map(|(_, d)| d)
+    })
+}
+
 fn value_text(dev: Option<&DeviceDto>, id: &str, v: ProfileValue) -> (String, String) {
     let setting = dev.and_then(|d| d.settings.iter().find(|x| x.id == id));
     let label = setting.map_or_else(|| humanize(id), |x| x.label.clone());

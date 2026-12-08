@@ -171,10 +171,7 @@ impl Root {
             "asleep" => (t.ink_muted, t.surface_2, "Asleep"),
             _ => (t.ink_muted, t.surface_2, "Disconnected"),
         };
-        let mut pills = vec![self.pill(conn_text, conn_fg, conn_bg)];
-        if untested || d.support == "untested" {
-            pills.push(self.pill("Untested", t.warn, t.warn_soft));
-        }
+        let pills = vec![self.pill(conn_text, conn_fg, conn_bg)];
         let range = list.first().map_or_else(String::new, |_| {
             format!("{} bands · \u{2212}12 to +12 dB", list.len())
         });

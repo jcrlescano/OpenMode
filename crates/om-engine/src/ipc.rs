@@ -190,6 +190,9 @@ pub struct DisplayDto {
     pub output: String,
     /// How far the gamma ramp is from neutral (0 = neutral), if it could be read.
     pub ramp_offset: Option<u16>,
+    /// The desktop size and scaling OpenMode set; `None`: Windows' own layout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop: Option<crate::profiles::DesktopEntry>,
 }
 
 /// One display mode; the refresh rate in millihertz.
@@ -218,6 +221,7 @@ impl From<&crate::state::DisplayInfo> for DisplayDto {
             gpu: d.gpu.clone(),
             output: d.output.clone(),
             ramp_offset: d.ramp_offset,
+            desktop: d.desktop.map(Into::into),
         }
     }
 }
@@ -497,9 +501,12 @@ pub enum Request {
         x: u32,
         y: u32,
     },
-    /// Use a saved profile (by file id), or none.
+    /// Use a saved profile (by file id), or none. `by_rule`: for a while,
+    /// like an app rule (`om run`); `None` with it ends that.
     ApplyProfile {
         id: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        by_rule: bool,
     },
     /// What one button does (`binding` as in profile files).
     SetButton {
@@ -576,7 +583,7 @@ pub fn handle(engine: &Engine, latest: Option<&Snapshot>, req: Request) -> Reply
                 Err(e) => err(e),
             }
         }
-        Request::ApplyProfile { id } => {
+        Request::ApplyProfile { id, by_rule } => {
             let profile = match id {
                 Some(id) => {
                     let Some(dir) = crate::profiles::default_dir() else {
@@ -591,7 +598,7 @@ pub fn handle(engine: &Engine, latest: Option<&Snapshot>, req: Request) -> Reply
                 }
                 None => None,
             };
-            match engine.apply_profile(profile, false) {
+            match engine.apply_profile(profile, by_rule) {
                 Ok(errors) if errors.is_empty() => Reply::Ok,
                 Ok(errors) => Reply::Error {
                     message: errors.join("; "),
@@ -762,5 +769,13 @@ mod tests {
         );
         assert_eq!(from_line::<Request>("garbage"), None);
         assert_eq!(to_line(&Request::Refresh), r#"{"type":"refresh"}"#);
+        // Older clients send no `by_rule`.
+        assert_eq!(
+            from_line::<Request>(r#"{"type":"apply_profile","id":"cs2"}"#),
+            Some(Request::ApplyProfile {
+                id: Some("cs2".into()),
+                by_rule: false
+            })
+        );
     }
 }

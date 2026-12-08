@@ -24,7 +24,7 @@ pub use buttons::{
     normal_mapping, normalize,
 };
 pub use device::Device;
-pub use display::{DisplayMode, Mode};
+pub use display::{Desktop, DisplayMode, Mode, Scaling};
 pub use dpi::{Dpi, DpiCaps, DpiRange, DpiStage, DpiState};
 pub use error::{Error, Result};
 pub use info::{Connection, DeviceInfo, DeviceKey, DeviceKind, Support};
