@@ -287,11 +287,16 @@ impl Indicator {
         else {
             return self.hide(Hidden::NoTray);
         };
-        // The app buttons: ReBarWindow32 → MSTaskSwWClass (left of us when centred).
-        let buttons = rect(find_child(
+        // Where the app buttons end. Windows 10: ReBarWindow32 → MSTaskSwWClass.
+        // Windows 11 keeps that window but its size is stale (the real buttons
+        // are XAML and can reach much further right), so UI Automation's
+        // measurement wins when it is further right.
+        let legacy = rect(find_child(
             find_child(taskbar, "ReBarWindow32"),
             "MSTaskSwWClass",
-        ));
+        ))
+        .map(|b| b.right);
+        let buttons_right = legacy.max(crate::taskbar_apps::right_edge());
 
         // SAFETY: valid window.
         let dpi = unsafe { GetDpiForWindow(taskbar) }.max(96);
@@ -307,7 +312,7 @@ impl Indicator {
         let w = l.w as i32;
         let x = notify.left - w;
         let y = bar.top;
-        if buttons.is_some_and(|b| b.right > x - (4.0 * scale) as i32) || x < bar.left {
+        if buttons_right.is_some_and(|r| r > x - (4.0 * scale) as i32) || x < bar.left {
             return self.hide(Hidden::NoRoom);
         }
 

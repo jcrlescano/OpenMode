@@ -39,6 +39,13 @@ windows-sys = { workspace = true, features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+# UI Automation (COM), to find the real Windows 11 taskbar buttons.
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Variant",
+    "Win32_UI_Accessibility",
+] }
 
 [features]
 # Dev only: `--ui-snapshot <dir>` renders the tray icons and the flyout to PNG.
