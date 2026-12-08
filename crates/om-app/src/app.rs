@@ -57,7 +57,10 @@ use crate::{icon, win};
 use om_engine::Config;
 use std::path::PathBuf;
 use windows_sys::Win32::UI::Shell::{ABN_FULLSCREENAPP, ABN_POSCHANGED};
-use windows_sys::Win32::UI::WindowsAndMessaging::{WM_DISPLAYCHANGE, WM_DPICHANGED};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    DeregisterShellHookWindow, HSHELL_WINDOWCREATED, HSHELL_WINDOWDESTROYED,
+    RegisterShellHookWindow, WM_DISPLAYCHANGE, WM_DPICHANGED,
+};
 
 const WM_TRAY: u32 = WM_APP + 1;
 /// The bridge thread stored a new snapshot.
@@ -74,6 +77,8 @@ const WM_APPBAR: u32 = WM_APP + 4;
 pub const WM_APP_CONFIG: u32 = WM_APP + 5;
 /// An app with a rule exited (wParam: its pid). Posted by `rules`.
 const WM_APP_RULE_EXIT: u32 = WM_APP + 6;
+/// The taskbar's app buttons moved (posted by `taskbar_apps`).
+const WM_APP_TASKBAR_APPS: u32 = WM_APP + 7;
 
 const CMD_OPEN: usize = 1;
 const CMD_REFRESH: usize = 2;
@@ -97,6 +102,7 @@ struct App {
     icons: HashMap<(i32, Gauge, bool), HICON>,
     checked: String,
     taskbar_created: u32,
+    shell_hook: u32,
     flyout: HWND,
     flyout_layout: Option<Layout>,
     flyout_closed_at: Option<Instant>,
@@ -109,6 +115,10 @@ struct App {
 /// Re-places and redraws the taskbar indicator (or hides it). Called on
 /// snapshots, foreground changes, and taskbar/display/theme changes.
 pub(crate) fn refresh_indicator(force: bool) {
+    if force {
+        // The taskbar itself may have changed: re-measure its app buttons.
+        crate::taskbar_apps::request();
+    }
     with_app(|a| {
         let App {
             indicator,
@@ -927,6 +937,8 @@ pub(crate) fn foreground_changed(hwnd: HWND) {
         } = a;
         rules.on_foreground(hwnd, &config.rules, engine);
     });
+    // A new or newly active app can add or reflow taskbar buttons.
+    crate::taskbar_apps::request();
     refresh_indicator(false);
 }
 
@@ -1008,9 +1020,21 @@ unsafe extern "system" fn tray_proc(
             // Unregister the app bar and hook while the window still exists.
             let indicator = with_app(|a| a.indicator.take()).flatten();
             drop(indicator);
+            // SAFETY: our window, registered in `run`.
+            unsafe { DeregisterShellHookWindow(hwnd) };
             remove_icon(hwnd);
             // SAFETY: called on this thread.
             unsafe { PostQuitMessage(0) };
+            0
+        }
+        WM_APP_TASKBAR_APPS => {
+            refresh_indicator(false);
+            0
+        }
+        m if with_app(|a| a.shell_hook == m).unwrap_or(false) => {
+            if matches!(wparam as u32, HSHELL_WINDOWCREATED | HSHELL_WINDOWDESTROYED) {
+                crate::taskbar_apps::request();
+            }
             0
         }
         m if with_app(|a| a.taskbar_created == m).unwrap_or(false) => {
@@ -1080,6 +1104,14 @@ pub fn run(engine: Engine, config: Config, config_path: Option<PathBuf>) {
     let tc = win::wide("TaskbarCreated");
     // SAFETY: valid string.
     let taskbar_created = unsafe { RegisterWindowMessageW(tc.as_ptr()) };
+    // Windows opening/closing add/remove taskbar buttons: re-measure them.
+    let sh = win::wide("SHELLHOOK");
+    // SAFETY: valid string; our window (deregistered in WM_DESTROY).
+    let shell_hook = unsafe {
+        RegisterShellHookWindow(hwnd);
+        RegisterWindowMessageW(sh.as_ptr())
+    };
+    crate::taskbar_apps::start(hwnd, WM_APP_TASKBAR_APPS);
 
     let engine = Arc::new(engine);
     // The control window (a separate process, DECISIONS #8) and tools talk to
@@ -1104,6 +1136,7 @@ pub fn run(engine: Engine, config: Config, config_path: Option<PathBuf>) {
             icons: HashMap::new(),
             checked: win::local_hm(),
             taskbar_created,
+            shell_hook,
             flyout: std::ptr::null_mut(),
             flyout_layout: None,
             flyout_closed_at: None,

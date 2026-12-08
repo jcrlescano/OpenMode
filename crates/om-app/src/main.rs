@@ -12,6 +12,7 @@ mod rules;
 #[cfg(feature = "ui-snapshot")]
 mod snapshot;
 mod taskbar;
+mod taskbar_apps;
 mod theme;
 mod win;
 mod window;

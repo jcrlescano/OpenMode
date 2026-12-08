@@ -6,3 +6,10 @@
 # still runs with -D warnings.
 [future-incompat-report]
 frequency = "never"
+
+# clippy-driver overflows its default stack (STATUS_ACCESS_VIOLATION) while
+# checking the `windows` crate with Win32_UI_Accessibility (om-app's UI
+# Automation). A bigger compiler stack fixes it; it changes nothing in the
+# built program.
+[env]
+RUST_MIN_STACK = "67108864"
