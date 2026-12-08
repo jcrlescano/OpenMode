@@ -17,7 +17,7 @@ Each milestone ends with something you can run, plus a short list of **done when
 | 8 | Profiles + app rules (**v0.3**) | 2 weeks | ◐ |
 | 9 | Buttons, lighting, onboard profiles | 4+ weeks | ◐ |
 | 10 | Packaging, CI, releases (runs alongside from M4) | ongoing | ◐ |
-| 11 | Monitors in profiles (on hold, branch `m11-monitors`) | 9–11 weeks | ◐ |
+| 11 | Display modes per game: resolution and scaling ([plan](DISPLAY-MODES-PLAN.md); full monitors design: [MONITORS-PLAN](MONITORS-PLAN.md)) | 5–6 weeks | ◐ |
 | 12 | Razer keyboard (**v0.5**) | 2–3 weeks | ☑ |
 
 ---

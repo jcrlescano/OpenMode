@@ -154,7 +154,7 @@ pub struct DeviceDto {
     pub key: String,
     pub name: String,
     pub vendor: String,
-    /// mouse | keyboard | headset | receiver | other
+    /// mouse | keyboard | headset | receiver | monitor | other
     pub kind: String,
     /// verified | untested | read_only
     pub support: String,
@@ -174,6 +174,56 @@ pub struct DeviceDto {
     /// The bindings and DPI stages set for it (mice).
     #[serde(default)]
     pub setup: crate::bindings::DeviceSetup,
+    /// Resolution, refresh rate and gamma state (monitors).
+    #[serde(default)]
+    pub display: Option<DisplayDto>,
+}
+
+/// A monitor's display state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DisplayDto {
+    pub current: ModeDto,
+    /// Every mode the driver lists, largest first.
+    pub modes: Vec<ModeDto>,
+    pub gpu: String,
+    /// Windows' name for the output, e.g. `\\.\DISPLAY1`.
+    pub output: String,
+    /// How far the gamma ramp is from neutral (0 = neutral), if it could be read.
+    pub ramp_offset: Option<u16>,
+    /// The desktop size and scaling OpenMode set; `None`: Windows' own layout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop: Option<crate::profiles::DesktopEntry>,
+}
+
+/// One display mode; the refresh rate in millihertz.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModeDto {
+    pub width: u32,
+    pub height: u32,
+    pub refresh_mhz: u32,
+}
+
+impl From<om_core::Mode> for ModeDto {
+    fn from(m: om_core::Mode) -> Self {
+        Self {
+            width: m.width,
+            height: m.height,
+            refresh_mhz: m.refresh_mhz,
+        }
+    }
+}
+
+impl From<&crate::state::DisplayInfo> for DisplayDto {
+    fn from(d: &crate::state::DisplayInfo) -> Self {
+        Self {
+            current: d.current.into(),
+            modes: d.modes.iter().copied().map(ModeDto::from).collect(),
+            gpu: d.gpu.clone(),
+            output: d.output.clone(),
+            ramp_offset: d.ramp_offset,
+            desktop: d.desktop.map(Into::into),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -381,6 +431,7 @@ impl From<&DeviceState> for DeviceDto {
             }),
             buttons: d.buttons.as_ref().map(buttons_dto),
             setup: d.setup.clone(),
+            display: d.display.as_ref().map(DisplayDto::from),
         }
     }
 }
@@ -450,9 +501,12 @@ pub enum Request {
         x: u32,
         y: u32,
     },
-    /// Use a saved profile (by file id), or none.
+    /// Use a saved profile (by file id), or none. `by_rule`: for a while,
+    /// like an app rule (`om run`); `None` with it ends that.
     ApplyProfile {
         id: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        by_rule: bool,
     },
     /// What one button does (`binding` as in profile files).
     SetButton {
@@ -529,7 +583,7 @@ pub fn handle(engine: &Engine, latest: Option<&Snapshot>, req: Request) -> Reply
                 Err(e) => err(e),
             }
         }
-        Request::ApplyProfile { id } => {
+        Request::ApplyProfile { id, by_rule } => {
             let profile = match id {
                 Some(id) => {
                     let Some(dir) = crate::profiles::default_dir() else {
@@ -544,7 +598,7 @@ pub fn handle(engine: &Engine, latest: Option<&Snapshot>, req: Request) -> Reply
                 }
                 None => None,
             };
-            match engine.apply_profile(profile, false) {
+            match engine.apply_profile(profile, by_rule) {
                 Ok(errors) if errors.is_empty() => Reply::Ok,
                 Ok(errors) => Reply::Error {
                     message: errors.join("; "),
@@ -590,6 +644,7 @@ mod tests {
             battery: Some(Reading::new(47, ChargeState::Discharging, "hidpp 0x1004")),
             error: None,
             has_battery: true,
+            display: None,
             dpi: Some(DpiInfo {
                 current: DpiStage::uniform(1600),
                 caps: DpiCaps {
@@ -714,5 +769,13 @@ mod tests {
         );
         assert_eq!(from_line::<Request>("garbage"), None);
         assert_eq!(to_line(&Request::Refresh), r#"{"type":"refresh"}"#);
+        // Older clients send no `by_rule`.
+        assert_eq!(
+            from_line::<Request>(r#"{"type":"apply_profile","id":"cs2"}"#),
+            Some(Request::ApplyProfile {
+                id: Some("cs2".into()),
+                by_rule: false
+            })
+        );
     }
 }

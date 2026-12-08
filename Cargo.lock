@@ -3625,6 +3625,7 @@ dependencies = [
  "ctrlc",
  "om-core",
  "om-devices",
+ "om-display",
  "om-engine",
  "om-hid",
  "om-protocols",
@@ -3644,13 +3645,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "om-display"
+version = "0.0.0-dev"
+dependencies = [
+ "om-core",
+ "om-protocols",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "om-engine"
 version = "0.0.0-dev"
 dependencies = [
  "crossbeam-channel",
  "om-core",
  "om-devices",
+ "om-display",
  "om-hid",
+ "om-protocols",
  "serde",
  "serde_json",
  "toml 1.2.3+spec-1.1.0",

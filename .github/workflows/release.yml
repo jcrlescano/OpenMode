@@ -65,6 +65,15 @@ jobs:
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" "/DNumericVersion=$numeric" installer\OpenMode.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # The same files without the version in the name, so the README can link
+      # to releases/latest/download/OpenMode-setup.exe and never go stale.
+      - name: Version-free copies
+        shell: pwsh
+        run: |
+          $tag = '${{ github.ref_name }}'
+          Copy-Item "dist/OpenMode-$tag-setup.exe" dist/OpenMode-setup.exe
+          Copy-Item "dist/OpenMode-$tag-windows-x64.zip" dist/OpenMode-windows-x64.zip
+
       - name: Checksums
         shell: pwsh
         run: |

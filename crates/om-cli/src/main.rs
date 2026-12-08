@@ -12,8 +12,10 @@
 //! - `om buttons …` lists and remaps mouse buttons (docs/protocols/logitech-hidpp.md).
 
 mod buttons;
+mod displays;
 mod lighting;
 mod onboard;
+mod run;
 mod spy;
 
 use std::process::ExitCode;
@@ -78,6 +80,8 @@ fn main() -> ExitCode {
         Some("spy") => spy::run(&args[1..]),
         Some("buttons") => buttons::run(&args[1..]),
         Some("lighting") => lighting::run(&args[1..]),
+        Some("displays") => displays::run(&args[1..]),
+        Some("run") => run::run(&args[1..]),
         Some("onboard") => onboard::run(&args[1..]),
         Some("desc") => match args.get(1) {
             Some(target) => desc(target),
@@ -85,8 +89,10 @@ fn main() -> ExitCode {
         },
         None | Some("help" | "-h" | "--help") => {
             print!(
-                "{USAGE}{}{}{}{}",
+                "{USAGE}{}{}{}{}{}{}",
                 buttons::USAGE,
+                displays::USAGE,
+                run::USAGE,
                 lighting::USAGE,
                 onboard::USAGE,
                 spy::USAGE
@@ -259,6 +265,7 @@ fn read() -> Result<(), String> {
                 DeviceKind::Keyboard => "keyboard",
                 DeviceKind::Headset => "headset",
                 DeviceKind::Receiver => "receiver",
+                DeviceKind::Monitor => "monitor",
                 _ => "other",
             };
             let support = match info.support {
@@ -835,7 +842,18 @@ fn watch() -> Result<(), String> {
                     .unwrap_or_default()
             ),
             None if d.has_battery => "battery ?".into(),
-            None => "no battery info".into(),
+            None => match &d.display {
+                Some(x) => format!(
+                    "{}, gamma {}",
+                    x.current,
+                    match x.ramp_offset {
+                        Some(0..=256) => "neutral",
+                        Some(_) => "changed",
+                        None => "?",
+                    }
+                ),
+                None => "no battery info".into(),
+            },
         };
         let err = d
             .error

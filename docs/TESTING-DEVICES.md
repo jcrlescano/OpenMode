@@ -10,7 +10,7 @@ This page is the whole process: what to run, what to look for, and how your resu
 |---|---|
 | ✅ **Verified** | Every listed feature was checked on real hardware. The app writes without asking. |
 | 🟡 **Partly verified** | Some features were checked; the others are listed as untested. |
-| ⚪ **Untested** | Built from public protocol facts only. The app asks once per session before the first write. |
+| ⚪ **Untested** | Built from public protocol facts only. The app doesn't ask before writing (only the equalizer on an unconfirmed headset asks once per session). |
 | ➖ **Not available** | The device doesn't have this feature. |
 
 The current status of every device is in the [README](../README.md#supported-devices). The detailed record (which PIDs, which features, who checked them) is the hardware matrix in [ROADMAP.md](ROADMAP.md#test-hardware-matrix).

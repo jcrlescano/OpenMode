@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use om_core::{
-    ButtonAction, Connection, Device, DeviceKey, DpiStage, DpiState, Error, Result, SettingId,
-    Value,
+    ButtonAction, Connection, Desktop, Device, DeviceKey, DpiStage, DpiState, Error, Result,
+    SettingId, Value,
 };
 use om_devices::{DeviceEvent, Endpoint, driver_for, find_sibling};
 use om_hid::{HidInfo, Transport};
@@ -18,7 +18,8 @@ use crate::bindings::{Binding, DeviceSetup, DpiAction, InputSink, parse_keys};
 use crate::config::{Cache, CachedDevice, Config, kind_from_str, kind_to_str};
 use crate::profiles::{DeviceProfile, Profile, ProfileValue};
 use crate::state::{
-    ActiveProfile, ButtonsInfo, DeviceState, DpiInfo, SettingState, Snapshot, StagesInfo,
+    ActiveProfile, ButtonsInfo, DeviceState, DisplayInfo, DpiInfo, SettingState, Snapshot,
+    StagesInfo,
 };
 
 /// Backoff for sleeping devices: 60 s, then 2 min, then 5 min.
@@ -135,6 +136,10 @@ pub struct Core {
     input: Box<dyn InputSink>,
     /// Devices whose buttons we changed (given back on exit).
     button_users: std::collections::BTreeSet<DeviceKey>,
+    /// Lists monitors (Windows in production, a mock in tests); `None`: no monitors.
+    displays: Option<Box<dyn om_display::DisplayBackend>>,
+    /// The active monitors, by key. Not HID: no endpoint, no polling.
+    monitors: BTreeMap<DeviceKey, DeviceState>,
 }
 
 impl std::fmt::Debug for Core {
@@ -174,6 +179,8 @@ impl Core {
             runs: BTreeMap::new(),
             input: Box::new(crate::bindings::NoInput),
             button_users: std::collections::BTreeSet::new(),
+            displays: None,
+            monitors: BTreeMap::new(),
         }
     }
 
@@ -333,6 +340,7 @@ impl Core {
                         stages: None,
                         buttons: None,
                         setup: saved_setup,
+                        display: None,
                     },
                     next_poll: now,
                     asleep_polls: 0,
@@ -502,6 +510,7 @@ impl Core {
             t.controls_stale = true;
         }
         self.poll_due(now);
+        self.rescan_displays();
     }
 
     pub fn get(&mut self, key: &DeviceKey, id: SettingId) -> Result<Value> {
@@ -630,13 +639,17 @@ impl Core {
             self.active().cloned()
         };
         self.dirty = true;
-        let Some(target) = target else {
-            return Vec::new();
-        };
-        let keys: Vec<DeviceKey> = self.devices.keys().cloned().collect();
-        keys.iter()
-            .flat_map(|k| self.apply_to(k, &target))
-            .collect()
+        let mut errors = Vec::new();
+        if let Some(target) = target {
+            let keys: Vec<DeviceKey> = self.devices.keys().cloned().collect();
+            for k in &keys {
+                errors.extend(self.apply_to(k, &target));
+            }
+        }
+        // Monitors last: from the active profile (rule, then hand-picked);
+        // with no profile at all, back to Windows' layout.
+        errors.extend(self.apply_desktops());
+        errors
     }
 
     /// Applies the active profile to devices that just connected, and their
@@ -1087,11 +1100,211 @@ impl Core {
         Some(Arc::new(self.snapshot()))
     }
 
+    /// Gives the engine a way to list and set monitors. Without one there are
+    /// none. If OpenMode left a desktop changed (a crash), Windows' saved
+    /// layout comes back first.
+    pub fn set_displays(&mut self, backend: Box<dyn om_display::DisplayBackend>) {
+        self.displays = Some(backend);
+        if !self.cache.desktops.is_empty() {
+            let _ = self.restore_desktops();
+        }
+    }
+
+    /// Reads the active monitors again: at start, when Windows reports a
+    /// display change or a monitor arriving or leaving, and on refresh. A
+    /// monitor that just arrived gets the active profile's desktop.
+    pub fn rescan_displays(&mut self) {
+        let before: Vec<DeviceKey> = self.monitors.keys().cloned().collect();
+        self.read_displays();
+        if self.monitors.keys().any(|k| !before.contains(k)) {
+            let _ = self.apply_desktops();
+        }
+    }
+
+    /// The desktop the active profile wants for each connected monitor
+    /// (by key): an app rule's entry, else the hand-picked profile's.
+    fn wanted_desktops(&self) -> BTreeMap<DeviceKey, Desktop> {
+        let mut out = BTreeMap::new();
+        for (key, m) in &self.monitors {
+            let entry = |p: &Option<Profile>| {
+                p.as_ref()
+                    .and_then(|p| profile_entry(p, key, &m.name))
+                    .and_then(|dp| dp.desktop)
+            };
+            if let Some(d) = entry(&self.rule).or_else(|| entry(&self.base)) {
+                out.insert(key.clone(), Desktop::from(d));
+            }
+        }
+        out
+    }
+
+    /// Brings every monitor to the desktop the active profile wants, in one
+    /// call, and the ones it doesn't mention back to Windows' layout. Only
+    /// what differs is written. Returns one message per problem.
+    fn apply_desktops(&mut self) -> Vec<String> {
+        if self.displays.is_none() {
+            return Vec::new();
+        }
+        let wanted = self.wanted_desktops();
+        let mut errors = Vec::new();
+        // A monitor we changed that the profile no longer covers: back to
+        // Windows' layout. That resets every monitor, so all wanted ones are
+        // set again below.
+        if self
+            .cache
+            .desktops
+            .keys()
+            .any(|k| !wanted.keys().any(|w| w.as_str() == k))
+            && let Err(e) = self.restore_desktops()
+        {
+            errors.push(format!("display layout: {e}"));
+        }
+        let mut changes = Vec::new();
+        for (key, d) in &wanted {
+            let Some(info) = self.monitors.get(key).and_then(|m| m.display.as_ref()) else {
+                continue;
+            };
+            let name = &self.monitors[key].name;
+            if !d.listed_in(&info.modes) {
+                errors.push(format!(
+                    "{name}: {} × {} isn't offered by this monitor",
+                    d.width, d.height
+                ));
+                continue;
+            }
+            if d.scaling == om_core::Scaling::Integer {
+                errors.push(format!("{name}: integer scaling isn't supported yet"));
+                continue;
+            }
+            let ours = self
+                .cache
+                .desktops
+                .get(key.as_str())
+                .map(|e| Desktop::from(*e));
+            let same_size = info.current.width == d.width && info.current.height == d.height;
+            if ours == Some(*d) && same_size {
+                continue;
+            }
+            changes.push((key.clone(), info.output.clone(), *d));
+        }
+        if changes.is_empty() {
+            return errors;
+        }
+        let list: Vec<(String, Desktop)> =
+            changes.iter().map(|(_, g, d)| (g.clone(), *d)).collect();
+        let result = self.displays.as_mut().map(|b| b.set_desktops(&list));
+        match result {
+            Some(Ok(())) => {
+                for (key, _, d) in &changes {
+                    self.cache.desktops.insert(key.to_string(), (*d).into());
+                }
+                self.save_cache();
+            }
+            Some(Err(e)) => errors.push(format!("display layout: {e}")),
+            None => {}
+        }
+        self.read_displays();
+        errors
+    }
+
+    /// Every monitor back to Windows' saved layout, and forgets what we set.
+    fn restore_desktops(&mut self) -> Result<()> {
+        let Some(b) = self.displays.as_mut() else {
+            return Ok(());
+        };
+        b.restore_layout()?;
+        self.cache.desktops.clear();
+        self.save_cache();
+        self.read_displays();
+        Ok(())
+    }
+
+    fn save_cache(&self) {
+        if let Some(p) = &self.cache_path {
+            let _ = self.cache.save(p);
+        }
+    }
+
+    /// Reads the active monitors. A failed read keeps what we had.
+    fn read_displays(&mut self) {
+        let Some(b) = self.displays.as_mut() else {
+            return;
+        };
+        let list = match b.monitors() {
+            Ok(l) => l,
+            Err(e) => {
+                if om_devices::trace_engine() {
+                    eprintln!("engine: reading the monitors failed: {e}");
+                }
+                return;
+            }
+        };
+        let mut next = BTreeMap::new();
+        for m in list {
+            let ramp_offset = b
+                .gamma_ramp(&m.gdi_name)
+                .ok()
+                .map(|r| om_protocols::color::distance_from_identity(&r));
+            let key = m.key();
+            // What we set, while the desktop still has that size.
+            let desktop = self
+                .cache
+                .desktops
+                .get(key.as_str())
+                .map(|e| Desktop::from(*e))
+                .filter(|d| d.width == m.current.width && d.height == m.current.height);
+            let display = DisplayInfo {
+                current: m.current,
+                modes: m.modes.clone(),
+                gpu: m.gpu.clone(),
+                output: m.gdi_name.clone(),
+                ramp_offset,
+                desktop,
+            };
+            let dev = om_display::Monitor::new(m);
+            let info = dev.info();
+            next.insert(
+                info.key.clone(),
+                DeviceState {
+                    key: info.key.clone(),
+                    name: info.name.clone(),
+                    vendor: info.vendor,
+                    kind: info.kind,
+                    support: info.support,
+                    connection: Connection::Connected,
+                    battery: None,
+                    error: None,
+                    has_battery: false,
+                    dpi: None,
+                    settings: Vec::new(),
+                    stages: None,
+                    buttons: None,
+                    setup: DeviceSetup::default(),
+                    display: Some(display),
+                },
+            );
+        }
+        if next != self.monitors {
+            if om_devices::trace_engine() {
+                eprintln!("engine: {} monitor(s)", next.len());
+            }
+            self.monitors = next;
+            self.dirty = true;
+        }
+    }
+
     /// The current state (does not bump the generation).
     pub fn snapshot(&self) -> Snapshot {
+        let mut devices: Vec<DeviceState> = self
+            .devices
+            .values()
+            .map(|t| t.state.clone())
+            .chain(self.monitors.values().cloned())
+            .collect();
+        devices.sort_by(|a, b| a.key.cmp(&b.key));
         Snapshot {
             generation: self.generation,
-            devices: self.devices.values().map(|t| t.state.clone()).collect(),
+            devices,
             profile: self.active().map(|p| ActiveProfile {
                 id: p.id.clone(),
                 name: p.name.clone(),
@@ -1121,6 +1334,10 @@ impl Core {
         }
         for e in &self.entries {
             self.readers.stop(e.id);
+        }
+        // Nothing left behind: monitors back to Windows' own layout.
+        if !self.cache.desktops.is_empty() {
+            let _ = self.restore_desktops();
         }
     }
 }

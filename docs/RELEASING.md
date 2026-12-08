@@ -19,8 +19,9 @@ Releases are built and published by GitHub Actions ([.github/workflows/release.y
    - builds `OpenMode.exe` and `om.exe` in release mode
    - zips them with `LICENSE` and `README.md` as `OpenMode-v0.3.0-windows-x64.zip` (portable, no install)
    - builds the installer `OpenMode-v0.3.0-setup.exe` with Inno Setup ([installer/OpenMode.iss](../installer/OpenMode.iss))
+   - copies both as `OpenMode-setup.exe` and `OpenMode-windows-x64.zip`, without the version, so the README's `releases/latest/download/…` links always get the newest release (pre-releases don't count as latest)
    - writes `SHA256SUMS.txt` with a checksum for each
-   - creates the GitHub release with notes generated from the merged pull requests, and attaches all three files
+   - creates the GitHub release with notes generated from the merged pull requests, and attaches all the files
 
 A tag with a suffix, such as `v0.3.0-beta.1`, is published as a pre-release.
 
