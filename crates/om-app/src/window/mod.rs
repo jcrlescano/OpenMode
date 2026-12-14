@@ -38,6 +38,8 @@ pub enum Msg {
         profile: Option<ProfileDto>,
         /// Id of the hand-picked profile.
         base: Option<String>,
+        /// Windows' pointer speed and precision now.
+        pointer: Option<om_engine::pointer::PointerSettings>,
     },
     /// The tray app is gone (or was never there).
     Lost(String),
@@ -65,6 +67,7 @@ fn spawn_reader(tx: UnboundedSender<Msg>) {
                         devices,
                         profile,
                         base_profile,
+                        pointer,
                         ..
                     })) => {
                         // Monitors have no device page; they show on the
@@ -76,6 +79,7 @@ fn spawn_reader(tx: UnboundedSender<Msg>) {
                             monitors,
                             profile,
                             base: base_profile,
+                            pointer,
                         };
                         if tx.unbounded_send(msg).is_err() {
                             return;

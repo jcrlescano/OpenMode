@@ -17,6 +17,7 @@ mod core;
 #[cfg(windows)]
 mod hotplug;
 pub mod ipc;
+pub mod pointer;
 pub mod profiles;
 mod state;
 mod worker;

@@ -461,6 +461,9 @@ pub enum Event {
         /// Id of the profile picked by hand (what an app rule returns to).
         #[serde(default)]
         base_profile: Option<String>,
+        /// Windows' pointer speed and precision now (one for every mouse).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pointer: Option<crate::pointer::PointerSettings>,
     },
 }
 
@@ -482,6 +485,7 @@ impl Event {
                 by_rule: p.by_rule,
             }),
             base_profile: s.base_profile.clone(),
+            pointer: s.pointer,
         }
     }
 }
@@ -740,6 +744,32 @@ mod tests {
             }
         );
         assert_eq!(d.kind_enum(), DeviceKind::Mouse);
+    }
+
+    #[test]
+    fn the_pointer_settings_reach_the_window() {
+        let p = crate::pointer::PointerSettings {
+            speed: 12,
+            enhance_precision: false,
+        };
+        let s = Snapshot {
+            generation: 1,
+            pointer: Some(p),
+            ..Snapshot::default()
+        };
+        let line = to_line(&Event::snapshot(&s));
+        assert!(line.contains(r#""pointer":{"speed":12,"enhance_precision":false}"#));
+        let Some(Event::Snapshot { pointer, .. }) = from_line(&line) else {
+            panic!()
+        };
+        assert_eq!(pointer, Some(p));
+        // An older engine sends none.
+        let Some(Event::Snapshot { pointer, .. }) =
+            from_line::<Event>(r#"{"type":"snapshot","generation":1,"devices":[]}"#)
+        else {
+            panic!()
+        };
+        assert_eq!(pointer, None);
     }
 
     #[test]

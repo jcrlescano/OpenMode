@@ -16,7 +16,7 @@ use gpui::{
 };
 use om_engine::AppRule;
 use om_engine::ipc::{DeviceDto, KindDto, ProfileDto, Request};
-use om_engine::profiles::{self, DesktopEntry, Profile, ProfileValue};
+use om_engine::profiles::{self, DesktopEntry, PointerEntry, Profile, ProfileValue};
 
 use super::line_edit::LineEdit;
 use super::{Page, Root, c, fonts, s};
@@ -541,7 +541,7 @@ impl Root {
                 vec![no, yes],
             ));
         }
-        if p.devices.is_empty() {
+        if p.devices.is_empty() && p.pointer.is_empty() {
             panel = panel.child(
                 div()
                     .text_size(px(13.))
@@ -597,7 +597,18 @@ impl Root {
                 )
                 .child(self.kv_owned(&pairs));
         }
-        if !p.devices.is_empty() {
+        if !p.pointer.is_empty() {
+            panel = panel
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(c(t.ink_muted))
+                        .child("WINDOWS POINTER (ALL MICE)"),
+                )
+                .child(self.kv_owned(&super::pointer_panel::pointer_pairs(p.pointer)));
+        }
+        if !p.devices.is_empty() || !p.pointer.is_empty() {
             panel = panel.child(
                 div()
                     .text_size(px(12.))
@@ -633,19 +644,38 @@ impl Root {
         if dp.is_empty() {
             p.devices.remove(key);
         }
-        if let Err(e) = profiles::save(&d, &p) {
+        self.save_and_reapply(&d, &p);
+    }
+
+    /// Sets Windows' pointer settings in profile `id` (an empty entry:
+    /// Windows' own), saves the file, and applies it again if the profile
+    /// is in use.
+    pub(super) fn set_pointer(&mut self, id: &str, pointer: PointerEntry) {
+        let Some(d) = dir() else {
+            return;
+        };
+        let Some(mut p) = self.prof.list.iter().find(|p| p.id == id).cloned() else {
+            return;
+        };
+        p.pointer = pointer;
+        self.save_and_reapply(&d, &p);
+    }
+
+    /// Saves `p`; if it is the profile in force (picked or by an app rule),
+    /// the engine takes the change at once.
+    fn save_and_reapply(&mut self, dir: &std::path::Path, p: &Profile) {
+        if let Err(e) = profiles::save(dir, p) {
             return self.fail(e);
         }
         self.reload_profiles();
-        // The profile in force (picked or by an app rule) takes it at once.
         let by_rule = match self.prof.active.as_ref() {
-            Some(a) if a.id == id => a.by_rule,
+            Some(a) if a.id == p.id => a.by_rule,
             _ => return,
         };
         self.send(
             "profile".into(),
             Request::ApplyProfile {
-                id: Some(id.to_owned()),
+                id: Some(p.id.clone()),
                 by_rule,
             },
         );

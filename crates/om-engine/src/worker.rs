@@ -145,6 +145,8 @@ pub(crate) fn run(config: Config, cache_path: Option<std::path::PathBuf>, cmds: 
     #[cfg(windows)]
     core.set_displays(Box::new(om_display::WinDisplays::new()));
     core.rescan_displays();
+    #[cfg(windows)]
+    core.set_pointer(Box::new(crate::pointer::WinPointer::new()));
     let _ = core.rescan(Instant::now());
     let mut retries = 0u32;
     let mut rescan_at: Option<Instant> = core.wants_retry().then(|| Instant::now() + OPEN_RETRY);

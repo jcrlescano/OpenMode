@@ -143,6 +143,11 @@ pub struct Cache {
     /// back to Windows' saved layout on the next start.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub desktops: BTreeMap<String, crate::profiles::DesktopEntry>,
+    /// Windows' own pointer settings from before OpenMode changed them, while
+    /// a profile sets them. Put back when no profile does, on exit, and on
+    /// the next start after a crash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pointer_before: Option<crate::pointer::PointerSettings>,
 }
 
 impl Cache {
