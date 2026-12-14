@@ -63,6 +63,27 @@ impl Root {
         self.prof.rename = None;
         self.prof.confirm_delete = false;
         self.reload_profiles();
+        // Open on the profile in use, not whichever was picked last (or the
+        // first in the list, all there was before the engine said).
+        if let Some(id) = self.profile_in_use().map(|p| p.id.clone()) {
+            self.prof.selected = Some(id);
+        }
+    }
+
+    /// Takes the profile in force from an engine snapshot. When it changes
+    /// (the first snapshot, the switcher, an app rule), the page follows it,
+    /// unless a name is being typed or a delete waits to be confirmed.
+    pub(super) fn set_active_profile(&mut self, profile: Option<ProfileDto>) {
+        let old = self.prof.active.as_ref().map(|a| a.id.clone());
+        let changed = old != profile.as_ref().map(|a| a.id.clone());
+        self.prof.active = profile;
+        if changed
+            && self.prof.rename.is_none()
+            && !self.prof.confirm_delete
+            && let Some(id) = self.profile_in_use().map(|p| p.id.clone())
+        {
+            self.prof.selected = Some(id);
+        }
     }
 
     fn reload_profiles(&mut self) {
