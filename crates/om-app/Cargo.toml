@@ -40,7 +40,7 @@ windows-sys = { workspace = true, features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 # UI Automation (COM), to find the real Windows 11 taskbar buttons.
-windows = { version = "0.61", features = [
+windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_System_Com",
     "Win32_System_Variant",
