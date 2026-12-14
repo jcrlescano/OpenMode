@@ -54,7 +54,7 @@ pub struct Rules {
 /// Where the exit wait posts to, and with which message (set once at start).
 static NOTIFY: std::sync::OnceLock<(isize, u32)> = std::sync::OnceLock::new();
 
-unsafe extern "system" fn on_exit(context: *mut core::ffi::c_void, _timed_out: bool) {
+unsafe extern "system" fn on_exit(context: *mut core::ffi::c_void, _timed_out: u8) {
     if let Some(&(hwnd, msg)) = NOTIFY.get() {
         // SAFETY: PostMessageW is thread-safe; the pid travels in wParam.
         unsafe { PostMessageW(hwnd as HWND, msg, context as usize, 0) };

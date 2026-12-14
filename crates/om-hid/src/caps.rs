@@ -37,7 +37,7 @@ pub(crate) fn report_lengths(path: &str) -> Option<(u16, u16)> {
     let mut preparsed: PHIDP_PREPARSED_DATA = 0;
     // SAFETY: `handle` is a valid open HID handle and `preparsed` is a valid out pointer.
     let got = unsafe { HidD_GetPreparsedData(handle, &mut preparsed) };
-    let result = if got {
+    let result = if got != 0 {
         // SAFETY: HIDP_CAPS is plain old data, so all-zero is a valid value.
         let mut caps: HIDP_CAPS = unsafe { std::mem::zeroed() };
         // SAFETY: `preparsed` came from HidD_GetPreparsedData and `caps` is a valid out pointer.
