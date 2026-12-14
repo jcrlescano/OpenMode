@@ -14,7 +14,15 @@
 //! [devices."display:GSM5C8C/405NTFA14219"]
 //! name = "LG ULTRAGEAR"
 //! desktop = { width = 1280, height = 960, scaling = "fullscreen" }
+//!
+//! [pointer]
+//! speed = 12
+//! enhance_precision = false
 //! ```
+//!
+//! `[pointer]` is Windows' own pointer speed and "Enhance pointer
+//! precision" (`pointer.rs`). Windows has one of each for every mouse, so it
+//! sits next to the devices rather than under one of them.
 //!
 //! Nothing here touches a device: applying is the engine's job
 //! (`Core::apply_profile`), which writes only what differs.
@@ -86,6 +94,33 @@ impl From<Desktop> for DesktopEntry {
             width: d.width,
             height: d.height,
             scaling: d.scaling.into(),
+        }
+    }
+}
+
+/// Windows' pointer settings in a profile file. Each one left out is
+/// Windows' own value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct PointerEntry {
+    /// Pointer speed, 1–20 (Windows' default is 10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<u8>,
+    /// "Enhance pointer precision" (mouse acceleration).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enhance_precision: Option<bool>,
+}
+
+impl PointerEntry {
+    pub fn is_empty(&self) -> bool {
+        self.speed.is_none() && self.enhance_precision.is_none()
+    }
+
+    /// `self`'s values, and `under`'s where `self` has none.
+    #[must_use]
+    pub fn over(self, under: PointerEntry) -> PointerEntry {
+        PointerEntry {
+            speed: self.speed.or(under.speed),
+            enhance_precision: self.enhance_precision.or(under.enhance_precision),
         }
     }
 }
@@ -182,6 +217,9 @@ pub struct Profile {
     #[serde(skip)]
     pub id: String,
     pub name: String,
+    /// Windows' pointer speed and precision: one for every mouse.
+    #[serde(default, skip_serializing_if = "PointerEntry::is_empty")]
+    pub pointer: PointerEntry,
     /// By device key (`DeviceKey::as_str`).
     #[serde(default)]
     pub devices: BTreeMap<String, DeviceProfile>,
@@ -219,9 +257,12 @@ impl Profile {
                 devices.insert(d.key.as_str().to_owned(), dp);
             }
         }
+        // The pointer settings aren't taken: they stay Windows' own until
+        // set on a mouse page.
         Self {
             id: String::new(),
             name: name.trim().to_owned(),
+            pointer: PointerEntry::default(),
             devices,
         }
     }
@@ -252,12 +293,14 @@ impl Profile {
         Self {
             id: String::new(),
             name: name.trim().to_owned(),
+            pointer: PointerEntry::default(),
             devices: out,
         }
     }
 
     /// "Save current settings": each connected device's values come from
-    /// `now`; devices that are away keep what the profile had for them.
+    /// `now`; devices that are away keep what the profile had for them, and
+    /// the pointer settings stay as they were.
     pub fn merge_current(&mut self, now: Profile) {
         for (key, new) in now.devices {
             self.devices.insert(key, new);
@@ -574,6 +617,58 @@ buttons = {}
         assert_eq!(new_id(&dir, "???"), "profile");
         assert!(load(&dir, "../config").is_err());
         assert!(delete(&dir, "a/b").is_err());
+    }
+}
+
+#[cfg(test)]
+mod pointer_tests {
+    use super::*;
+
+    #[test]
+    fn pointer_settings_sit_next_to_the_devices() {
+        let p = Profile::parse(
+            "cs2",
+            "name = \"CS2\"\n[pointer]\nspeed = 12\nenhance_precision = false\n[devices.m]\ndpi = 800\n",
+        )
+        .unwrap();
+        assert_eq!(
+            p.pointer,
+            PointerEntry {
+                speed: Some(12),
+                enhance_precision: Some(false)
+            }
+        );
+        let again = Profile::parse("cs2", &p.to_toml().unwrap()).unwrap();
+        assert_eq!(again, p);
+
+        // Left out: Windows' own, and not written back.
+        let p = Profile::parse("w", "name = \"W\"\n").unwrap();
+        assert!(p.pointer.is_empty());
+        assert!(!p.to_toml().unwrap().contains("pointer"));
+
+        // "Save current settings" keeps them.
+        let mut p = Profile::parse("cs2", "name = \"CS2\"\npointer = { speed = 4 }\n").unwrap();
+        p.merge_current(Profile::default());
+        assert_eq!(p.pointer.speed, Some(4));
+    }
+
+    #[test]
+    fn a_rules_pointer_values_go_over_the_picked_profiles() {
+        let rule = PointerEntry {
+            speed: None,
+            enhance_precision: Some(false),
+        };
+        let base = PointerEntry {
+            speed: Some(14),
+            enhance_precision: Some(true),
+        };
+        assert_eq!(
+            rule.over(base),
+            PointerEntry {
+                speed: Some(14),
+                enhance_precision: Some(false)
+            }
+        );
     }
 }
 

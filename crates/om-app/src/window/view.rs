@@ -16,6 +16,7 @@ use gpui::{
     prelude::*, px, relative, svg,
 };
 use om_engine::ipc::{DeviceDto, DpiDto, KindDto, Reply, Request, SettingDto, ValueDto};
+use om_engine::pointer::PointerSettings;
 use om_engine::{Config, ThemePref};
 
 use super::{Job, Msg};
@@ -35,6 +36,8 @@ mod eq_page;
 mod line_edit;
 #[path = "monitor_page.rs"]
 mod monitor_page;
+#[path = "pointer_panel.rs"]
+mod pointer_panel;
 #[path = "profiles_page.rs"]
 mod profiles_page;
 
@@ -160,6 +163,8 @@ pub struct Root {
     devices: Vec<DeviceDto>,
     /// Active monitors: on the Profiles page only.
     monitors: Vec<DeviceDto>,
+    /// Windows' pointer speed and precision now (one for every mouse).
+    pointer: Option<PointerSettings>,
     selected: Option<String>,
     loaded: bool,
     lost: Option<String>,
@@ -266,6 +271,7 @@ impl Root {
             critical: config.critical_battery_percent,
             devices: Vec::new(),
             monitors: Vec::new(),
+            pointer: None,
             selected: None,
             loaded: false,
             lost: None,
@@ -346,9 +352,11 @@ impl Root {
                 monitors,
                 profile,
                 base,
+                pointer,
             } => {
                 self.devices = devices;
                 self.monitors = monitors;
+                self.pointer = pointer;
                 self.prof.active = profile;
                 self.prof.base = base;
                 self.loaded = true;
@@ -1801,6 +1809,11 @@ impl Root {
         }
         if d.buttons.as_ref().is_some_and(|b| !b.controls.is_empty()) {
             panels.push(self.buttons_panel(d, onboard, cx));
+        }
+        // Windows' own pointer settings: one for every mouse, so the same
+        // panel on each mouse's page.
+        if d.kind == "mouse" {
+            panels.push(self.pointer_panel(cx));
         }
 
         // Generic settings, grouped like the design (Performance, Audio, Power, …).

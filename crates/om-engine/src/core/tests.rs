@@ -1172,3 +1172,169 @@ fn a_monitor_that_arrives_gets_the_profiles_desktop() {
     assert_eq!(mock.borrow().sets.len(), 1);
     assert_eq!(lg_size(&core), (1280, 960));
 }
+
+// ---------------------------------------------------------------- pointer
+
+/// A `MockPointer` the test keeps a handle on.
+struct SharedPointer(Rc<RefCell<crate::pointer::MockPointer>>);
+impl PointerBackend for SharedPointer {
+    fn get(&mut self) -> Result<PointerSettings> {
+        self.0.borrow_mut().get()
+    }
+    fn set(&mut self, s: PointerSettings) -> Result<()> {
+        self.0.borrow_mut().set(s)
+    }
+}
+
+/// Windows as the user left it: speed 8, precision on.
+fn windows_pointer() -> Rc<RefCell<crate::pointer::MockPointer>> {
+    Rc::new(RefCell::new(crate::pointer::MockPointer {
+        now: PointerSettings {
+            speed: 8,
+            enhance_precision: true,
+        },
+        sets: Vec::new(),
+    }))
+}
+
+fn pointer_profile(id: &str, pointer: &str) -> Profile {
+    Profile::parse(id, &format!("name = \"{id}\"\npointer = {{ {pointer} }}\n")).unwrap()
+}
+
+fn pointer_of(core: &Core) -> PointerSettings {
+    core.snapshot().pointer.unwrap()
+}
+
+#[test]
+fn a_profile_sets_the_pointer_and_no_profile_puts_windows_values_back() {
+    let world = Shared::default();
+    let mock = windows_pointer();
+    let cache_path = temp_cache("pointer");
+    let mut core = core_with(&world, Some(cache_path.clone()));
+    core.set_pointer(Box::new(SharedPointer(Rc::clone(&mock))));
+    assert_eq!(pointer_of(&core).speed, 8, "read at start");
+
+    let p = pointer_profile("cs2", "speed = 12, enhance_precision = false");
+    let errors = core.apply_profile(Some(p.clone()), false);
+    assert!(errors.is_empty(), "{errors:?}");
+    let cs = PointerSettings {
+        speed: 12,
+        enhance_precision: false,
+    };
+    assert_eq!(mock.borrow().sets, vec![cs]);
+    assert_eq!(pointer_of(&core), cs);
+    assert!(
+        std::fs::read_to_string(&cache_path)
+            .unwrap()
+            .contains("pointer_before")
+    );
+
+    // Applying it again writes nothing.
+    core.apply_profile(Some(p), false);
+    assert_eq!(mock.borrow().sets.len(), 1);
+
+    // A profile that sets only the speed: precision is Windows' own again.
+    core.apply_profile(Some(pointer_profile("dota", "speed = 6")), false);
+    assert_eq!(
+        mock.borrow().now,
+        PointerSettings {
+            speed: 6,
+            enhance_precision: true
+        }
+    );
+
+    // No profile: Windows' own values, and nothing left to put back.
+    core.apply_profile(None, false);
+    assert_eq!(mock.borrow().now.speed, 8);
+    assert_eq!(core.cache.pointer_before, None);
+}
+
+#[test]
+fn profiles_without_pointer_settings_leave_windows_alone() {
+    let world = Shared::default();
+    let mock = windows_pointer();
+    let mut core = core_with(&world, None);
+    core.set_pointer(Box::new(SharedPointer(Rc::clone(&mock))));
+    core.apply_profile(Some(sidetone_profile(true)), false);
+    core.apply_profile(None, false);
+    assert!(mock.borrow().sets.is_empty());
+}
+
+#[test]
+fn an_app_rule_switches_the_pointer_and_puts_it_back() {
+    let world = Shared::default();
+    let mock = windows_pointer();
+    let mut core = core_with(&world, None);
+    core.set_pointer(Box::new(SharedPointer(Rc::clone(&mock))));
+    core.apply_profile(
+        Some(pointer_profile(
+            "work",
+            "speed = 14, enhance_precision = true",
+        )),
+        false,
+    );
+    // The rule sets only precision: the speed stays the hand-picked one.
+    core.apply_profile(
+        Some(pointer_profile("game", "enhance_precision = false")),
+        true,
+    );
+    assert_eq!(
+        mock.borrow().now,
+        PointerSettings {
+            speed: 14,
+            enhance_precision: false
+        }
+    );
+    core.apply_profile(None, true);
+    assert_eq!(
+        mock.borrow().now,
+        PointerSettings {
+            speed: 14,
+            enhance_precision: true
+        }
+    );
+}
+
+#[test]
+fn a_speed_windows_doesnt_take_is_refused() {
+    let world = Shared::default();
+    let mock = windows_pointer();
+    let mut core = core_with(&world, None);
+    core.set_pointer(Box::new(SharedPointer(Rc::clone(&mock))));
+    let errors = core.apply_profile(Some(pointer_profile("x", "speed = 25")), false);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("isn't 1–20"));
+    assert!(mock.borrow().sets.is_empty());
+}
+
+#[test]
+fn the_pointer_is_repaired_after_a_crash_and_put_back_on_exit() {
+    let world = Shared::default();
+    let cache_path = temp_cache("pointer-crash");
+    let cache = Cache {
+        pointer_before: Some(PointerSettings {
+            speed: 8,
+            enhance_precision: true,
+        }),
+        ..Cache::default()
+    };
+    cache.save(&cache_path).unwrap();
+
+    // A crash left speed 15 in place.
+    let mock = windows_pointer();
+    mock.borrow_mut().now.speed = 15;
+    let mut core = core_with(&world, Some(cache_path.clone()));
+    core.set_pointer(Box::new(SharedPointer(Rc::clone(&mock))));
+    assert_eq!(mock.borrow().now.speed, 8, "repaired at start");
+    assert!(
+        !std::fs::read_to_string(&cache_path)
+            .unwrap()
+            .contains("pointer_before")
+    );
+
+    core.apply_profile(Some(pointer_profile("cs2", "speed = 3")), false);
+    assert_eq!(mock.borrow().now.speed, 3);
+    core.stop_all();
+    assert_eq!(mock.borrow().now.speed, 8, "put back on exit");
+    assert_eq!(core.cache.pointer_before, None);
+}

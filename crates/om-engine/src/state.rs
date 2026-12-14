@@ -89,6 +89,9 @@ pub struct Snapshot {
     pub profile: Option<ActiveProfile>,
     /// Id of the profile picked by hand, if any (what to return to).
     pub base_profile: Option<String>,
+    /// Windows' pointer speed and precision now (one for every mouse);
+    /// `None` if they can't be read.
+    pub pointer: Option<crate::pointer::PointerSettings>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

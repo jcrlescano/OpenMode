@@ -6,7 +6,7 @@ OpenMode is a small Windows app that lets you keep settings per profile for your
 
 What it does:
 
-- Profiles that cover every device at once: DPI, polling rate and buttons on the mouse, lighting and game mode on the keyboard, sidetone and equalizer on the headset, and resolution and scaling on the monitor.
+- Profiles that cover every device at once: DPI, polling rate and buttons on the mouse (plus Windows' own pointer speed and "Enhance pointer precision"), lighting and game mode on the keyboard, sidetone and equalizer on the headset, and resolution and scaling on the monitor.
 - App rules: pick an app and a profile, and the profile is used while that app is in front.
 - Battery levels for your wireless mouse and headset in the tray, with low-battery alerts.
 - It stays light: one small tray process while you play (about 2 MB of memory, ~0% CPU), and no input hooks, so mouse movement and clicks go straight to Windows.
@@ -149,6 +149,7 @@ Open it from the menu, by double-clicking the tray icon, or with the flyout's bu
 - **Mouse page:** battery, DPI (slider snapped to the sensor's real steps, presets and ± buttons), polling rate, host mode, DPI stages, and **Edit buttons**.
   - **Host mode** is needed to change DPI and rate: the mouse otherwise uses the profile stored in its own memory. Host mode resets when the mouse is switched off, so OpenMode re-applies your settings every time it connects.
   - **Buttons:** each button can act as another mouse button, be turned off, send a key or shortcut (recorded, or common picks), send a media key, or do a DPI action (cycle stages, up, down, or a lower DPI while held).
+  - **Windows pointer (applies to all mice):** Windows' own **Pointer speed** (1–20, default 10) and **Enhance pointer precision**, the same two controls as in Windows' Mouse Properties. Windows has one value for every mouse, so they're kept once in the profile in use (not per mouse), every mouse page shows the same panel, and with two mice the last profile applied decides it for both. A profile that doesn't set them leaves Windows' own values; switching to one, or exiting, puts Windows' own values back. The change isn't saved to Windows' settings.
 - **Headset page:** battery, sidetone, mic mute, voice prompts, auto power-off, and the **Equalizer** (ten bands, write-only: the headset can't report them back).
 - **Monitor page:** each monitor is listed under Devices. Pick a **Resolution** (Windows default, or any size the monitor lists) and a **Scaling** (Aspect ratio, Full-screen, No scaling) from the dropdowns. They're kept in the profile in use and applied at once; the refresh rate doesn't change. Switching to a profile without a resolution, or exiting, puts Windows' own layout back.
 - **Keyboard page:** lighting **Effect** (off, static, breathing, spectrum), **Colour**, **Brightness**, and **Game mode** (turns the Windows key off).

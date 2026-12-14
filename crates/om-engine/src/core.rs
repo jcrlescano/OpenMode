@@ -16,7 +16,8 @@ use om_hid::{HidInfo, Transport};
 
 use crate::bindings::{Binding, DeviceSetup, DpiAction, InputSink, parse_keys};
 use crate::config::{Cache, CachedDevice, Config, kind_from_str, kind_to_str};
-use crate::profiles::{DeviceProfile, Profile, ProfileValue};
+use crate::pointer::{PointerBackend, PointerSettings, valid_speed};
+use crate::profiles::{DeviceProfile, PointerEntry, Profile, ProfileValue};
 use crate::state::{
     ActiveProfile, ButtonsInfo, DeviceState, DisplayInfo, DpiInfo, SettingState, Snapshot,
     StagesInfo,
@@ -140,6 +141,10 @@ pub struct Core {
     displays: Option<Box<dyn om_display::DisplayBackend>>,
     /// The active monitors, by key. Not HID: no endpoint, no polling.
     monitors: BTreeMap<DeviceKey, DeviceState>,
+    /// Reads and sets Windows' pointer speed and precision; `None`: left alone.
+    pointer: Option<Box<dyn PointerBackend>>,
+    /// Windows' pointer settings as last read.
+    pointer_now: Option<PointerSettings>,
 }
 
 impl std::fmt::Debug for Core {
@@ -181,6 +186,8 @@ impl Core {
             button_users: std::collections::BTreeSet::new(),
             displays: None,
             monitors: BTreeMap::new(),
+            pointer: None,
+            pointer_now: None,
         }
     }
 
@@ -511,6 +518,7 @@ impl Core {
         }
         self.poll_due(now);
         self.rescan_displays();
+        self.read_pointer();
     }
 
     pub fn get(&mut self, key: &DeviceKey, id: SettingId) -> Result<Value> {
@@ -609,9 +617,8 @@ impl Core {
                     // Back to the hand-picked profile, and put back whatever
                     // the rule changed that it doesn't cover.
                     let mut back = Profile {
-                        id: String::new(),
-                        name: String::new(),
                         devices: std::mem::take(&mut self.restore),
+                        ..Profile::default()
                     };
                     if let Some(b) = &self.base {
                         for (key, t) in &self.devices {
@@ -647,8 +654,10 @@ impl Core {
             }
         }
         // Monitors last: from the active profile (rule, then hand-picked);
-        // with no profile at all, back to Windows' layout.
+        // with no profile at all, back to Windows' layout. The same for
+        // Windows' pointer settings.
         errors.extend(self.apply_desktops());
+        errors.extend(self.apply_pointer());
         errors
     }
 
@@ -1219,6 +1228,84 @@ impl Core {
         Ok(())
     }
 
+    /// Gives the engine a way to read and set Windows' pointer settings.
+    /// Without one they are left alone. If OpenMode left them changed (a
+    /// crash), Windows' own values come back first.
+    pub fn set_pointer(&mut self, backend: Box<dyn PointerBackend>) {
+        self.pointer = Some(backend);
+        if let (Some(before), Some(b)) = (self.cache.pointer_before, self.pointer.as_mut())
+            && b.set(before).is_ok()
+        {
+            self.cache.pointer_before = None;
+            self.save_cache();
+        }
+        self.read_pointer();
+    }
+
+    /// The pointer settings the active profile wants: an app rule's values,
+    /// then the hand-picked profile's for what the rule leaves out.
+    fn wanted_pointer(&self) -> PointerEntry {
+        let of = |p: &Option<Profile>| p.as_ref().map(|p| p.pointer).unwrap_or_default();
+        of(&self.rule).over(of(&self.base))
+    }
+
+    /// Brings Windows' pointer speed and precision to what the active
+    /// profile wants. What it leaves out is Windows' own value (from before
+    /// OpenMode changed anything); with nothing wanted, Windows' own values
+    /// come back. Only a difference is written. Windows has one value for
+    /// every mouse, so the last profile applied decides it for all of them.
+    fn apply_pointer(&mut self) -> Vec<String> {
+        let wanted = self.wanted_pointer();
+        let before = self.cache.pointer_before;
+        let Some(b) = self.pointer.as_mut() else {
+            return Vec::new();
+        };
+        let now = match b.get() {
+            Ok(n) => n,
+            Err(e) => return vec![format!("Windows pointer settings: {e}")],
+        };
+        let mut errors = Vec::new();
+        let speed = wanted.speed.filter(|&s| {
+            let ok = valid_speed(s);
+            if !ok {
+                errors.push(format!("Windows pointer speed: {s} isn't 1–20"));
+            }
+            ok
+        });
+        let wanted = PointerEntry { speed, ..wanted };
+        let own = before.unwrap_or(now);
+        let target = PointerSettings {
+            speed: wanted.speed.unwrap_or(own.speed),
+            enhance_precision: wanted.enhance_precision.unwrap_or(own.enhance_precision),
+        };
+        let result = if target == now { Ok(()) } else { b.set(target) };
+        match result {
+            Ok(()) => {
+                let keep = (!wanted.is_empty()).then_some(own);
+                if self.cache.pointer_before != keep {
+                    self.cache.pointer_before = keep;
+                    self.save_cache();
+                }
+            }
+            Err(e) => errors.push(format!("Windows pointer settings: {e}")),
+        }
+        self.read_pointer();
+        errors
+    }
+
+    /// Reads Windows' pointer settings. A failed read keeps what we had.
+    fn read_pointer(&mut self) {
+        let Some(b) = self.pointer.as_mut() else {
+            return;
+        };
+        if let Ok(now) = b.get()
+            && self.pointer_now != Some(now)
+        {
+            self.pointer_now = Some(now);
+            self.dirty = true;
+        }
+    }
+
     fn save_cache(&self) {
         if let Some(p) = &self.cache_path {
             let _ = self.cache.save(p);
@@ -1311,6 +1398,7 @@ impl Core {
                 by_rule: self.rule.is_some(),
             }),
             base_profile: self.base.as_ref().map(|p| p.id.clone()),
+            pointer: self.pointer_now,
         }
     }
 
@@ -1335,9 +1423,16 @@ impl Core {
         for e in &self.entries {
             self.readers.stop(e.id);
         }
-        // Nothing left behind: monitors back to Windows' own layout.
+        // Nothing left behind: monitors back to Windows' own layout, and
+        // the pointer settings to Windows' own values.
         if !self.cache.desktops.is_empty() {
             let _ = self.restore_desktops();
+        }
+        if let (Some(before), Some(b)) = (self.cache.pointer_before, self.pointer.as_mut())
+            && b.set(before).is_ok()
+        {
+            self.cache.pointer_before = None;
+            self.save_cache();
         }
     }
 }
