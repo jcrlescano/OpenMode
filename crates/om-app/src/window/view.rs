@@ -357,7 +357,7 @@ impl Root {
                 self.devices = devices;
                 self.monitors = monitors;
                 self.pointer = pointer;
-                self.prof.active = profile;
+                self.set_active_profile(profile);
                 self.prof.base = base;
                 self.loaded = true;
                 // A picked colour is confirmed once the device reports it.
